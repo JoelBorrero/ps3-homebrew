@@ -51,3 +51,20 @@ round: 1
 
 ## Owner's checklist and results
 none
+
+## Round 2
+Applied `04-triage.md`'s fix plan. Changed: `tools/rpcs3-run.sh`, `tools/ps3-emulator-lane.sh`, `docs/rpcs3.md`.
+- `rpcs3-run.sh`: prints a newline before `--- end TTY ---` when `TTY.log` is non-empty and has no final newline;
+  exits 2 when `mktemp` fails (no more writes to `/config`); refuses `seconds` below 1 (exit 2).
+- `ps3-emulator-lane.sh`: reads timeout/firmware/exit from `rpcs3-run.sh`'s last line, not its exit code; takes the TTY
+  as the lines between the first `--- TTY ---` and the last `--- end TTY ---`; default tests folder is
+  `<script folder>/../tests/ps3-emulator` (works from any current folder).
+- `docs/rpcs3.md`: final-newline rule, marker-line limit and no-spaces-in-folder-names rule written down. The LLVM
+  claim is backed by the `PPU: LLVM: Compiled module` lines seen in `RPCS3.log`. The `.fake.self` claim was wrong: it
+  boots and prints the same TTY (tested), so the doc now says so.
+- Probes (fresh `/var/tmp` folders, removed after): fake RPCS3 writing `line1\nlast` gives `last` then the end marker
+  on its own line; a real-RPCS3 lane test whose guest prints `one\ntwo` without a final newline passes against
+  `one\ntwo\n`; a guest printing `a`, `--- end TTY ---`, `b` passes against the same text; `rpcs3-run.sh x.self 0`
+  exits 2 with a message; the lane run from `/` finds its default tests and passes.
+- Not done (deferred in triage): SIGTERM orphan, concurrent setups.
+- `checks.sh` (same PRIVATE_WORDS command), untouched: tail `ALL CHECKS PASSED`.

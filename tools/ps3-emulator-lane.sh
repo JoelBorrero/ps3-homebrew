@@ -11,7 +11,7 @@
 set -u
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
-TESTS_DIR=${PS3_TESTS_DIR:-tests/ps3-emulator}
+TESTS_DIR=${PS3_TESTS_DIR:-$here/../tests/ps3-emulator}
 TIMEOUT=${PS3_TIMEOUT:-60}
 
 if ! command -v ppu-gcc > /dev/null 2>&1; then
@@ -56,13 +56,16 @@ run_test() { # <test> -> prints PASS or FAIL; returns 1 on FAIL
   fi
   rc=0
   bash "$here/rpcs3-run.sh" "$work/$name.self" "$TIMEOUT" > "$W/run.log" 2>&1 || rc=$?
-  case "$rc" in
-    0) ;;
-    124) echo "FAIL $1 (timeout)"; return 1 ;;
-    3) echo "FAIL $1 (firmware)"; return 1 ;;
+  # The result is the run script's last line, not its exit code (RPCS3's own exit codes can collide with ours).
+  case "$(tail -n 1 "$W/run.log")" in
+    'rpcs3: ok') ;;
+    'rpcs3: timeout') echo "FAIL $1 (timeout)"; return 1 ;;
+    'rpcs3: firmware missing') echo "FAIL $1 (firmware)"; return 1 ;;
     *) echo "FAIL $1 (exit $rc)"; sed 's/^/    /' "$W/run.log"; return 1 ;;
   esac
-  awk '/^--- TTY ---$/ {s=1; next} /^--- end TTY ---$/ {s=0} s' "$W/run.log" > "$W/actual"
+  # The TTY is the lines between the first "--- TTY ---" and the last "--- end TTY ---".
+  awk '/^--- TTY ---$/ && !s {s=1; next} s {l[++n]=$0} /^--- end TTY ---$/ && s {e=n} END {for (i=1; i<e; i++) print l[i]}' \
+    "$W/run.log" > "$W/actual"
   if ! cmp -s "$exp" "$W/actual"; then
     echo "FAIL $1 (output)"
     diff -u "$exp" "$W/actual"

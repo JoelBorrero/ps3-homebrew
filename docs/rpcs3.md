@@ -79,7 +79,7 @@ exit 0; booting an `.elf` instead of a `.self` crashes (`Access violation execut
   at the end (`RPCS3_KEEP=1` keeps it and prints its path). `RPCS3` replaces the RPCS3 program to run.
 - Its last line and exit code: `rpcs3: ok` (0), `rpcs3: timeout` (124; `timeout` exit 124 or 137),
   `rpcs3: firmware missing` (3; non-zero exit and RPCS3's own output, not the TTY, says `Firmware is missing`),
-  `rpcs3: failed (exit <n>)` (`<n>`). A missing RPCS3 or program exits 2. On anything but ok it first prints the last
+  `rpcs3: failed (exit <n>)` (`<n>`). A missing RPCS3 or program, a failed `mktemp` or `seconds` below 1 exits 2. The lane reads the result from this last line, not from the exit code. On anything but ok it first prints the last
   20 lines of RPCS3's output.
 - `tools/ps3-emulator-lane.sh [test...]` runs every folder in `tests/ps3-emulator` (`PS3_TESTS_DIR`) or the folders
   given. A test is a PSL1GHT project (`Makefile`, `source/`) with `<folder>.expected` beside it. The lane copies the
@@ -88,6 +88,10 @@ exit 0; booting an `.elf` instead of a `.self` crashes (`Access violation execut
   file. It prints `PASS <test>` or `FAIL <test> (<reason>)` (`missing`, `build`, `timeout`, `firmware`, `exit <n>`,
   `no expected file`, `output` with a `diff -u`), then `ps3-emulator lane: N passed, M failed`, and exits 0 only when
   all pass and there is at least one test.
+- The TTY is compared exactly as the guest wrote it, with one rule: when the guest's last line has no final newline,
+  the run script adds one, so an `.expected` file always ends with a newline. The lane takes the lines between the
+  first `--- TTY ---` and the last `--- end TTY ---`; a guest line equal to one of the markers is not supported.
+  Test folder names must not contain spaces (PSL1GHT's `make` rules fail on them).
 - A test program prints what it checks, then calls `fflush(stdout)` and `sysProcessExit(0)`. A program that never
   exits runs into the timeout and fails. Because the exit status is lost, a failing check must show in the output,
   which then differs from `.expected`.
@@ -100,11 +104,11 @@ exit 0; booting an `.elf` instead of a `.self` crashes (`Access violation execut
   the owner (RPCS3 on the Mac, then the real PS3).
 - The guest's exit status is lost: RPCS3 exits 0 whatever `sysProcessExit` is given.
 - Programs must not run threads whose output order is not fixed: the expected file is compared whole.
-- Booting an `.elf` crashes; always boot the `.self` (the `.fake.self` is not used either).
+- Booting an `.elf` crashes; always boot the `.self`. (The `.fake.self` also boots and gives the same TTY, but the lane uses `.self`.)
 - Linux x86-64 only: the scripts stop on any other machine. macOS headless runs are out of scope.
 - The run folder must not be under `/tmp` or `$TMPDIR`: RPCS3 refuses to start when its config folder is in a
   temporary location, so `tools/rpcs3-run.sh` makes its folder under `/var/tmp`. Do not set `TMPDIR=/var/tmp`.
-- A run takes a few seconds; RPCS3 compiles the program's code with LLVM before running it.
+- A run takes a few seconds; RPCS3 compiles the program's code with LLVM before running it (`RPCS3.log` shows `PPU: LLVM: Compiled module ...` lines during a run).
 
 ## Checklist for the Mac
 

@@ -13,13 +13,14 @@ die() { echo "rpcs3-run: $*" >&2; exit 2; }
 [ $# -ge 1 ] && [ $# -le 2 ] || die "usage: rpcs3-run.sh <program.self> [seconds]"
 prog=$1
 secs=${2:-60}
-case "$secs" in '' | *[!0-9]*) die "seconds must be a whole number, not '$secs'" ;; esac
+case "$secs" in '' | *[!0-9]*) die "seconds must be a whole number of 1 or more, not '$secs'" ;; esac
+[ "$secs" -ge 1 ] || die "seconds must be 1 or more (timeout treats 0 as no limit), not '$secs'"
 rpcs3=${RPCS3:-${RPCS3_PREFIX:-/opt}/rpcs3/AppRun}
 [ -x "$rpcs3" ] || die "RPCS3 not found at $rpcs3; run: bash tools/rpcs3-setup.sh"
 [ -f "$prog" ] || die "program not found: $prog"
 prog=$(cd "$(dirname "$prog")" && pwd -P)/$(basename "$prog")
 
-dir=$(mktemp -d /var/tmp/rpcs3-run.XXXXXX)
+dir=$(mktemp -d /var/tmp/rpcs3-run.XXXXXX) && [ -n "$dir" ] && [ -d "$dir" ] || die "cannot make a run folder under /var/tmp"
 keep() { [ "${RPCS3_KEEP:-}" = 1 ]; }
 trap 'keep || rm -rf "$dir"' EXIT
 mkdir -p "$dir/config/rpcs3" "$dir/cache"
@@ -124,7 +125,13 @@ env XDG_CONFIG_HOME="$dir/config" XDG_CACHE_HOME="$dir/cache" QT_QPA_PLATFORM=of
   timeout -k 5 "$secs" "$rpcs3" --headless "$prog" < /dev/null > "$dir/rpcs3.out" 2>&1 || rc=$?
 
 echo "--- TTY ---"
-if [ -f "$dir/cache/rpcs3/TTY.log" ]; then cat "$dir/cache/rpcs3/TTY.log"; fi
+# The end marker must be on its own line: add a newline when the guest's last line has none. A guest line equal to
+# a marker is not supported.
+tty=$dir/cache/rpcs3/TTY.log
+if [ -f "$tty" ]; then
+  cat "$tty"
+  if [ -s "$tty" ] && [ -n "$(tail -c 1 "$tty")" ]; then echo; fi
+fi
 echo "--- end TTY ---"
 
 if [ "$rc" = 0 ]; then
