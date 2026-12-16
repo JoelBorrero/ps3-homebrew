@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 ticket: 002
 base_sha: 7570b6f
 lanes: none
