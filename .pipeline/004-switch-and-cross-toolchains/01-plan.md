@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 ticket: 004
 base_sha: 833155f
 lanes: big-endian
