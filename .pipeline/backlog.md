@@ -23,8 +23,3 @@ Findings deferred at ticket close, and questions for later tickets. Add the tick
 ## Open questions
 - 001: where do the owner's check results go once a ticket closes? Close deletes the report that holds them, and a
   summary on `main` means Done. Decide with the owner before 010, the first ticket with checks for the owner.
-
-## From 003
-- `tools/rpcs3-run.sh`: forward TERM and INT to RPCS3 (process group) so killing the script stops RPCS3 too; lock or
-  make atomic `tools/rpcs3-setup.sh`'s final move so two parallel setups cannot nest the install.
-- `tools/ps3-emulator-lane.sh`: say clearly that test folder names cannot contain spaces (a PSL1GHT `make` limit).
