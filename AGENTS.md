@@ -38,6 +38,11 @@ The checks are the test lanes. A plan names the lanes its ticket must pass, in i
 - Checks only a person can do (screens, sound, controllers, a real console) go in the plan's "Checks for the owner".
   Their results go in the implementation report. Until they are in, the ticket stays In review.
 
+## Toolchain
+Before a PS3 build, run `bash tools/ps3dev-setup.sh` once, then `source tools/ps3dev-env.sh` in each shell.
+Build a sample with `bash tools/build-sample.sh <workdir>`.
+Details, hosts and versions: [docs/toolchain.md](docs/toolchain.md).
+
 ## Git
 - Lifecycle: plan, implement, test, review, fix at the root.
 - Run `git pull --ff-only` before starting.
