@@ -1,0 +1,58 @@
+# Engineering rules (agents)
+
+## Project
+Two tracks share one engine. Track A is an original C engine on PSL1GHT, the open-source PS3 SDK: it draws with the
+RSX graphics chip, reads up to 4 controllers and plays sound. Track B is a research translator: a static recompiler
+that turns the ARM64 code of Switch homebrew we compile ourselves into C, which the PS3 toolchain's GCC builds.
+
+The first game is an original kart racer with 4-player split-screen. Characters, tracks, art and music are our own.
+
+## Sources of truth
+- The plan doc, a Claude Doc that needs the owner's account: https://claude.ai/artifact/ByDhQi7gtK4ugJXEtyXbg3
+- [docs/plan.md](docs/plan.md) is its public copy, refreshed at every ticket close.
+- If `docs/plan.md` differs from the doc, trust the doc.
+- If the doc and the repo disagree about a ticket, the repo wins: a summary in `.pipeline/summaries/` on `main`
+  means Done, and an open pull request means In review.
+
+## Invariants
+- No commercial game code, dumps, keys, firmware files or copied assets. No characters, tracks, art or music from
+  existing games.
+- Every third-party file or library added gets a row in [docs/third-party.md](docs/third-party.md).
+- Byte order is explicit wherever data crosses between the PS3 (big-endian) and anything little-endian: Switch guest
+  memory, file formats, assets.
+- Tests are deterministic. No wall clock or unseeded randomness decides a result.
+- Never skip, disable or weaken a failing check. Fix it at the root.
+- No personal data in the repo: no names of people (say "the owner"), no email addresses.
+
+## Lanes
+The checks are the test lanes. A plan names the lanes its ticket must pass, in its `lanes:` line.
+
+| Lane | Name in `lanes:` | Who runs it | Command |
+|---|---|---|---|
+| Host | `host` | Agents, Linux x86-64 | set by the first ticket that adds code (010 or 020) |
+| Big-endian | `big-endian` | Agents: 64-bit PowerPC GCC and QEMU user mode | set by 004 |
+| PS3 emulator | `ps3-emulator` | The owner, in RPCS3 (agents if 003 finds a way) | set by 003 |
+| Real PS3 | `real-ps3` | The owner, on a PS3 running HEN | a checklist in each plan, first in 010 |
+
+- `lanes:` is a comma-separated list of those names, or `none` for a ticket with no code.
+- Checks only a person can do (screens, sound, controllers, a real console) go in the plan's "Checks for the owner".
+  Their results go in the implementation report. Until they are in, the ticket stays In review.
+
+## Git
+- Lifecycle: plan, implement, test, review, fix at the root.
+- Run `git pull --ff-only` before starting.
+- Use Conventional Commits.
+- From ticket 002 on, each ticket gets one branch and one pull request. Ticket 001 went straight to `main`. The
+  main session creates the ticket's branch from the latest `main` before planning (or uses the branch the session
+  was given), records that commit as `base_sha` in the plan, pushes the branch with `git push -u origin <branch>`
+  so later sessions can `git pull --ff-only`, and opens the pull request at close.
+- Push the ticket's `.pipeline/<NNN-slug>/` files after each step, in `docs(pipeline): ...` commits that touch only
+  that folder. A cloud session's files are lost when it ends.
+- The implementer never commits and never creates branches.
+- Before closing, review `git status` for build outputs, logs and temp files.
+- Never commit secrets, keys, firmware or dumps.
+
+## Pipeline
+Non-trivial work follows [.pipeline/README.md](.pipeline/README.md). The main session plans, triages and closes. The
+`adversary` agent reviews the plan and later the code. The `implementer` agent builds. They hand work over through
+files in `.pipeline/<NNN-slug>/`.

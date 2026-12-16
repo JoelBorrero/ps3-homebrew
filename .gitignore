@@ -1,0 +1,30 @@
+# Build outputs
+build/
+*.o
+*.a
+*.elf
+*.self
+*.sprx
+*.prx
+*.pkg
+*.pup
+*.PUP
+# Switch binaries and images
+*.nro
+*.nso
+*.nca
+*.nsp
+*.xci
+*.iso
+# Keys, firmware, dumps and logs
+# PS3 licence and key files
+*.rap
+*.rif
+*.edat
+*.keys
+*.key
+TTY.log
+dev_flash/
+dev_hdd0/
+# OS
+.DS_Store

@@ -1,0 +1,255 @@
+> **Public copy** of the project plan. The original is a Claude Doc that needs the owner's account: https://claude.ai/artifact/ByDhQi7gtK4ugJXEtyXbg3
+> It is refreshed at every ticket close and leaves out personal details. If it differs from the doc, trust the doc; if the doc and the repo disagree about a ticket, the repo wins.
+> Diagrams show here only as their captions.
+
+# PS3 engine and Switch translator: project plan
+
+## Start here
+
+Read this doc at the start of every session. Before the session ends, update "Where we are", the status board and the decision log. Each ticket's own files (its plan, reviews and reports) live in the repo's `.pipeline/` folder, not here.
+
+To start a new session, paste this prompt:
+
+```text
+We're continuing my PS3 homebrew project.
+Plan doc: https://claude.ai/artifact/ByDhQi7gtK4ugJXEtyXbg3 ("PS3 engine and Switch translator: project plan"). Read it with the Claude Docs connector.
+Project repo: https://github.com/JoelBorrero/ps3-homebrew
+Then:
+1. Attach the project repo and read its AGENTS.md and .pipeline/README.md. If you can't open the plan doc, use the repo's docs/plan.md, a copy refreshed at every ticket close.
+2. Take the ticket marked Next on the status board. If the doc and the repo disagree about a ticket, the repo wins.
+3. Follow "How we work": write the plan, run the adversary on it, and ask me to approve it before any code.
+4. Implement with the implementer agent, review with the adversary, triage, and close the ticket with a pull request for me to merge.
+5. Before you finish, update "Where we are", the status board and the decision log in the doc.
+```
+
+Rules for changing this doc:
+
+- Change only what moved: a ticket's status, "Where we are", new decisions, new blockers.
+- Every fact needs a source: a test result, a link, or a decision I made.
+- A guess goes under "What's missing" as an open question, not into the plan as a fact.
+- If this doc and the repo disagree about a ticket, the repo wins: a summary in `.pipeline/summaries/` on the default branch means Done, and an open pull request means In review. Fix the doc to match.
+- The repo's `docs/plan.md` is public, so its copy of this doc leaves out personal details (D13).
+
+## Where we are
+
+Ticket 001 is done: the repo has its agent rules, the review pipeline and a public copy of this doc. Next are the toolchain spikes, 002 and 004. You said to go on, which I took as your approval of this plan and of ticket 001's plan.
+
+- **Done:** the research and decisions behind this plan (see Decisions), this plan and its adversary review (see Plan review), the repo, and ticket 001, closed after three code rounds (its summary is in the repo's `.pipeline/summaries/`).
+- **In progress:** nothing.
+- **Next:** 002 and 004, the toolchain spikes, in either order. Each runs on its own branch and ends with a pull request for you to merge (D11).
+- **Repo:** [JoelBorrero/ps3-homebrew](https://github.com/JoelBorrero/ps3-homebrew), public. 001 went straight to `main` at your request (D12).
+- **Waiting on you:** the open questions under "What's missing", above all whether the target PS3 can run HEN, and a licence for the repo.
+
+## Goal and scope
+
+The goal is an original PS3 homebrew engine and a first game to play together on a PS3. As a research track, a translator will run small Switch homebrew programs on the PS3 through that engine.
+
+- **Track A, engine:** a C engine on PSL1GHT, the open-source PS3 SDK. It draws with the PS3's graphics chip (RSX), reads up to 4 controllers and plays sound.
+- **First game:** an original kart racer with 4-player split-screen. Characters, tracks and art are our own.
+- **Track B, translator:** a static recompiler. It turns the ARM64 code of Switch homebrew we compile ourselves into C, which GCC compiles for the PS3's main processor core. The engine answers the homebrew's requests for the screen, controllers and files.
+- **Not in scope:**
+  - Running commercial Switch games such as Mario Kart 8 Deluxe on the PS3 (see Decisions).
+  - Game dumps, console keys, or anything copied from commercial games.
+  - Copying existing games' characters, tracks, art or music.
+
+## Roadmap and status board
+
+The project has 20 tickets in three groups. 001 to 004 set up the repo and tools, 010 to 017 build the engine and the first game, and 020 to 027 build the translator. The engine track can start after 002 and 003 and the translator track after 002 and 004; they meet at 025.
+
+| ID | Ticket | Status | Depends on | Done when |
+| --- | --- | --- | --- | --- |
+| 001 | Repo and pipeline | Done | A GitHub repo | The repo has AGENTS.md, `docs/plan.md` (a copy of this doc), a `.pipeline/` folder (README, templates, backlog) and `adversary` and `implementer` agents adapted from Kupo. Nothing Kupo-specific is left (ClickUp, Flutter, Django, wallet), the plan template lists lanes, and the start prompt names the repo |
+| 002 | PS3 toolchain spike | Next | 001 | A cloud session builds a PSL1GHT sample into a .pkg, trying the prebuilt ps3dev SDK before a source build. Recorded: the hosts the environment must allow (added with your OK), build time, how our shaders get compiled given the Cg Toolkit, and the compiler's pointer and `long` sizes. The recipe is saved where new sessions get it |
+| 003 | Emulator lane spike | Not started | 002 | One of two answers, with evidence: RPCS3 runs a PSL1GHT test program without a screen in a cloud session (exit code and a TTY log line), or the blocker in one sentence plus a checklist for RPCS3 on your Mac, noting whether a session attached to your Mac can run it |
+| 004 | Switch and cross toolchains | Next | 001 | A cloud session builds a libnx hello world with devkitA64 and has the ARM64 and 64-bit PowerPC cross compilers and QEMU user mode. Recorded: the hosts needed and the PowerPC compiler's pointer and `long` sizes; the recipe is saved like 002's |
+| 010 | Hello PS3 | Not started | 002, 003 | Clears the screen each frame and prints a frame count; exits on a button, or after 300 frames in a test build. Checked in RPCS3 the way 003 decided |
+| 011 | First triangle | Not started | 010 | Draws a shaded triangle through the RSX, with shaders compiled at build time; your RPCS3 screenshot matches the plan's reference image |
+| 012 | Sprites and text | Not started | 011 | Draws textured sprites and bitmap-font text; a frame-time counter prints its average over 600 frames, recorded but not a gate |
+| 013 | Input, sound, timing | Not started | 010 | Reads 4 controllers, plays a sound effect and runs a fixed-step game loop. The loop's timing has host-lane tests; you check pads and sound in RPCS3 |
+| 014 | Asset converter | Not started | 012 | A host tool turns PNG and glTF files into PS3-ready files; round-trip tests pass in the big-endian lane |
+| 015 | 3D basics | Not started | 011, 014 | Renders lit 3D models with a camera and a depth buffer; your RPCS3 screenshot matches the plan's reference image |
+| 016 | Split-screen | Not started | 015 | Draws 1 to 4 viewports, each with its own camera, at 720p. With 4 viewports the test scene holds 30 fps on a real PS3, by the frame-time counter |
+| 017 | Kart racer v0.1 | Not started | 013, 016 | One original track, kart physics, laps and a timer for 4 players. Host-lane tests: a recorded input replay ends in the same state every run, and a lap counts once per finish-line crossing. You play a 4-player race on a real PS3 and fill in the plan's checklist |
+| 020 | Recompiler skeleton | Not started | 002, 004 | Integer and branch instructions of small ARM64 Linux test programs, translated to C, print the same output as the originals in the host and big-endian lanes. Only the Linux `write` and `exit` system calls are handled; any other stops with its number. The C also compiles with the PS3 toolchain's GCC |
+| 021 | Memory and calls | Not started | 020 | Loads and stores of every size, the stack, calls, function pointers and jump tables pass the same tests. Indirect branches go through a table from guest address to function, and a missing entry stops with an error |
+| 022 | Floating point and vectors | Not started | 021 | Scalar floating point, and each vector instruction on a committed list taken from the test programs, pass per-instruction tests against QEMU. The plan records how 128-bit registers are stored |
+| 023 | C library by symbol | Not started | 022 | Statically linked test programs that use printf, malloc and string functions match. Calls to those functions, found by symbol, go to the platform's own C library through small wrappers; none of the library's code is translated |
+| 024 | Switch homebrew loader | Not started | 023 | A libnx hello-world ELF loads (segments and relocations), starts at main without libnx's startup code, and matches its output in the host lane. libnx functions such as consoleInit, padUpdate and appletMainLoop are replaced by symbol |
+| 025 | Switch hello world on PS3 | Not started | 024, 012 | The translated hello world shows its text on the PS3 through the engine and exits on a button |
+| 026 | Framebuffer game | Not started | 025, 013 | A small open-source 2D homebrew game, chosen in the plan with its licence recorded, runs on the PS3 with controller input; its frame rate is recorded |
+| 027 | Assessment | Not started | 026 | A report on speed, limits and the cost of a next step, ending in go or no-go for more translator work |
+
+A Blocked ticket gets a one-line reason in "Where we are". A ticket waiting for your check or your merge stays In review.
+
+## How we work
+
+Every ticket goes through the pipeline you use in Kupo, which ticket 001 adapts for this repo. The main session plans, triages and closes. The `implementer` and `adversary` agents run one at a time and talk only through files in the ticket's `.pipeline/<NNN-slug>/` folder.
+
+*Diagram: The adversary reviews every plan and every change before it closes (ticket pipeline · 7 steps, 1 decision, at most 3 code rounds)*
+
+The adversary attacks the plan before any code exists, then the code after every round. Only an accepted blocker or major finding sends the work back.
+
+**Rules**
+
+- **One round of plan review.** The main session folds the accepted findings into `01-plan.md`, then asks you to approve it. No code before your OK.
+- **At most 3 code rounds.** If it's still blocked after round 3, the work stops and comes back to you: the plan was probably wrong.
+- **Only blocker and major findings block.** Minor findings and nits never start another round.
+- **Every finding needs `file:line` and a concrete failing scenario,** or it's downgraded to a nit.
+- **The adversary never edits code, and the implementer never commits or goes beyond the plan.** Deviations go in `02-impl-report.md`.
+- **The checks are the test lanes.** Each plan names the lanes its ticket must pass (see Test strategy). The implementer runs the agent lanes and the adversary runs them again; checks only you can do come to you as a checklist.
+- **One branch and one pull request per ticket.** The plan records `base_sha`, the default-branch commit the branch starts from, and the code review reads `git diff <base_sha>`. Commit and push the ticket's `.pipeline/` files after each step, because a cloud session's files are lost when it ends.
+- **Closing** writes `summaries/<NNN-slug>.md`, deletes the ticket folder, adds deferred findings to `backlog.md`, updates this doc, then refreshes `docs/plan.md` from it and makes one Conventional Commit. The ticket shows In review until you merge its pull request; the next session marks it Done.
+- **Models:** both agents run on Sonnet. Use a stronger model for risky work, such as the recompiler's core or RSX code.
+- **Trivial changes skip the pipeline:** typos and one-line fixes.
+
+## Architecture
+
+Both tracks end as PS3 programs built on the same engine. The translator does its work at build time. On the PS3, the runtime answers the translated code's Switch requests with engine calls.
+
+*Diagram: The kart racer and translated homebrew share one engine (architecture · the translator build and the PS3 layer stack)*
+
+- **Build time:** devkitA64 builds the homebrew, the recompiler turns its ARM64 code into C, and the PS3 toolchain's GCC compiles that C together with the runtime and the engine (D5, D7).
+- **On the PS3:** the kart racer and each translated program are separate programs. Both link the same engine, which reaches the hardware through PSL1GHT (D4, D6).
+
+## Test strategy
+
+Most tests run in a cloud session without a PS3. Each ticket proves itself in the cheapest lane that can show its behavior, and the PS3 lanes confirm the milestones. Agents run the host and big-endian lanes; you run the RPCS3 and real-PS3 checks, unless 003 finds a way to automate RPCS3 (D9).
+
+| Lane | Who runs it, where | What it proves | Tickets |
+| --- | --- | --- | --- |
+| Host | Agents, in a cloud session (Linux x86-64) or on the Mac | Engine logic, asset tools, and translated C behaving like the original | All |
+| Big-endian | Agents: 64-bit PowerPC GCC and QEMU user mode, in the same container | Byte order handled the way the PS3 needs it | 014, 020 to 024 |
+| PS3 emulator | You, in RPCS3 on your Mac, from the ticket's checklist; agents instead if 003 finds a way | PSL1GHT programs start, draw and read input | 010 to 017, 025, 026 |
+| Real PS3 | You, on a PS3 running HEN | What emulators miss, such as timing and graphics-chip quirks | 010, 016, 017, 026 |
+
+- **Translator tests compare outputs.** The same ARM64 test program runs under QEMU for the expected output. Its translation then runs in the host and big-endian lanes, and the outputs must match byte for byte.
+- **From 020 on, the translated C also compiles with the PS3 toolchain's GCC,** so compiler differences show up long before 025.
+- **In RPCS3, PS3 programs report through their console output (TTY),** which RPCS3 saves to a log; checks read those lines. A real PS3 has no such log, so results there show on screen.
+- **Screens, sound and controllers need a person.** The ticket's plan gives you a short checklist and, for drawing, a reference image. You paste the result, the TTY log or a screenshot into the ticket's report.
+- **A ticket that needs your check stays In review until your result is in its report.** The agents finish everything else first.
+- **Every implementation report and review lists the lanes it ran and their results.**
+
+## What's missing
+
+What only you can provide, plus the risks the first tickets must settle.
+
+**Needed from you**
+
+- [x] Approve this plan, or say what to change.
+- [x] Create the GitHub repo for the project. A session can open the form for you.
+- [ ] Choose a licence for the repo. It's public, and without a licence nobody else may reuse its code.
+- [ ] Say how much C or C++ you've written, so plans can add teaching notes where they help.
+- [ ] Find out the target PS3's model and system software version, and get its owners' OK to enable HEN on it.
+- [ ] Decide whether to buy a used PS3 for development, so hardware checks don't wait for visits.
+- [ ] Install RPCS3 on your Mac. It needs the official PS3 system software file from PlayStation's website.
+- [ ] Have one controller per player for split-screen tests.
+- [ ] When 002 and 004 ask, allow the extra hosts the cloud environment needs.
+- [ ] Before 010, the first ticket with checks for you: say how you'll hand back your results, pasted into the ticket's report on its branch or given to the next session. Closing a ticket deletes its report.
+
+**Risks**
+
+| Risk | What it would break | Plan |
+| --- | --- | --- |
+| PSL1GHT's shader compiler needs NVIDIA's Cg Toolkit, discontinued in 2012 and built only for x86 (PSL1GHT's README) | Shaders, so all drawing beyond the basics | 002 settles it. PSL1GHT's own CI publishes compiled shaders for machines without Cg; fallback: compile ours in an x86-64 container and commit them |
+| The cloud network blocks the hosts the toolchains download from: sourceware.org, the GNU mirrors, NVIDIA's download server and devkitPro's package server (found by the plan review) | Building anything in a cloud session | 002 and 004 list the hosts and ask you to allow them; try the prebuilt ps3dev SDK first |
+| The PS3 toolchain may not build natively on an Apple silicon Mac | Building on the Mac | Build in cloud sessions or a Docker container; 002 records which works |
+| RPCS3 may need the PS3 system software, which a cloud session can't download, and may not run without a screen | Automatic PS3-lane tests | You run RPCS3 checks on your Mac from each ticket's checklist (D9); 003 looks for a way to automate them |
+| The target PS3 may not run HEN: PS3HEN's README lists official system software 4.80 to 4.82, and later versions only through its own hybrid firmware (HFW) | Playing our games on that PS3 | Check the model and version first (see Needed from you), then decide with its owners whether HFW and HEN are OK |
+| Rare access to a real PS3 | Bugs only real hardware shows, found late | Check at milestones; consider a used PS3 |
+| Translated code may be too slow on the Cell's one general-purpose core | Translated programs at playable speed | Measure speed from 020 on; 027 makes the call |
+| The big-endian lane runs on 64-bit Linux, not on the PS3's own system and memory layout | Bugs that only show on the PS3 | Compare the compilers' type sizes in 002 and 004, compile translated C with the PS3's GCC from 020 on, and run it on the PS3 from 025 on |
+| An engine plus a recompiler is a lot of work for one person | Momentum | Small tickets, one at a time; if time runs short, the game track goes first |
+
+## Decisions
+
+Thirteen decisions so far. D9 to D11 came from the plan review, and D12 and D13 from ticket 001. New decisions go at the top with the next ID.
+
+| ID | Date | Decision | Why |
+| --- | --- | --- | --- |
+| D13 | 2026-12-16 | The repo's docs/plan.md is a public copy of this doc, without personal details or private links | The repo is public and this doc is private; ticket 001's plan review flagged it |
+| D12 | 2026-12-16 | Ticket 001 goes straight to main without a pull request; D11 applies from 002 on | Your call: the repo was new and empty |
+| D11 | 2026-12-16 | Each ticket closes on its own branch with a pull request you merge, and when this doc and the repo disagree about a ticket, the repo wins | Cloud sessions work on branches and lose their files when they end, so finished work has to reach the default branch, where the next session starts |
+| D10 | 2026-12-16 | The translator replaces C library and libnx functions by symbol instead of translating them | Translating a whole library, with its system calls and hand-written vector routines, would swamp the translator track |
+| D9 | 2026-12-16 | You run the RPCS3 and real-PS3 checks from each ticket's checklist, unless 003 finds a way to automate RPCS3 | A cloud session can't download the PS3 system software or show a screen |
+| D8 | 2026-12-16 | Every ticket goes through the Kupo pipeline: plan, adversary plan review, approval, implementation, adversary code review, triage, close | It's how you already work, and the adversary catches mistakes before they ship |
+| D7 | 2026-12-16 | The translator writes C, which the PS3 toolchain's GCC compiles | GCC handles registers and instruction order for the Cell, and C can be read and debugged; N64Recomp and XenonRecomp work this way |
+| D6 | 2026-12-16 | The engine doubles as the translator's screen, input and file layer | Translated code still asks a Switch system for the screen and controllers, so something on the PS3 has to answer |
+| D5 | 2026-12-16 | Translator research uses Switch homebrew we compile ourselves | No keys or game dumps, and we have the source and symbols to check against |
+| D4 | 2026-12-16 | Build an original engine in C on PSL1GHT; the first game is an original 4-player kart racer | No modern engine exports to PS3 homebrew, and split-screen suits playing together |
+| D3 | 2026-12-16 | REA is not a porting tool | It helps an AI agent read and explain code; it does not convert or recompile programs |
+| D2 | 2026-12-16 | nxnative's method does not carry over to the PS3 | It runs the game's own ARM64 code directly on Apple silicon; even Intel Macs can't run it |
+| D1 | 2026-12-16 | Commercial Switch games such as Mario Kart 8 Deluxe will not run on the PS3 | ARM64 code versus a PowerPC processor, about 2.4 GB in use versus 512 MB in total, shaders the RSX can't run, and 1 general-purpose core versus 3 |
+
+## Key facts and constraints
+
+The PS3 has about a sixth of the memory a Switch game gets and a graphics chip about ten years older, so everything we build is sized for it from the start.
+
+|  | PS3 | Switch |
+| --- | --- | --- |
+| Processor | Cell: 1 PowerPC core (2 threads, 3.2 GHz) and 6 SPUs for games, with 256 KB of memory each | 4 ARM Cortex-A57 cores (ARM64), about 1 GHz |
+| Cores for general game code | 1 | 3 |
+| Memory | 256 MB main and 256 MB graphics, part of it kept by the system | 4 GB, about 3.2 GB of it for games |
+| Graphics | RSX, GeForce 7800-class: vertex and fragment shaders only; DXT1, DXT3 and DXT5 textures | NVIDIA Maxwell through the NVN API, with compute and geometry shaders |
+| Byte order | Big-endian | Little-endian |
+| Homebrew | PSL1GHT (C, C++), installed as .pkg on a PS3 running HEN or custom firmware | devkitA64 and libnx, as .nro files |
+
+Mario Kart 8 Deluxe, per [nxnative's notes on the game](https://github.com/seedds/nxnative/blob/main/dm/games/0100152000022000/README.md): a 3.03 GB heap, about 2.4 GB in use during a race, and 29,785 shaders, 28 of them compute and 1 geometry. The hardware rows are the consoles' commonly published specifications.
+
+## Plan review
+
+The adversary agent (on Sonnet) reviewed this plan on 2026-12-16 and returned **PLAN\_CHANGES**, with 9 major findings, 5 minor and 1 nit. It checked the plan against Kupo's pipeline, nxnative's notes, and copies of PSL1GHT, ps3toolchain, devkitPro's Docker images and RPCS3. Every accepted change is now in the sections above. Kupo's rules allow one round of plan review, so the next step is your approval.
+
+| ID | Severity | Finding | Decision | What changed |
+| --- | --- | --- | --- | --- |
+| F1 | Major | The cloud network blocks the hosts the toolchains download from | Accepted | 002 and 004 list the hosts for you to allow and try the prebuilt ps3dev SDK first; new risk row |
+| F2 | Major | RPCS3 can't run in a cloud session without the PS3 system software or a screen | Accepted | You run RPCS3 and real-PS3 checks from a checklist (D9); 003 ends in one of two answers |
+| F3 | Major | Ticket state could get lost between cloud sessions and branches | Accepted, changed | One branch and pull request per ticket, and the repo wins over this doc (D11). No separate status file: the `.pipeline/` folders already show state |
+| F4 | Major | The start prompt named no repo or fallback, and Kupo's files are specific to Flutter, Django and ClickUp | Accepted | The prompt has a repo line (001 fills it in) and falls back to `docs/plan.md`; 001 removes everything Kupo-specific |
+| F5 | Major | 023 meant translating a whole C library | Accepted | 023 replaces library functions by symbol (D10) |
+| F6 | Major | Linux system calls were never planned, and 024's stub level was unclear | Accepted, changed | 020 handles only `write` and `exit`; 024 replaces libnx functions by symbol. 024 isn't split, because 023 builds the by-symbol mechanism and 024 adds only the loader and a few stubs |
+| F7 | Major | 022's "vector instructions GCC emits" had no limit | Accepted | A committed list of instructions, each with its own test |
+| F8 | Major | Several "Done when" criteria couldn't be checked | Accepted | Logs, counters and replays for agents; checklists and reference images for you. 016's 30 fps with 4 viewports is a proposal you can change |
+| F9 | Major | Missing dependencies, and the PS3 lane contradicted itself | Accepted | 010 depends on 003; translated C compiles with the PS3's GCC from 020 on; the risk row is fixed |
+| F10 | Minor | 002 was too big, and a container's setup is lost when it ends | Accepted | Split into 002 (PS3) and 004 (Switch and cross compilers); each saves its recipe for new sessions |
+| F11 | Minor | The big-endian lane may not match the PS3 compiler's type sizes | Accepted | 002 and 004 record pointer and `long` sizes |
+| F12 | Minor | Gaps against Kupo's process | Partly | Added "the implementer never commits"; the rest was already covered, or is this section |
+| F13 | Minor | Licences, HEN, memory and other gaps | Partly | 026 records its game's licence; a HEN risk row from PS3HEN's README; the memory row notes the system's share. Audio format, saves and controller count are left to each ticket's plan |
+| F14 | Minor | Recovering jump tables is guesswork | Accepted | 021 sends indirect branches through a lookup table that stops on a missing entry |
+| F15 | Nit | Kupo's link was called private, yet it was read without credentials | Accepted | The reference now says a session must attach the repo |
+
+**Confirmed by the review, and checked again:** PSL1GHT's README says its shader workflow relies on the Cg Toolkit, and its CI publishes compiled shaders for machines without it; the devkitPro Docker image for devkitA64 installs `switch-dev`; RPCS3 has a headless mode and writes `TTY.log`; the Mario Kart 8 Deluxe numbers and the Intel Mac sentence match nxnative's notes; the copied Kupo rules match its README.
+
+**Not verified yet:** the Switch's clock, core and memory figures; how much PS3 memory a game really gets; whether RPCS3 runs PSL1GHT programs without the system software; whether every new session has the Claude Docs connector.
+
+- Evidence for tickets 002, 003 and 020
+  - Hosts the proxy refused in this cloud session: sourceware.org, ftp.gnu.org, gcc.gnu.org, developer.download.nvidia.com, apt.devkitpro.org, archive.org and www.playstation.com. registry-1.docker.io was reachable.
+  - ps3toolchain's `archives/archives.txt` downloads binutils, GCC 9.5.0 and 13.2.0 and newlib from sourceware.org, and gdb from ftpmirror.gnu.org.
+  - PSL1GHT's `.github/workflows/build.yml` installs a prebuilt SDK from the newest ps3dev/ps3dev pre-release (`ps3dev-linux-<arch>.tar.gz`), fetches the x86-64 Linux Cg Toolkit from NVIDIA, and publishes the compiled `.vpo` and `.fpo` shaders "for users without the Cg Toolkit (e.g. macOS arm64)".
+  - PSL1GHT's `tools/cgcomp/source/main.cpp` loads `libCg.so` at run time. PSL1GHT's licence is MIT.
+  - RPCS3: `--headless` and `--no-gui` (`rpcs3/rpcs3.cpp`, around line 391), `TTY.log` (`rpcs3/Emu/System.cpp`, line 481), a Null renderer (`rpcs3/Emu/RSX/Null`), and a "Firmware not installed. Skipping required firmware check" warning (`System.cpp`, line 2474).
+  - PS3HEN's README lists official firmware (OFW) 4.80 to 4.82, and its hybrid firmware (HFW) from 4.83.1 to 4.93.1.
+
+## References
+
+Every repository link below was checked on 2026-12-16.
+
+**PS3**
+
+- [PSL1GHT](https://github.com/ps3dev/PSL1GHT): the open-source PS3 SDK.
+- [ps3toolchain](https://github.com/ps3dev/ps3toolchain): builds the compilers PSL1GHT uses.
+- [ps3libraries](https://github.com/ps3dev/ps3libraries): common libraries ported to PSL1GHT.
+- [Tiny3D](https://github.com/wargio/tiny3D): an older open-source 3D library for PS3 homebrew, worth reading.
+- [PS3HEN](https://github.com/PS3Xploit/PS3HEN): lets a PS3 run homebrew.
+- [RPCS3](https://github.com/RPCS3/rpcs3): the PS3 emulator.
+
+**Switch homebrew and translation**
+
+- [libnx](https://github.com/switchbrew/libnx) and [switch-examples](https://github.com/switchbrew/switch-examples): the Switch homebrew library and its example programs.
+- [devkitPro Docker images](https://github.com/devkitPro/docker): containers with devkitA64.
+- [Capstone](https://github.com/capstone-engine/capstone): decodes ARM64 instructions.
+- [N64Recomp](https://github.com/N64Recomp/N64Recomp) and [XenonRecomp](https://github.com/hedge-dev/XenonRecomp): static recompilers that write C and C++.
+- [nxnative](https://github.com/seedds/nxnative): runs Switch games on Apple silicon; its host code shows which requests a Switch program makes.
+
+**Process**
+
+- Kupo's pipeline (the owner's other project): the README, templates and `.claude/agents/` that ticket 001 adapts. 001 drops everything Kupo-specific.
