@@ -32,13 +32,13 @@ Rules for changing this doc:
 
 ## Where we are
 
-Ticket 001 is done: the repo has its agent rules, the review pipeline and a public copy of this doc. Next are the toolchain spikes, 002 and 004. You said to go on, which I took as your approval of this plan and of ticket 001's plan.
+Ticket 001 is done. Ticket 002, the PS3 toolchain spike, is in review: a cloud session now installs the PS3 SDK and builds a sample into a .pkg in about a minute, the adversary approved it after one round, and its pull request waits for you to merge it. You said to go on, which I took as your approval of this plan and of ticket 001's plan.
 
 - **Done:** the research and decisions behind this plan (see Decisions), this plan and its adversary review (see Plan review), the repo, and ticket 001, closed after three code rounds (its summary is in the repo's `.pipeline/summaries/`).
-- **In progress:** nothing.
-- **Next:** 002 and 004, the toolchain spikes, in either order. Each runs on its own branch and ends with a pull request for you to merge (D11).
-- **Repo:** [JoelBorrero/ps3-homebrew](https://github.com/JoelBorrero/ps3-homebrew), public. 001 went straight to `main` at your request (D12).
-- **Waiting on you:** the open questions under "What's missing", above all whether the target PS3 can run HEN, and a licence for the repo.
+- **In progress:** 002, PS3 toolchain spike, on the branch `002-ps3-toolchain-spike`: built and approved by the adversary in one round; its pull request waits for your merge. The recipe for new sessions is in the repo: the Toolchain section of AGENTS.md and docs/toolchain.md.
+- **Next:** 004, then 003, which can start once 002 is merged.
+- **Repo:** [JoelBorrero/ps3-homebrew](https://github.com/JoelBorrero/ps3-homebrew), public. 001 went straight to `main` at your request (D12); from 002 on, each ticket has its own branch and pull request (D11).
+- **Waiting on you:** merging 002’s pull request, the open questions under "What's missing", above all whether the target PS3 can run HEN, and a licence for the repo.
 
 ## Goal and scope
 
@@ -59,7 +59,7 @@ The project has 20 tickets in three groups. 001 to 004 set up the repo and tools
 | ID | Ticket | Status | Depends on | Done when |
 | --- | --- | --- | --- | --- |
 | 001 | Repo and pipeline | Done | A GitHub repo | The repo has AGENTS.md, `docs/plan.md` (a copy of this doc), a `.pipeline/` folder (README, templates, backlog) and `adversary` and `implementer` agents adapted from Kupo. Nothing Kupo-specific is left (ClickUp, Flutter, Django, wallet), the plan template lists lanes, and the start prompt names the repo |
-| 002 | PS3 toolchain spike | Next | 001 | A cloud session builds a PSL1GHT sample into a .pkg, trying the prebuilt ps3dev SDK before a source build. Recorded: the hosts the environment must allow (added with your OK), build time, how our shaders get compiled given the Cg Toolkit, and the compiler's pointer and `long` sizes. The recipe is saved where new sessions get it |
+| 002 | PS3 toolchain spike | In review | 001 | A cloud session builds a PSL1GHT sample into a .pkg, trying the prebuilt ps3dev SDK before a source build. Recorded: the hosts the environment must allow (added with your OK), build time, how our shaders get compiled given the Cg Toolkit, and the compiler's pointer and `long` sizes. The recipe is saved where new sessions get it |
 | 003 | Emulator lane spike | Not started | 002 | One of two answers, with evidence: RPCS3 runs a PSL1GHT test program without a screen in a cloud session (exit code and a TTY log line), or the blocker in one sentence plus a checklist for RPCS3 on your Mac, noting whether a session attached to your Mac can run it |
 | 004 | Switch and cross toolchains | Next | 001 | A cloud session builds a libnx hello world with devkitA64 and has the ARM64 and 64-bit PowerPC cross compilers and QEMU user mode. Recorded: the hosts needed and the PowerPC compiler's pointer and `long` sizes; the recipe is saved like 002's |
 | 010 | Hello PS3 | Not started | 002, 003 | Clears the screen each frame and prints a frame count; exits on a button, or after 300 frames in a test build. Checked in RPCS3 the way 003 decided |
@@ -162,10 +162,11 @@ What only you can provide, plus the risks the first tickets must settle.
 
 ## Decisions
 
-Thirteen decisions so far. D9 to D11 came from the plan review, and D12 and D13 from ticket 001. New decisions go at the top with the next ID.
+Fourteen decisions so far. D9 to D11 came from the plan review, D12 and D13 from ticket 001, and D14 from ticket 002. New decisions go at the top with the next ID.
 
 | ID | Date | Decision | Why |
 | --- | --- | --- | --- |
+| D14 | 2026-12-16 | This project’s cloud sessions use their own personal environment, “PS3 homebrew”, which adds NVIDIA’s download server for the Cg Toolkit. The Default environment stays unchanged | You approved it when ticket 002’s planning found the host blocked; the Default is shared by all your repos |
 | D13 | 2026-12-16 | The repo's docs/plan.md is a public copy of this doc, without personal details or private links | The repo is public and this doc is private; ticket 001's plan review flagged it |
 | D12 | 2026-12-16 | Ticket 001 goes straight to main without a pull request; D11 applies from 002 on | Your call: the repo was new and empty |
 | D11 | 2026-12-16 | Each ticket closes on its own branch with a pull request you merge, and when this doc and the repo disagree about a ticket, the repo wins | Cloud sessions work on branches and lose their files when they end, so finished work has to reach the default branch, where the next session starts |

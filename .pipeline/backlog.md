@@ -3,8 +3,15 @@
 Findings deferred at ticket close, and questions for later tickets. Add the ticket id to each entry.
 
 ## Deferred findings
-- 001: `.pipeline/README.md` step 1 should say to push the new branch with `git push -u origin <branch>` right
-  away, so a plain `git push` of the plan files works. `AGENTS.md` already says it. Fix when 002 starts.
+- 002: harden `tools/ps3dev-setup.sh` before a fresh image needs it. Map `libcrypto.so.3`, `libelf.so.1` and
+  `libncursesw.so.6` to packages, or scan only the tools the recipe uses, and make an unmapped soname a stop only
+  for those. Do not let `find` under `pipefail` abort silently when an SDK folder is missing. Test the `apt-get`
+  branch once with a fake `ldd` and `apt-get`. Nits: `tar --no-same-owner`, a dangling symlink at the install path,
+  a stage folder left after `kill -9`, and spaces or colons in paths (unsupported; say so).
+- 002: `docs/third-party.md`'s SDK row leaves out the bundled `portlibs`, each with its own licence (mbedtls is
+  Apache-2.0 or GPL-2.0-or-later). Fix before a ticket links a portlib.
+- 002: `tools/build-sample.sh` skips `tools/ps3dev-env.sh` when any `ppu-gcc` is on `PATH`, even with `PSL1GHT` or
+  `LD_LIBRARY_PATH` unset. Always source it.
 - 001: `.gitignore` ignores `*.elf` and `*.nro`, which would also hide built test fixtures. Add an exception for
   the fixtures folder when 020 adds the first one.
 
