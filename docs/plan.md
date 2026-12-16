@@ -32,11 +32,11 @@ Rules for changing this doc:
 
 ## Where we are
 
-Tickets 001 and 002 are done. 002 gave the project its PS3 toolchain: each new session in the “PS3 homebrew” environment installs the PS3 SDK and the Cg Toolkit at start, and builds a sample into a .pkg in about a minute. Ticket 004 is in review: the cross compilers, QEMU and the big-endian lane work, and devkitA64 and libnx moved to ticket 005 (D15). You asked me to approve plans and merge myself, and to tell you when a version is ready to test; 003 and then 010 come next. You said to go on, which I took as your approval of this plan and of ticket 001's plan.
+Tickets 001 to 004 are done. 002 gave the project its PS3 toolchain: each new session in the “PS3 homebrew” environment installs the PS3 SDK and the Cg Toolkit at start, and builds a sample into a .pkg in about a minute. 004 gave the cross compilers, QEMU and the big-endian lane, and devkitA64 and libnx moved to ticket 005 (D15). 003 found that RPCS3 runs PS3 programs without a screen in the cloud, with no Sony firmware, using its own versions of the system libraries, so agents now run the PS3 emulator lane (D16). You asked me to approve plans and merge myself, and to tell you when a version is ready to test; 010 is next, and it is the first one for you to test. You said to go on, which I took as your approval of this plan and of ticket 001's plan.
 
-- **Done:** the research and decisions behind this plan (see Decisions), this plan and its adversary review (see Plan review), the repo, and ticket 001, closed after three code rounds, and tickets 002 and 004, closed after one each (their summaries are in the repo's `.pipeline/summaries/`).
-- **In progress:** 004 on the branch 004-switch-and-cross-toolchains, approved by the adversary; its pull request is being merged. Recipes for new sessions are in the repo: the Toolchain section of AGENTS.md, docs/toolchain.md and docs/cross-toolchains.md.
-- **Next:** 003, the emulator lane spike, then 010, Hello PS3, the first version for you to test.
+- **Done:** the research and decisions behind this plan (see Decisions), this plan and its adversary review (see Plan review), the repo, and ticket 001, closed after three code rounds, and tickets 002 and 004, closed after one round each, and 003, closed after two (their summaries are in the repo's `.pipeline/summaries/`).
+- **In progress:** 010, Hello PS3, on the branch 010-hello-ps3. Recipes for new sessions are in the repo: the Toolchain section of AGENTS.md, docs/toolchain.md, docs/cross-toolchains.md and docs/rpcs3.md.
+- **Next:** once you have tested 010, 011 (First triangle) on the engine track and 020 on the translator track.
 - **Repo:** [JoelBorrero/ps3-homebrew](https://github.com/JoelBorrero/ps3-homebrew), public. 001 went straight to `main` at your request (D12); from 002 on, each ticket has its own branch and pull request (D11).
 - **Waiting on you:** the open questions under "What's missing", above all whether the target PS3 can run HEN, and a licence for the repo.
 
@@ -60,8 +60,8 @@ The project has 21 tickets in three groups. 001 to 005 set up the repo and tools
 | --- | --- | --- | --- | --- |
 | 001 | Repo and pipeline | Done | A GitHub repo | The repo has AGENTS.md, `docs/plan.md` (a copy of this doc), a `.pipeline/` folder (README, templates, backlog) and `adversary` and `implementer` agents adapted from Kupo. Nothing Kupo-specific is left (ClickUp, Flutter, Django, wallet), the plan template lists lanes, and the start prompt names the repo |
 | 002 | PS3 toolchain spike | Done | 001 | A cloud session builds a PSL1GHT sample into a .pkg, trying the prebuilt ps3dev SDK before a source build. Recorded: the hosts the environment must allow (added with your OK), build time, how our shaders get compiled given the Cg Toolkit, and the compiler's pointer and `long` sizes. The recipe is saved where new sessions get it |
-| 003 | Emulator lane spike | Not started | 002 | One of two answers, with evidence: RPCS3 runs a PSL1GHT test program without a screen in a cloud session (exit code and a TTY log line), or the blocker in one sentence plus a checklist for RPCS3 on your Mac, noting whether a session attached to your Mac can run it |
-| 004 | Cross toolchains and the big-endian lane | In review | 001 | A cloud session has the ARM64 and big-endian 64-bit PowerPC cross compilers and QEMU user mode, and the big-endian lane builds C tests for the Cell CPU and runs them under QEMU. Recorded: the hosts needed and the compilers’ pointer and `long` sizes; the recipe is saved like 002's |
+| 003 | Emulator lane spike | Done | 002 | One of two answers, with evidence: RPCS3 runs a PSL1GHT test program without a screen in a cloud session (exit code and a TTY log line), or the blocker in one sentence plus a checklist for RPCS3 on your Mac, noting whether a session attached to your Mac can run it |
+| 004 | Cross toolchains and the big-endian lane | Done | 001 | A cloud session has the ARM64 and big-endian 64-bit PowerPC cross compilers and QEMU user mode, and the big-endian lane builds C tests for the Cell CPU and runs them under QEMU. Recorded: the hosts needed and the compilers’ pointer and `long` sizes; the recipe is saved like 002's |
 | 005 | Switch homebrew toolchain | Not started | 001 | A session builds a libnx hello world with devkitA64, by a route devkitPro allows: their package servers refuse cloud machines, so for example their Docker image pulled with your Docker Hub account, or a session on your Mac. Recorded: the route, versions and what a cloud agent can do alone. Needed only by 024 |
 | 010 | Hello PS3 | Not started | 002, 003 | Clears the screen each frame and prints a frame count; exits on a button, or after 300 frames in a test build. Checked in RPCS3 the way 003 decided |
 | 011 | First triangle | Not started | 010 | Draws a shaded triangle through the RSX, with shaders compiled at build time; your RPCS3 screenshot matches the plan's reference image |
@@ -120,7 +120,7 @@ Most tests run in a cloud session without a PS3. Each ticket proves itself in th
 | --- | --- | --- | --- |
 | Host | Agents, in a cloud session (Linux x86-64) or on the Mac | Engine logic, asset tools, and translated C behaving like the original | All |
 | Big-endian | Agents: 64-bit PowerPC GCC and QEMU user mode, in the same container | Byte order handled the way the PS3 needs it | 014, 020 to 024 |
-| PS3 emulator | You, in RPCS3 on your Mac, from the ticket's checklist; agents instead if 003 finds a way | PSL1GHT programs start, draw and read input | 010 to 017, 025, 026 |
+| PS3 emulator | Agents, in RPCS3 without a screen, with its own system libraries (D16); you, in RPCS3 on your Mac, for anything you need to see or hear | PSL1GHT programs start, draw and read input | 010 to 017, 025, 026 |
 | Real PS3 | You, on a PS3 running HEN | What emulators miss, such as timing and graphics-chip quirks | 010, 016, 017, 026 |
 
 - **Translator tests compare outputs.** The same ARM64 test program runs under QEMU for the expected output. Its translation then runs in the host and big-endian lanes, and the outputs must match byte for byte.
@@ -163,10 +163,11 @@ What only you can provide, plus the risks the first tickets must settle.
 
 ## Decisions
 
-Fifteen decisions so far. D9 to D11 came from the plan review, D12 and D13 from ticket 001, D14 from ticket 002, and D15 from ticket 004. New decisions go at the top with the next ID.
+Sixteen decisions so far. D9 to D11 came from the plan review, D12 and D13 from ticket 001, D14 from ticket 002, D15 from ticket 004, and D16 from ticket 003. New decisions go at the top with the next ID.
 
 | ID | Date | Decision | Why |
 | --- | --- | --- | --- |
+| D16 | 2026-12-16 | Agents run the PS3 emulator lane: RPCS3 without a screen, with every firmware library replaced by RPCS3’s own version, and a test passes when its printed output matches an expected file | Ticket 003 found that this needs no Sony firmware and runs in the cloud. It draws nothing and differs from the real firmware, so anything you need to see or hear stays with you, in RPCS3 on your Mac and then on the PS3 |
 | D15 | 2026-12-16 | Ticket 004 covers the cross compilers, QEMU and the big-endian lane; devkitA64 and libnx move to a new ticket, 005, which only 024 needs | Your call: devkitPro’s servers refuse cloud machines even with the hosts allowed, and its Docker Hub image hits the anonymous rate limit |
 | D14 | 2026-12-16 | This project’s cloud sessions use their own personal environment, “PS3 homebrew”, which adds NVIDIA’s download server for the Cg Toolkit. The Default environment stays unchanged | You approved it when ticket 002’s planning found the host blocked; the Default is shared by all your repos |
 | D13 | 2026-12-16 | The repo's docs/plan.md is a public copy of this doc, without personal details or private links | The repo is public and this doc is private; ticket 001's plan review flagged it |
