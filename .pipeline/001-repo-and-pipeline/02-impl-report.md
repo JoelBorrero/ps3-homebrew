@@ -1,6 +1,6 @@
 ---
 status: ready-for-review
-round: 1
+round: 2
 ---
 # Implementation report
 
@@ -36,3 +36,18 @@ ALL CHECKS PASSED
 
 ## Owner's checklist and results
 none
+
+## Round 2
+Changes from the fix plan in `04-triage.md`:
+1. `AGENTS.md:31-34`: lane table Command column set to the four exact rows.
+2. `AGENTS.md:45`: Git bullet says that from 002 on the main session creates the branch and opens the pull request.
+3. `.pipeline/README.md:8` (Flow step 1): branch created from the latest `main`, that commit recorded as `base_sha`.
+   `.pipeline/README.md:23` (step 6): push the branch; the main session opens the pull request.
+4. `.claude/agents/adversary.md:12`: plan mode step 3 names the `verdict:` and `round:` front matter.
+5. `.claude/agents/implementer.md:12`: step 4 uses the "lanes: ... that agents run" wording.
+
+Final checks output:
+
+```text
+ALL CHECKS PASSED
+```
