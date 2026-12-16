@@ -1,0 +1,5 @@
+lane_selftest: bytes of 0x01020304: 01 02 03 04
+lane_selftest: byte order: big-endian
+lane_selftest: sizeof char=1 short=2 int=4 long=8 long long=8 pointer=8 long double=8
+lane_selftest: char is unsigned
+lane_selftest: done

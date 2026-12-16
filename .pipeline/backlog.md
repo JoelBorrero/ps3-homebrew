@@ -20,6 +20,12 @@ Findings deferred at ticket close, and questions for later tickets. Add the tick
 - 001: `.gitignore` ignores `*.elf` and `*.nro`, which would also hide built test fixtures. Add an exception for
   the fixtures folder when 020 adds the first one.
 
-## Open questions
-- 001: where do the owner's check results go once a ticket closes? Close deletes the report that holds them, and a
-  summary on `main` means Done. Decide with the owner before 010, the first ticket with checks for the owner.
+## Decided
+- 001 (decided at 003's close): the owner gives check results in the chat; the main session writes them into the
+  ticket's report on its branch (the pull request stays open, so the ticket stays In review), and the close copies
+  them into the summary's "Owner's checks and results", which stays on `main`.
+
+## From 003
+- `tools/rpcs3-run.sh`: forward TERM and INT to RPCS3 (process group) so killing the script stops RPCS3 too; lock or
+  make atomic `tools/rpcs3-setup.sh`'s final move so two parallel setups cannot nest the install.
+- `tools/ps3-emulator-lane.sh`: say clearly that test folder names cannot contain spaces (a PSL1GHT `make` limit).
