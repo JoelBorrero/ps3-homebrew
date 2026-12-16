@@ -145,4 +145,31 @@ grep -qF 'verdict: PLAN_OK' .claude/agents/adversary.md && grep -qF 'verdict: PL
   || bad "adversary.md: plan mode has no verdict front matter"
 grep -qF 'that agents run' .claude/agents/implementer.md || bad "implementer.md: lanes wording not fixed"
 
+# 17. Round-3 fixes (triage round 2): close order and recipe, push -u, Blocked reason, who wins, round:, templates,
+#     PS3 licence files, line lengths
+awk '/^6\. \*\*Close\*\*/ {c=1}
+     c && /Update the plan doc/ && !u {u=NR}
+     c && /Refresh `docs\/plan\.md`/ && !r {r=NR}
+     END {exit !(u && r && u < r)}' .pipeline/README.md \
+  || bad ".pipeline/README.md: Close does not update the plan doc before refreshing docs/plan.md"
+grep -qF 'git diff docs/plan.md' .pipeline/README.md || bad ".pipeline/README.md: the refresh does not say to read the diff"
+grep -qF 'Make one Conventional Commit and push it.' .pipeline/README.md || bad ".pipeline/README.md: Close has no push"
+grep -qF 'git push -u origin <branch>' AGENTS.md || bad "AGENTS.md does not say to push the branch with -u"
+grep -qF 'one reason line in "Where we are"' .pipeline/README.md || bad ".pipeline/README.md: Blocked reason not in Where we are"
+grep -qiF 'doc wins on the plan' AGENTS.md docs/plan.md && bad "'the doc wins on the plan' is still there"
+grep -qF 'If the doc and the repo disagree about a ticket, the repo wins' AGENTS.md \
+  || bad "AGENTS.md: the who-wins rule is not the doc's"
+sed -n 2p docs/plan.md | grep -qF 'if the doc and the repo disagree about a ticket, the repo wins' \
+  || bad "docs/plan.md note: the who-wins rule is not the doc's"
+for f in .claude/agents/implementer.md .claude/agents/adversary.md; do
+  grep -qF 'Set `round:`' "$f" || bad "$f does not say to set round:"
+done
+grep -q '^commit:' .pipeline/templates/summary.md && bad "summary template still has commit:"
+grep -qx '## Plan doc update' .pipeline/templates/summary.md || bad "summary template has no '## Plan doc update'"
+grep -qxF 'decision: close | fix | escalate' .pipeline/templates/04-triage.md || bad "triage template decision values"
+for p in a.rap a.rif a.edat; do git check-ignore -q "$p" || bad ".gitignore does not ignore $p"; done
+grep -qF '"3 code rounds"' .pipeline/README.md && bad ".pipeline/README.md still quotes 3 code rounds"
+long=$(awk 'length > 120 {print FILENAME ":" FNR}' AGENTS.md README.md .pipeline/README.md .pipeline/templates/*.md)
+test -z "$long" || bad "lines over 120 characters: $long"
+
 if test "$fail" = 0; then echo "ALL CHECKS PASSED"; else echo "CHECKS FAILED"; exit 1; fi
