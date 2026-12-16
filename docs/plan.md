@@ -32,13 +32,13 @@ Rules for changing this doc:
 
 ## Where we are
 
-Ticket 001 is done. Ticket 002, the PS3 toolchain spike, is in review: a cloud session now installs the PS3 SDK and builds a sample into a .pkg in about a minute, the adversary approved it after one round, and its pull request waits for you to merge it. You said to go on, which I took as your approval of this plan and of ticket 001's plan.
+Tickets 001 and 002 are done. 002 gave the project its PS3 toolchain: each new session in the “PS3 homebrew” environment installs the PS3 SDK and the Cg Toolkit at start, and builds a sample into a .pkg in about a minute. Ticket 004 is in review: the cross compilers, QEMU and the big-endian lane work, and devkitA64 and libnx moved to ticket 005 (D15). You asked me to approve plans and merge myself, and to tell you when a version is ready to test; 003 and then 010 come next. You said to go on, which I took as your approval of this plan and of ticket 001's plan.
 
-- **Done:** the research and decisions behind this plan (see Decisions), this plan and its adversary review (see Plan review), the repo, and ticket 001, closed after three code rounds (its summary is in the repo's `.pipeline/summaries/`).
-- **In progress:** 002, PS3 toolchain spike, on the branch `002-ps3-toolchain-spike`: built and approved by the adversary in one round; its pull request waits for your merge. The recipe for new sessions is in the repo: the Toolchain section of AGENTS.md and docs/toolchain.md.
-- **Next:** 004, then 003, which can start once 002 is merged.
+- **Done:** the research and decisions behind this plan (see Decisions), this plan and its adversary review (see Plan review), the repo, and ticket 001, closed after three code rounds, and tickets 002 and 004, closed after one each (their summaries are in the repo's `.pipeline/summaries/`).
+- **In progress:** 004 on the branch 004-switch-and-cross-toolchains, approved by the adversary; its pull request is being merged. Recipes for new sessions are in the repo: the Toolchain section of AGENTS.md, docs/toolchain.md and docs/cross-toolchains.md.
+- **Next:** 003, the emulator lane spike, then 010, Hello PS3, the first version for you to test.
 - **Repo:** [JoelBorrero/ps3-homebrew](https://github.com/JoelBorrero/ps3-homebrew), public. 001 went straight to `main` at your request (D12); from 002 on, each ticket has its own branch and pull request (D11).
-- **Waiting on you:** merging 002’s pull request, the open questions under "What's missing", above all whether the target PS3 can run HEN, and a licence for the repo.
+- **Waiting on you:** the open questions under "What's missing", above all whether the target PS3 can run HEN, and a licence for the repo.
 
 ## Goal and scope
 
@@ -54,14 +54,15 @@ The goal is an original PS3 homebrew engine and a first game to play together on
 
 ## Roadmap and status board
 
-The project has 20 tickets in three groups. 001 to 004 set up the repo and tools, 010 to 017 build the engine and the first game, and 020 to 027 build the translator. The engine track can start after 002 and 003 and the translator track after 002 and 004; they meet at 025.
+The project has 21 tickets in three groups. 001 to 005 set up the repo and tools, 010 to 017 build the engine and the first game, and 020 to 027 build the translator. The engine track can start after 002 and 003 and the translator track after 002 and 004; they meet at 025. 005, the Switch homebrew toolchain, is needed only by 024.
 
 | ID | Ticket | Status | Depends on | Done when |
 | --- | --- | --- | --- | --- |
 | 001 | Repo and pipeline | Done | A GitHub repo | The repo has AGENTS.md, `docs/plan.md` (a copy of this doc), a `.pipeline/` folder (README, templates, backlog) and `adversary` and `implementer` agents adapted from Kupo. Nothing Kupo-specific is left (ClickUp, Flutter, Django, wallet), the plan template lists lanes, and the start prompt names the repo |
-| 002 | PS3 toolchain spike | In review | 001 | A cloud session builds a PSL1GHT sample into a .pkg, trying the prebuilt ps3dev SDK before a source build. Recorded: the hosts the environment must allow (added with your OK), build time, how our shaders get compiled given the Cg Toolkit, and the compiler's pointer and `long` sizes. The recipe is saved where new sessions get it |
+| 002 | PS3 toolchain spike | Done | 001 | A cloud session builds a PSL1GHT sample into a .pkg, trying the prebuilt ps3dev SDK before a source build. Recorded: the hosts the environment must allow (added with your OK), build time, how our shaders get compiled given the Cg Toolkit, and the compiler's pointer and `long` sizes. The recipe is saved where new sessions get it |
 | 003 | Emulator lane spike | Not started | 002 | One of two answers, with evidence: RPCS3 runs a PSL1GHT test program without a screen in a cloud session (exit code and a TTY log line), or the blocker in one sentence plus a checklist for RPCS3 on your Mac, noting whether a session attached to your Mac can run it |
-| 004 | Switch and cross toolchains | Next | 001 | A cloud session builds a libnx hello world with devkitA64 and has the ARM64 and 64-bit PowerPC cross compilers and QEMU user mode. Recorded: the hosts needed and the PowerPC compiler's pointer and `long` sizes; the recipe is saved like 002's |
+| 004 | Cross toolchains and the big-endian lane | In review | 001 | A cloud session has the ARM64 and big-endian 64-bit PowerPC cross compilers and QEMU user mode, and the big-endian lane builds C tests for the Cell CPU and runs them under QEMU. Recorded: the hosts needed and the compilers’ pointer and `long` sizes; the recipe is saved like 002's |
+| 005 | Switch homebrew toolchain | Not started | 001 | A session builds a libnx hello world with devkitA64, by a route devkitPro allows: their package servers refuse cloud machines, so for example their Docker image pulled with your Docker Hub account, or a session on your Mac. Recorded: the route, versions and what a cloud agent can do alone. Needed only by 024 |
 | 010 | Hello PS3 | Not started | 002, 003 | Clears the screen each frame and prints a frame count; exits on a button, or after 300 frames in a test build. Checked in RPCS3 the way 003 decided |
 | 011 | First triangle | Not started | 010 | Draws a shaded triangle through the RSX, with shaders compiled at build time; your RPCS3 screenshot matches the plan's reference image |
 | 012 | Sprites and text | Not started | 011 | Draws textured sprites and bitmap-font text; a frame-time counter prints its average over 600 frames, recorded but not a gate |
@@ -74,7 +75,7 @@ The project has 20 tickets in three groups. 001 to 004 set up the repo and tools
 | 021 | Memory and calls | Not started | 020 | Loads and stores of every size, the stack, calls, function pointers and jump tables pass the same tests. Indirect branches go through a table from guest address to function, and a missing entry stops with an error |
 | 022 | Floating point and vectors | Not started | 021 | Scalar floating point, and each vector instruction on a committed list taken from the test programs, pass per-instruction tests against QEMU. The plan records how 128-bit registers are stored |
 | 023 | C library by symbol | Not started | 022 | Statically linked test programs that use printf, malloc and string functions match. Calls to those functions, found by symbol, go to the platform's own C library through small wrappers; none of the library's code is translated |
-| 024 | Switch homebrew loader | Not started | 023 | A libnx hello-world ELF loads (segments and relocations), starts at main without libnx's startup code, and matches its output in the host lane. libnx functions such as consoleInit, padUpdate and appletMainLoop are replaced by symbol |
+| 024 | Switch homebrew loader | Not started | 023, 005 | A libnx hello-world ELF loads (segments and relocations), starts at main without libnx's startup code, and matches its output in the host lane. libnx functions such as consoleInit, padUpdate and appletMainLoop are replaced by symbol |
 | 025 | Switch hello world on PS3 | Not started | 024, 012 | The translated hello world shows its text on the PS3 through the engine and exits on a button |
 | 026 | Framebuffer game | Not started | 025, 013 | A small open-source 2D homebrew game, chosen in the plan with its licence recorded, runs on the PS3 with controller input; its frame rate is recorded |
 | 027 | Assessment | Not started | 026 | A report on speed, limits and the cost of a next step, ending in go or no-go for more translator work |
@@ -162,10 +163,11 @@ What only you can provide, plus the risks the first tickets must settle.
 
 ## Decisions
 
-Fourteen decisions so far. D9 to D11 came from the plan review, D12 and D13 from ticket 001, and D14 from ticket 002. New decisions go at the top with the next ID.
+Fifteen decisions so far. D9 to D11 came from the plan review, D12 and D13 from ticket 001, D14 from ticket 002, and D15 from ticket 004. New decisions go at the top with the next ID.
 
 | ID | Date | Decision | Why |
 | --- | --- | --- | --- |
+| D15 | 2026-12-16 | Ticket 004 covers the cross compilers, QEMU and the big-endian lane; devkitA64 and libnx move to a new ticket, 005, which only 024 needs | Your call: devkitPro’s servers refuse cloud machines even with the hosts allowed, and its Docker Hub image hits the anonymous rate limit |
 | D14 | 2026-12-16 | This project’s cloud sessions use their own personal environment, “PS3 homebrew”, which adds NVIDIA’s download server for the Cg Toolkit. The Default environment stays unchanged | You approved it when ticket 002’s planning found the host blocked; the Default is shared by all your repos |
 | D13 | 2026-12-16 | The repo's docs/plan.md is a public copy of this doc, without personal details or private links | The repo is public and this doc is private; ticket 001's plan review flagged it |
 | D12 | 2026-12-16 | Ticket 001 goes straight to main without a pull request; D11 applies from 002 on | Your call: the repo was new and empty |
