@@ -12,6 +12,11 @@ Findings deferred at ticket close, and questions for later tickets. Add the tick
   Apache-2.0 or GPL-2.0-or-later). Fix before a ticket links a portlib.
 - 002: `tools/build-sample.sh` skips `tools/ps3dev-env.sh` when any `ppu-gcc` is on `PATH`, even with `PSL1GHT` or
   `LD_LIBRARY_PATH` unset. Always source it.
+- 004: `tools/big-endian-lane.sh` polish: a signal-killed test prints a bash job message with a PID (output not
+  repeatable for that case); `FAIL (output)` shows no diff, and the doc should say stderr is compared too;
+  `BE_CFLAGS` and `BE_LDLIBS` are glob-expanded. Fix when 020 adds `.expected` tests.
+- 004: `long double` is 16 bytes in the lane but 8 on the PS3. The lane only documents "avoid it"; make it fail a
+  test that uses it, or build with `-mlong-double-64`, before lane tests do floating point (022).
 - 001: `.gitignore` ignores `*.elf` and `*.nro`, which would also hide built test fixtures. Add an exception for
   the fixtures folder when 020 adds the first one.
 

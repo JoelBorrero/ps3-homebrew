@@ -30,7 +30,7 @@ The checks are the test lanes. A plan names the lanes its ticket must pass, in i
 | Lane | Name in `lanes:` | Who runs it | Command |
 |---|---|---|---|
 | Host | `host` | Agents, Linux x86-64 | set by the first ticket that adds code (010 or 020) |
-| Big-endian | `big-endian` | Agents: 64-bit PowerPC GCC and QEMU user mode | set by 004 |
+| Big-endian | `big-endian` | Agents: 64-bit PowerPC GCC and QEMU user mode | `bash tools/big-endian-lane.sh` |
 | PS3 emulator | `ps3-emulator` | The owner, in RPCS3 (agents if 003 finds a way) | set by 003 |
 | Real PS3 | `real-ps3` | The owner, on a PS3 running HEN | a checklist in each plan, first in 010 |
 
@@ -41,7 +41,8 @@ The checks are the test lanes. A plan names the lanes its ticket must pass, in i
 ## Toolchain
 Before a PS3 build, run `bash tools/ps3dev-setup.sh` once, then `source tools/ps3dev-env.sh` in each shell.
 Build a sample with `bash tools/build-sample.sh <workdir>`.
-Details, hosts and versions: [docs/toolchain.md](docs/toolchain.md).
+For the big-endian lane, run `bash tools/cross-setup.sh` once first.
+Details, hosts and versions: [docs/toolchain.md](docs/toolchain.md), [docs/cross-toolchains.md](docs/cross-toolchains.md).
 
 ## Git
 - Lifecycle: plan, implement, test, review, fix at the root.
