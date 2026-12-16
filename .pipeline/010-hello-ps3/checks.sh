@@ -60,6 +60,66 @@ grep -qE '#include *<(ppu-|rsx/|sys/|io/|sysutil/|lv2/)' engine/src/segments.c e
 gcc -std=c11 -Wall -Wextra -Werror -I engine/include -c engine/src/segments.c -o "$L/segments.o" 2> "$L/seg.log" \
   || bad "engine/src/segments.c does not build alone with gcc (log: $L/seg.log)"
 
+#    Exact geometry: an independent copy of the plan's rules, compared rectangle by rectangle
+cat > "$L/golden.c" << 'EOF'
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+#include "engine/segments.h"
+static const char *SEGS[10] = {"abcdef", "bc", "abdeg", "abcdg", "bcfg", "acdfg", "acdefg", "abc", "abcdefg", "abcdfg"};
+static int ref(uint32_t v, int32_t cx, int32_t cy, int32_t h, seg_rect *o) {
+  char d[16]; int n = snprintf(d, sizeof d, "%u", (unsigned)v), k = 0;
+  int32_t w = h / 2, t = h / 10 < 1 ? 1 : h / 10, g = h / 4, m = (h - t) / 2;
+  int32_t W = n * w + (n - 1) * g, x0 = cx - W / 2, y0 = cy - h / 2;
+  for (int i = 0; i < n; i++) {
+    int32_t x = x0 + i * (w + g);
+    for (const char *s = SEGS[d[i] - '0']; *s; s++) {
+      seg_rect r;
+      switch (*s) {
+        case 'a': r = (seg_rect){x, y0, w, t}; break;
+        case 'b': r = (seg_rect){x + w - t, y0, t, m + t}; break;
+        case 'c': r = (seg_rect){x + w - t, y0 + m, t, h - m}; break;
+        case 'd': r = (seg_rect){x, y0 + h - t, w, t}; break;
+        case 'e': r = (seg_rect){x, y0 + m, t, h - m}; break;
+        case 'f': r = (seg_rect){x, y0, t, m + t}; break;
+        default: r = (seg_rect){x, y0 + m, w, t}; break;
+      }
+      o[k++] = r;
+    }
+  }
+  return k;
+}
+int main(void) {
+  static const uint32_t V[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 47, 60, 300, 999, 1000, 65535, 123456789, 4294967295u};
+  static const int32_t H[] = {10, 11, 19, 57, 72, 108, 10000};
+  static const int32_t C[][2] = {{0, 0}, {640, 360}, {-5, 7}};
+  int bad = 0;
+  for (size_t a = 0; a < sizeof V / sizeof V[0]; a++)
+    for (size_t b = 0; b < sizeof H / sizeof H[0]; b++)
+      for (size_t c = 0; c < 3; c++) {
+        seg_rect want[80], got[80];
+        int n = ref(V[a], C[c][0], C[c][1], H[b], want);
+        int k = seg_layout(V[a], C[c][0], C[c][1], H[b], got, 80);
+        if (k != n || memcmp(want, got, sizeof(seg_rect) * (size_t)n) != 0) {
+          printf("mismatch: value %u, digit_h %d, centre (%d, %d)\n", (unsigned)V[a], (int)H[b], (int)C[c][0], (int)C[c][1]);
+          bad = 1;
+        }
+        if (n > 0 && seg_layout(V[a], C[c][0], C[c][1], H[b], got, n - 1) != -1) { printf("max %d accepted for %u\n", n - 1, (unsigned)V[a]); bad = 1; }
+      }
+  seg_rect s[4], z[4];
+  memset(s, 0x5a, sizeof s); memcpy(z, s, sizeof s);
+  if (seg_layout(8, 0, 0, 9, s, 4) != -1 || seg_layout(8, 0, 0, 10001, s, 4) != -1 || seg_layout(8, 0, 0, 72, s, 4) != -1
+      || seg_layout(8, 0, 0, 72, NULL, 80) != -1 || memcmp(s, z, sizeof s) != 0) { printf("error cases wrong\n"); bad = 1; }
+  if (!bad) printf("golden: ok\n");
+  return bad;
+}
+EOF
+if gcc -std=c11 -Wall -Wextra -I engine/include -o "$L/golden" "$L/golden.c" engine/src/segments.c 2> "$L/golden-build.log"; then
+  "$L/golden" > "$L/golden.log" 2>&1 || bad "seg_layout differs from the plan's geometry: $(head -3 "$L/golden.log" | tr '\n' ';')"
+else
+  bad "the golden geometry test does not build against engine/src/segments.c (log: $L/golden-build.log)"
+fi
+
 # 3. PS3 emulator lane: the self-test and hello_frames
 if bash tools/ps3-emulator-lane.sh > "$L/emu.log" 2>&1; then
   tail -n 1 "$L/emu.log" | grep -qx 'ps3-emulator lane: 2 passed, 0 failed' || bad "the emulator lane does not end with '2 passed, 0 failed'"
