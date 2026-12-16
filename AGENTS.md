@@ -31,7 +31,7 @@ The checks are the test lanes. A plan names the lanes its ticket must pass, in i
 |---|---|---|---|
 | Host | `host` | Agents, Linux x86-64 | set by the first ticket that adds code (010 or 020) |
 | Big-endian | `big-endian` | Agents: 64-bit PowerPC GCC and QEMU user mode | `bash tools/big-endian-lane.sh` |
-| PS3 emulator | `ps3-emulator` | The owner, in RPCS3 (agents if 003 finds a way) | set by 003 |
+| PS3 emulator | `ps3-emulator` | Agents: RPCS3 headless with HLE libraries (see [docs/rpcs3.md](docs/rpcs3.md)); the owner for anything visual | `bash tools/ps3-emulator-lane.sh` |
 | Real PS3 | `real-ps3` | The owner, on a PS3 running HEN | a checklist in each plan, first in 010 |
 
 - `lanes:` is a comma-separated list of those names, or `none` for a ticket with no code.
@@ -42,6 +42,7 @@ The checks are the test lanes. A plan names the lanes its ticket must pass, in i
 Before a PS3 build, run `bash tools/ps3dev-setup.sh` once, then `source tools/ps3dev-env.sh` in each shell.
 Build a sample with `bash tools/build-sample.sh <workdir>`.
 For the big-endian lane, run `bash tools/cross-setup.sh` once first.
+For the PS3 emulator lane, run `bash tools/rpcs3-setup.sh` once first.
 Details, hosts and versions: [docs/toolchain.md](docs/toolchain.md), [docs/cross-toolchains.md](docs/cross-toolchains.md).
 
 ## Git

@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+# The PS3 emulator lane: builds PSL1GHT test programs, runs each in RPCS3 without a screen and compares its TTY
+# output with an expected file.
+#   bash tools/ps3-emulator-lane.sh            every test in tests/ps3-emulator
+#   bash tools/ps3-emulator-lane.sh <test> ... only these test folders
+# A test is a folder with a PSL1GHT Makefile and source/, and <folder>.expected beside it. The Makefile names its
+# target after its folder (TARGET := $(notdir $(CURDIR))), so the build makes <folder>.self. The program prints what
+# it checks and ends with sysProcessExit(0). Environment: PS3_TESTS_DIR (default tests/ps3-emulator), PS3_TIMEOUT
+# (seconds per run, default 60); RPCS3 and RPCS3_PREFIX as for tools/rpcs3-run.sh. Needs tools/ps3dev-setup.sh and
+# tools/rpcs3-setup.sh to have run. See docs/rpcs3.md.
+set -u
+
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
+TESTS_DIR=${PS3_TESTS_DIR:-tests/ps3-emulator}
+TIMEOUT=${PS3_TIMEOUT:-60}
+
+if ! command -v ppu-gcc > /dev/null 2>&1; then
+  # shellcheck source=tools/ps3dev-env.sh
+  source "$here/ps3dev-env.sh"
+fi
+command -v ppu-gcc > /dev/null 2>&1 || {
+  echo "ps3-emulator-lane: ppu-gcc not found; run: bash tools/ps3dev-setup.sh" >&2
+  exit 2
+}
+
+if [ "$#" -gt 0 ]; then
+  tests=("$@")
+else
+  tests=()
+  if [ -d "$TESTS_DIR" ]; then
+    while IFS= read -r t; do tests+=("$t"); done < <(find "$TESTS_DIR" -mindepth 1 -maxdepth 1 -type d | LC_ALL=C sort)
+  fi
+  if [ "${#tests[@]}" = 0 ]; then
+    echo "ps3-emulator-lane: no tests found in $TESTS_DIR" >&2
+    exit 2
+  fi
+fi
+
+W=$(mktemp -d)
+trap 'rm -rf "$W"' EXIT
+
+run_test() { # <test> -> prints PASS or FAIL; returns 1 on FAIL
+  local t=${1%/} name exp work rc
+  name=$(basename "$t")
+  exp=$t.expected
+  if [ ! -f "$t/Makefile" ]; then echo "FAIL $1 (missing)"; return 1; fi
+  if [ ! -f "$exp" ]; then echo "FAIL $1 (no expected file)"; return 1; fi
+  work=$W/$name
+  rm -rf "$work"
+  mkdir -p "$work"
+  cp -R "$t/." "$work/"
+  if ! make -C "$work" > "$W/build.log" 2>&1 || [ ! -f "$work/$name.self" ]; then
+    echo "FAIL $1 (build)"
+    sed 's/^/    /' "$W/build.log"
+    return 1
+  fi
+  rc=0
+  bash "$here/rpcs3-run.sh" "$work/$name.self" "$TIMEOUT" > "$W/run.log" 2>&1 || rc=$?
+  case "$rc" in
+    0) ;;
+    124) echo "FAIL $1 (timeout)"; return 1 ;;
+    3) echo "FAIL $1 (firmware)"; return 1 ;;
+    *) echo "FAIL $1 (exit $rc)"; sed 's/^/    /' "$W/run.log"; return 1 ;;
+  esac
+  awk '/^--- TTY ---$/ {s=1; next} /^--- end TTY ---$/ {s=0} s' "$W/run.log" > "$W/actual"
+  if ! cmp -s "$exp" "$W/actual"; then
+    echo "FAIL $1 (output)"
+    diff -u "$exp" "$W/actual"
+    return 1
+  fi
+  echo "PASS $1"
+}
+
+passed=0
+failed=0
+for t in "${tests[@]}"; do
+  if run_test "$t"; then passed=$((passed + 1)); else failed=$((failed + 1)); fi
+  rm -f "$W/build.log" "$W/run.log" "$W/actual"
+done
+echo "ps3-emulator lane: $passed passed, $failed failed"
+[ "$failed" = 0 ] && [ "$passed" -gt 0 ]
