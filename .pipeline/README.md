@@ -8,6 +8,7 @@ triager. The `implementer` and `adversary` agents (see `.claude/agents/`) talk o
 
 1. **Plan** (main session): write `01-plan.md` from `templates/01-plan.md`. From 002 on, first create the ticket's
    branch from the latest `main` (or use the branch the session was given) and record that commit as `base_sha`.
+   Push the new branch right away with `git push -u origin <branch>`.
 2. **Plan review** (`adversary`, plan mode): attacks the plan before any code exists. Writes `00-plan-review.md`.
    The planner folds accepted findings into `01-plan.md`. One round of plan review only. Then the owner approves.
 3. **Implement** (`implementer`): reads `AGENTS.md` and `01-plan.md`. Writes code and tests, runs the agent lanes and
