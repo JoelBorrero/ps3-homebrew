@@ -11,7 +11,7 @@
 set -u
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
-TESTS_DIR=${PS3_TESTS_DIR:-$here/../tests/ps3-emulator}
+TESTS_DIR=${PS3_TESTS_DIR:-$(cd "$here/.." && pwd -P)/tests/ps3-emulator}
 TIMEOUT=${PS3_TIMEOUT:-60}
 
 if ! command -v ppu-gcc > /dev/null 2>&1; then

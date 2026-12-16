@@ -1,6 +1,6 @@
 ---
 round: 1
-decision: fix
+decision: close
 ---
 # Triage
 
@@ -32,3 +32,9 @@ decision: fix
 - Notes on quota cost: one implementer round of small fixes.
 - Not acted on: the reviewer asked the main session to delete `/config/rpcs3/config.yml`, which a safety check had
   stopped it from deleting; that is left for the owner to decide.
+
+## Round 2
+- The implementer applied the fix plan; `checks.sh` ends `ALL CHECKS PASSED` (rerun by the main session too).
+- The main session read the round 2 diff instead of a second review round (small, targeted fixes), and made one
+  cosmetic change: the lane's default test folder is now resolved with `pwd -P`, so `PASS` lines show a clean path.
+- Decision: close.
