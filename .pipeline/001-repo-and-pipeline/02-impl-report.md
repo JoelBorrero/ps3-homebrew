@@ -1,6 +1,6 @@
 ---
 status: ready-for-review
-round: 2
+round: 3
 ---
 # Implementation report
 
@@ -45,6 +45,25 @@ Changes from the fix plan in `04-triage.md`:
    `.pipeline/README.md:23` (step 6): push the branch; the main session opens the pull request.
 4. `.claude/agents/adversary.md:12`: plan mode step 3 names the `verdict:` and `round:` front matter.
 5. `.claude/agents/implementer.md:12`: step 4 uses the "lanes: ... that agents run" wording.
+
+Final checks output:
+
+```text
+ALL CHECKS PASSED
+```
+
+## Round 3
+Changes from the fix plan in `04-triage.md` (items 1 to 10):
+1. `.pipeline/README.md:9-10` (step 1), `:19` (step 5 second bullet), `:20-30` (step 6 rewritten).
+2. `.pipeline/README.md:35`: "3 code rounds" without quotation marks.
+3. `.pipeline/README.md:44`: Blocked reason goes in "Where we are" in the plan doc.
+4. `AGENTS.md:13-15`: two who-wins bullets, as the doc words them.
+5. `AGENTS.md:45-48`: branch bullet with `git push -u origin <branch>` and `base_sha`.
+6. `docs/plan.md:2`: note line 2 only.
+7. `.pipeline/templates/summary.md`: `commit:` line deleted; "## Plan doc update" section added at the end.
+8. `.pipeline/templates/04-triage.md:3`: `decision: close | fix | escalate`.
+9. `.gitignore:20-23`: `*.rap`, `*.rif`, `*.edat` with a comment.
+10. `.claude/agents/implementer.md:14` and `.claude/agents/adversary.md:34`: "Set `round:`" added.
 
 Final checks output:
 
