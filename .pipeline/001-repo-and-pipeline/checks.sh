@@ -125,4 +125,24 @@ changed=$( { git diff --name-only a6d5275 -- . ":(exclude)$T"; git ls-files --ot
 out=$(printf '%s\n' "$changed" | grep -vE "$allowed" | grep .)
 test -z "$out" || bad "files outside scope: $out"
 
+# 15. The lane table names the ticket that sets up each lane (added in triage round 1, finding M-1).
+#     Source: the plan doc's roadmap (003 is the emulator lane spike; 004 brings 64-bit PowerPC GCC and QEMU)
+#     and its Test strategy (the owner runs the real-PS3 lane from a checklist; it first applies to 010).
+grep -qxF '| Host | `host` | Agents, Linux x86-64 | set by the first ticket that adds code (010 or 020) |' AGENTS.md \
+  || bad "AGENTS.md: Host lane row"
+grep -qxF '| Big-endian | `big-endian` | Agents: 64-bit PowerPC GCC and QEMU user mode | set by 004 |' AGENTS.md \
+  || bad "AGENTS.md: Big-endian lane row"
+grep -qxF '| PS3 emulator | `ps3-emulator` | The owner, in RPCS3 (agents if 003 finds a way) | set by 003 |' AGENTS.md \
+  || bad "AGENTS.md: PS3 emulator lane row"
+grep -qxF '| Real PS3 | `real-ps3` | The owner, on a PS3 running HEN | a checklist in each plan, first in 010 |' AGENTS.md \
+  || bad "AGENTS.md: Real PS3 lane row"
+
+# 16. Who creates the branch and opens the pull request, the plan-review verdict line, the implementer's lanes
+#     (added in triage round 1, findings A-1, A-2 and A-3)
+grep -qF 'opens the pull request' AGENTS.md || bad "AGENTS.md does not say who opens the pull request"
+grep -qF 'opens the pull request' .pipeline/README.md || bad ".pipeline/README.md does not say who opens the pull request"
+grep -qF 'verdict: PLAN_OK' .claude/agents/adversary.md && grep -qF 'verdict: PLAN_CHANGES' .claude/agents/adversary.md \
+  || bad "adversary.md: plan mode has no verdict front matter"
+grep -qF 'that agents run' .claude/agents/implementer.md || bad "implementer.md: lanes wording not fixed"
+
 if test "$fail" = 0; then echo "ALL CHECKS PASSED"; else echo "CHECKS FAILED"; exit 1; fi
