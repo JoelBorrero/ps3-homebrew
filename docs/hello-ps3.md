@@ -19,7 +19,8 @@ Build outputs land in `apps/hello/` and are not committed; run `make clean` when
 
 The **test build** is the same source with `HELLO_TEST_FRAMES=300`, which stops after 300 frames. The emulator
 lane builds it from `tests/ps3-emulator/hello_frames/Makefile`, which includes `apps/hello/Makefile`. A
-`HELLO_TEST_FRAMES` left in your environment also makes a test build: unset it for the real one.
+`HELLO_TEST_FRAMES` left in your environment also makes a test build: unset it for the real one. `make` does not
+notice a changed `HELLO_TEST_FRAMES`: run `make clean` before building with a different value.
 
 The code: `engine/src/segments.c` (portable C: which rectangles draw a number as seven-segment digits, tested on the
 host by `tests/host/segments_test.c`), `apps/hello/source/video.c` (RSX setup, double buffering, scissored
@@ -29,7 +30,9 @@ clears; follows PSL1GHT's `rsxtest` sample) and `apps/hello/source/main.c` (the 
 
 A dark blue screen with the frame count in white seven-segment digits in the middle, each digit a tenth of the
 screen tall. The count goes up by one per flip, so about 60 a second at 60 Hz; the last digit changes too fast to
-read. It prints `hello: start`, `hello: frame <n>` every 60 frames and `hello: done after <n> frames` to the TTY.
+read. The PS3 picks the first video mode the TV offers from 960x1080, 720p, 480 and 576 (as PSL1GHT's `rsxtest`
+does); in 960x1080 the picture is stretched sideways, so the digits look about twice as wide as tall. That is
+expected. It prints `hello: start`, `hello: frame <n>` every 60 frames and `hello: done after <n> frames` to the TTY.
 
 It exits when START is pressed on any of up to 7 pads, or when Quit Game is chosen from the PS button menu. A START
 held at launch exits at once. CROSS does nothing (it is left for games). Nothing is drawn with shaders, text or
@@ -52,7 +55,8 @@ Standard, choose the package, and start "Hello PS3" from the Game column. If `he
 
 ## Checklist
 
-For the owner. Results go back in the chat.
+For the owner. The main session sends `hello.self`, `hello.pkg` and `hello.gnpdrm.pkg` in the chat; results go back
+in the chat.
 
 1. **RPCS3 on the Mac:** File > Boot (S)ELF / SELF, `hello.self`. Expected: a dark blue screen with a white number
    in the middle that goes up by about 60 a second. Report: shown or not, and whether the digits look like digits.
@@ -64,4 +68,5 @@ For the owner. Results go back in the chat.
    started, or the error.
 5. **Real PS3 (only with HEN; otherwise write "skipped: no HEN"):** install `hello.pkg` as above, start it, check 1
    and 2 on the TV (exit with START and with PS button > Quit Game). Report: which package installed, what the
-   screen showed, how it exited.
+   screen showed, how it exited. Wide digits on a 1080 TV are expected (see What it shows). A blue screen with no
+   digits points at the scissored clears; a black screen points at the colour mask: say which you see.

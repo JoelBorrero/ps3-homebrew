@@ -16,7 +16,8 @@ typedef struct {
  *   e (0, m, t, h - m)  f (0, 0, t, m + t)      g (0, m, w, t)
  * Segments may overlap at corners. Rectangles come out digit by digit, most significant first, each digit's
  * segments in the order a to g. Returns the number of rectangles written, or -1 (writing nothing) when digit_h is
- * below 10 or above 10000, `out` is NULL, or `max` is smaller than the count. */
+ * below 10 or above 10000, `out` is NULL, or `max` is smaller than the count.
+ * cx and cy must lie within +/- 1,000,000 (screen coordinates); larger values may overflow int32_t. */
 int seg_layout(uint32_t value, int32_t cx, int32_t cy, int32_t digit_h, seg_rect *out, int max);
 
 #endif
