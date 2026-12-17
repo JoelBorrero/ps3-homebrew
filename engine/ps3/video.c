@@ -147,7 +147,8 @@ void video_begin_frame(void) {
   set_viewport();
   rsxSetColorMask(context, GCM_COLOR_MASK_R | GCM_COLOR_MASK_G | GCM_COLOR_MASK_B | GCM_COLOR_MASK_A);
   rsxSetShadeModel(context, GCM_SHADE_MODEL_SMOOTH);
-  /* Fixed state, blending off: nothing ever clears the depth buffer. An app that blends turns it on after this. */
+  /* Fixed state, blending and depth off: an app that blends or tests depth turns it on after this (and clears the
+   * depth buffer with video_clear_depth). */
   rsxSetCullFaceEnable(context, GCM_FALSE);
   rsxSetDepthTestEnable(context, GCM_FALSE);
   rsxSetDepthWriteEnable(context, GCM_FALSE);
@@ -160,6 +161,14 @@ void video_clear_screen(uint32_t color) {
   rsxSetScissor(context, 0, 0, (u16)screen_w, (u16)screen_h);
   rsxSetClearColor(context, color);
   rsxClearSurface(context, CLEAR_COLOR);
+}
+
+void video_clear_depth(void) {
+  rsxSetScissor(context, 0, 0, (u16)screen_w, (u16)screen_h);
+  /* Depth write on to clear (rsxtest clears with it on); it is left on. */
+  rsxSetDepthWriteEnable(context, GCM_TRUE);
+  rsxSetClearDepthStencil(context, 0xffffff00);
+  rsxClearSurface(context, GCM_CLEAR_Z | GCM_CLEAR_S);
 }
 
 void video_clear_rect(int32_t x, int32_t y, int32_t w, int32_t h, uint32_t color) {

@@ -1,0 +1,7 @@
+basics3d: start
+basics3d: frame 60
+basics3d: frame 120
+basics3d: frame 180
+basics3d: frame 240
+basics3d: frame 300
+basics3d: done after 300 frames
