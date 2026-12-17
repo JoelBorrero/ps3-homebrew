@@ -77,8 +77,9 @@ screen.
 
 In RPCS3, start the program (File > Boot (S)ELF / SELF and `triangle.self`, or install `triangle.pkg` with File >
 Install Packages and start "First Triangle" from the game list) and take a screenshot while it runs (RPCS3's
-screenshot key, F12 by default). RPCS3 saves a PNG in its `screenshots` folder (on the Mac under
-`~/Library/Application Support/rpcs3/`); its log names the file. Then:
+screenshot key, F12, pressed in the game window). RPCS3 saves a PNG at the game's resolution in
+`screenshots/<title id>/` in its folder, on the Mac `~/Library/Application Support/rpcs3/screenshots/HBKR00011/`
+for the installed package; its log names the file (`SCREENSHOT: Successfully saved screenshot to ...`). Then:
 
 ```
 python3 tools/triangle-reference.py check <screenshot.png>
