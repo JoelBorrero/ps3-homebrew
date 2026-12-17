@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 ticket: 021
 base_sha: cdb3732
 lanes: host, big-endian
@@ -26,10 +26,11 @@ original under `qemu-aarch64`, in the host and big-endian lanes.
 ## Decisions (planner)
 1. **One guest arena.** `rt_init` allocates one block from the lowest segment's start (rounded down to 4 KiB) to the
    stack top, copies each segment's file bytes and zero-fills the rest. The stack is 1 MiB, its base the highest
-   segment end rounded up to 64 KiB plus a 64 KiB unmapped-in-spirit gap that is still inside the arena (it only
-   keeps the stack away from `.bss`). A span above 256 MiB is an error at start (`recomp: guest memory span too
+   segment end rounded up to 64 KiB plus a 64 KiB gap that is still inside the arena (it only keeps the stack away
+   from `.bss`). A span above 192 MiB (below what a PS3 program can allocate) is an error at start (`recomp: guest memory span too
    large`, exit 3). Overlapping segments: later bytes overwrite earlier ones, as a loader would. `rt_ptr(addr, len)`
-   is one base-and-bound check. No permissions: stores into code or read-only data succeed in guest memory but never
+   is one base-and-bound check, `static inline` in `guest.h` over the arena's base, start and size (declared
+   `extern` there, defined in `runtime.c`), so a file compiled alone still inlines it. No permissions: stores into code or read-only data succeed in guest memory but never
    change the translated code (no self-modifying code; documented).
 2. **Loads and stores** (integer registers only; FP and SIMD forms are 022 and stay unsupported):
    - `LDR`/`STR` W and X, `LDRB`/`STRB`, `LDRH`/`STRH`, `LDRSB`/`LDRSH` (to W and X), `LDRSW`: unsigned scaled
@@ -38,9 +39,12 @@ original under `qemu-aarch64`, in the host and big-endian lanes.
      (`lit`: `LDR` W/X and `LDRSW`).
    - `LDP`/`STP` W and X and `LDPSW`: signed offset (`off`), pre- and post-index.
    - `LDAR`/`STLR` (W, X, `B`, `H` variants) as plain loads and stores (one thread); `PRFM` (all forms) as a no-op.
-   - Exclusives, atomics (`LDXR`, `STXR`, `CAS`, `LDADD` ...), unprivileged (`LDTR`) and non-temporal (`LDNP`) forms,
-     and every encoding the architecture calls unpredictable (writeback with `Rn == Rt` on loads or `Rn == Rt`/`Rt2`
-     on stores with writeback, `LDP` with `Rt == Rt2`) are unsupported (stop with exit 3).
+   - Unsupported (stop with exit 3): exclusives and atomics (`LDXR`, `STXR`, `CAS`, `LDADD` ..., every word with bit
+     21 set in the single-register classes, `LDRAA`/`LDRAB`), `LDLAR`, `LDAPR`, `LDAPUR`, unprivileged (`LDTR`) and
+     non-temporal (`LDNP`) forms, `STGP` (pair class `opc=01`, `L=0`), pair `opc=11`, single loads with `size=10/11`
+     and `opc=11` other than `PRFM`, register offset with `option<1> == 0`, and the encodings the architecture calls
+     unpredictable: writeback with `Rn == Rt` (or `Rt2`) and `Rn != 31`, and `LDP` with `Rt == Rt2`. So
+     `str xzr, [sp, #-16]!` and `stp xzr, xzr, [sp, #-16]!` are valid.
    - Register 31: as base `Rn` it is SP; as `Rt`/`Rt2` it is ZR (stores write 0, loads are dropped); as `Rm` in the
      register-offset form it is ZR. Added to `docs/translator.md`'s table.
    - Accesses go through `static inline` helpers in `guest.h` (`g_ld8/16/32/64`, `g_st8/16/32/64`) that bound-check
@@ -49,13 +53,18 @@ original under `qemu-aarch64`, in the host and big-endian lanes.
      addresses are allowed (Linux user mode allows them on normal memory). SP alignment is not checked (documented).
    - A bad address stops with `recomp: bad guest address 0x<addr> at 0x<pc>` and exit 3, the access's instruction
      address included (helpers take it as a constant argument).
-3. **Calls and indirect branches.** `BL` sets x30 to its address + 4 and jumps like `B`. `BLR`, `BR` and `RET`
-   (any register; `BLR` reads its register before writing x30) set `cpu->pc` to the register and `goto dispatch`.
-   `dispatch` is a `switch` on the guest address with one `case` per aligned word of the decoded code sections, each
-   `goto L_<addr>`: the table from guest address to translated code. GCC compiles a dense switch to a jump table. A
-   value with no case (outside the code, or unaligned) calls `rt_stop_dispatch(addr)`: `recomp: no code at 0x<addr>`,
-   exit 3. Every word being a target keeps jump tables and computed returns correct without analysing them; the cost
-   (no optimisation across instructions) is measured in decision 8. The entry also goes through `dispatch`. Calls do
+3. **Calls and indirect branches: chunks.** The code is split into chunks: one per ELF function symbol (`STT_FUNC`,
+   from its address to the next symbol or the section end), or fixed runs where no symbol covers the code, and any
+   chunk longer than 1,024 words is split. Each chunk is a C function `static void chunk_<addr>(guest_cpu *cpu)`
+   that starts with `switch (cpu->pc)`, one `case` per aligned word of the chunk, each `goto L_<addr>`. Direct
+   branches inside the chunk are `goto`; any transfer out of it (a direct branch elsewhere, `BL`, `BLR`, `BR`, `RET`,
+   falling off its end) sets `cpu->pc` and returns. `guest_run` loops: it finds the chunk containing `cpu->pc` by
+   binary search in a sorted table of chunk start and end addresses (the table from guest address to translated
+   code) and calls it; an address in no chunk, or unaligned, calls `rt_stop_dispatch(addr)`: `recomp: no code at
+   0x<addr>`, exit 3. `BL` sets x30 to its address + 4; `BLR`, `BR` and `RET` take any register (`BLR` reads it before
+   writing x30; register 31 there is XZR, so the target is 0 and dispatch stops). Every word being a case keeps jump
+   tables and computed returns correct without analysing them, and the chunks keep GCC's compile time linear in the
+   program size. The cost is measured in decision 8. The entry also goes through the loop. Calls do
    not use C recursion, so guest call depth is limited only by the guest stack. `BLRAA`, `RETAA` and the other
    pointer-authenticated branches are unsupported.
 4. **Test programs in assembly** (`tests/translator/src/`, written for this project, printing with `print.inc`):
@@ -75,22 +84,32 @@ original under `qemu-aarch64`, in the host and big-endian lanes.
    - `cfuncs.c`: recursion (Fibonacci, Ackermann (2, 3)), an insertion sort and a quicksort taking a comparator
      function pointer, an array of function pointers, a struct passed and returned by value, 32- and 64-bit mixed
      arithmetic.
-   - `cswitch.c`: a small bytecode interpreter whose `switch` GCC compiles to a jump table (the checks find a `br` in
-     its disassembly), and a dense `switch` returning strings.
+   - `cswitch.c`: a small bytecode interpreter in a `__attribute__((noinline))` function whose `switch` has at least
+     18 dense cases, so GCC compiles it to a jump table (`adr`, `ldrb`, `add ... sxtb #2`, `br`; the checks find a
+     `br` in its disassembly), and a second dense `switch` returning strings.
    - `cmem.c`: a byte-wise CRC-32 over a buffer, string reversal and comparison, a struct array sorted by key, a
      linked list in a static pool, `memset`/`memcpy`/`memmove` with overlaps.
    No program prints an address or anything derived from the initial SP. The build is exactly two commands, which
    `regenerate.sh` and `checks.sh` both use: `tiny.c` compiled alone (the flags above plus `-I tests/translator/csrc
    -c -fno-builtin -fno-tree-loop-distribute-patterns`) to `tiny.o`, then `<name>.c` compiled and linked with
    `tiny.o` (the flags above plus `-I tests/translator/csrc`).
-6. **Regeneration and lane tests.** `tests/translator/regenerate.sh` builds both kinds (assembly as in 020, C as
+6. **Smaller generated tests.** `tests/translator/print.inc`'s macros now load their arguments and `BL` to one
+   print routine per kind (placed in the program by a macro), so 020's five programs regenerate much smaller; their
+   expected output does not change.
+7. **Regeneration and lane tests.** `tests/translator/regenerate.sh` builds both kinds (assembly as in 020, C as
    decision 5) and writes the generated C, expected output and lane wrappers as in 020, for `arith logic muldiv
    branch loops memory calls cfuncs cswitch cmem`. Lane counts: host `14 passed`, big-endian `13 passed`.
-7. **Error tests** (checks, not lanes): `err_insn.S` now uses `fadd d0, d1, d2` (022); new `err_dispatch.S` (`BR` to
-   an address in `.data`) must stop with `recomp: no code at 0x<addr>`; new `err_addr.S` (a load from 0x10) must stop
-   with `recomp: bad guest address 0x10 at 0x<pc>`; all exit 3. `err_syscall.S` stays.
-8. **Speed, recorded not checked:** the 020 compute loop again (to show the cost of decision 3) and a call-heavy one
-   (recursive Fibonacci(32) in C), translated for host and big-endian lane, against `qemu-aarch64`, in the report.
+8. **Error tests** (checks, not lanes): `err_insn.S` now uses `fadd d0, d1, d2` (022); new `err_dispatch.S` (`BR` to
+   a code address + 2, unaligned) must stop with `recomp: no code at 0x<addr>`; new `err_addr.S` (a load from 0x10)
+   must stop with `recomp: bad guest address 0x10 at 0x<pc>`; new `err_edge.S` (an 8-byte load at the stack top
+   minus 4, the stack top taken from SP at entry) must stop with `recomp: bad guest address 0x<addr> at 0x<pc>`; all
+   exit 3. `err_syscall.S` stays.
+9. **Cost, recorded not checked:** run time of the 020 compute loop again (to show the cost of decision 3) and of a
+   call-heavy one (recursive Fibonacci(32) in C), translated for host and big-endian lane, against `qemu-aarch64`;
+   and for every generated test file its size and its compile time with host gcc, `powerpc64-linux-gnu-gcc` and
+   `ppu-gcc`. All in the report.
+10. **`--stats` forms for coverage.** Register-offset accesses report `reg-lsl`, `reg-uxtw`, `reg-sxtw` or
+    `reg-sxtx`, with `-s` appended when scaled; `PRFM` reports `uoff`, `reg-*`, `lit` or `unsc` (`PRFUM`).
 
 ## Non-goals
 - No FP or SIMD (022), no C library or libnx by symbol (023, 024), no threads, signals, exclusives or atomics, no
@@ -107,15 +126,17 @@ Numbers in brackets are the checks in `checks.sh`.
       forms, `LDAR`/`STLR`, `PRFM`, `BL`, `BLR`, `BR`, `RET`; `unsupported: 0` for all ten programs (an integer instruction GCC
       emits that 020 or this plan lacks is added and listed in the report; anything else is a plan question). [2]
 - [ ] Host lane `host lane: 14 passed, 0 failed`; big-endian lane `big-endian lane: 13 passed, 0 failed`. [3]
-- [ ] Error programs as decision 7; random words still compile under `-Werror`. [4]
+- [ ] Error programs as decision 8; 20,000 random words (now including load/store and branch-register classes)
+      compile under `-Werror`. [4]
 - [ ] `ppu-gcc` compiles every generated file. [5]
 - [ ] No personal data, binaries or build output; only files in scope changed. [7, 8]
 
 ## Files in scope
 - Changed: `translator/recomp.py`, `translator/runtime/guest.h`, `translator/runtime/runtime.c`,
-  `tests/translator/regenerate.sh`, `tests/translator/src/err_insn.S`, `tests/translator/generated/*.c`,
+  `tests/translator/regenerate.sh`, `tests/translator/print.inc`, `tests/translator/src/*.S` (only as decision 6
+  needs, and `err_insn.S`), `tests/translator/expected/*.txt` (unchanged bytes expected), `tests/translator/generated/*.c`,
   `docs/translator.md`
-- New: `tests/translator/src/{memory,calls,err_dispatch,err_addr}.S`, `tests/translator/csrc/{tiny,cfuncs,cswitch,
+- New: `tests/translator/src/{memory,calls,err_dispatch,err_addr,err_edge}.S`, `tests/translator/csrc/{tiny,cfuncs,cswitch,
   cmem}.c`, `tests/translator/csrc/tiny.h`, generated C, expected files and lane wrappers for the five new programs
 - `.pipeline/021-memory-and-calls/02-impl-report.md`
 
@@ -149,3 +170,17 @@ implementer and the adversary both get `ALL CHECKS PASSED`. Its checks:
 
 ## Checks for the owner
 none
+
+## Plan review triage
+The review (`00-plan-review.md`) gave PLAN_CHANGES: 1 blocker, 1 major, 5 minors, 2 nits. All accepted and folded
+in; approved by the main session, as the owner asked.
+- Blocker: one `switch` case per word in one function made GCC's compile time grow faster than linearly (200,000
+  random words never finished). Code is now split into chunks (one per function symbol, at most 1,024 words), each a
+  C function with its own `switch`, joined by a dispatch loop with a binary search; the random-word check uses
+  20,000 words.
+- Major: compile time and size are recorded per file with all three compilers; the print macros call shared
+  routines so the generated tests shrink.
+- Minors: `cswitch` has 18 or more cases in a `noinline` function; the writeback rule excludes SP and the
+  must-stay-unsupported encodings are listed; build-output guards see ignored files; `--stats` reports register-offset
+  extends and `PRFM` forms, and edge-case error tests are added; `BR`/`BLR`/`RET` with XZR jump to 0 and stop.
+- Nits: the span limit is 192 MiB; `rt_ptr` is inline in `guest.h`.

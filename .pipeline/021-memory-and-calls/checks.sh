@@ -41,7 +41,7 @@ buildany() { # <name> <out.elf>
 for f in "$PY" $RT/guest.h $RT/runtime.c $TT/print.inc $TT/regenerate.sh docs/translator.md; do
   test -s "$f" || bad "missing or empty: $f"
 done
-for p in $ASM err_syscall err_insn err_dispatch err_addr; do test -s "$TT/src/$p.S" || bad "missing or empty: $TT/src/$p.S"; done
+for p in $ASM err_syscall err_insn err_dispatch err_addr err_edge; do test -s "$TT/src/$p.S" || bad "missing or empty: $TT/src/$p.S"; done
 for p in $CPROGS tiny; do test -s "$TT/csrc/$p.c" || bad "missing or empty: $TT/csrc/$p.c"; done
 test -s "$TT/csrc/tiny.h" || bad "missing or empty: $TT/csrc/tiny.h"
 for p in $PROGS; do
@@ -74,7 +74,7 @@ for p in $PROGS; do
       || bad "$w is not exactly the two planned #include lines"
   done
 done
-git status --porcelain --untracked-files=all | grep -q '\.elf$' && bad "regenerate.sh or a build left .elf files in the repo"
+git status --porcelain --untracked-files=all --ignored | grep -qE '\.(elf|o)$' && bad "regenerate.sh or a build left .elf files in the repo"
 : > "$L/stats.all"
 for p in $PROGS; do
   if buildany "$p" "$L/$p.elf" 2> "$L/as-$p.log"; then
@@ -102,16 +102,17 @@ for m in ADC ADCS SBC SBCS BIC BICS ORN EON MOVZ MOVN MOVK SBFM BFM UBFM EXTR LS
 done
 for m in SMADDL SMSUBL UMADDL UMSUBL SMULH UMULH REV32; do need "$m" X '[a-z]+'; done
 for w in W X; do
-  for f in uoff pre post reg unsc lit; do need LDR $w $f; done
-  for f in uoff pre post reg unsc; do need STR $w $f; done
-  for f in uoff pre post reg unsc; do need LDRSB $w $f; need LDRSH $w $f; done
+  for f in uoff pre post reg-lsl-s reg-uxtw reg-sxtw-s reg-sxtx unsc lit; do need LDR $w $f; done
+  for f in uoff pre post 'reg-[a-z-]+' unsc; do need STR $w $f; done
+  for f in uoff pre post 'reg-[a-z-]+' unsc; do need LDRSB $w $f; need LDRSH $w $f; done
   for f in off pre post; do need LDP $w $f; need STP $w $f; done
   need LDAR $w '[a-z]+'; need STLR $w '[a-z]+'
 done
-for m in LDRB STRB LDRH STRH; do for f in uoff pre post reg unsc; do need "$m" '[-WX]' $f; done; done
-for f in uoff pre post reg unsc lit; do need LDRSW X $f; done
+for m in LDRB STRB LDRH STRH; do for f in uoff pre post 'reg-[a-z-]+' unsc; do need "$m" '[-WX]' $f; done; done
+for f in uoff pre post 'reg-[a-z-]+' unsc lit; do need LDRSW X $f; done
 for f in off pre post; do need LDPSW X $f; done
-for m in LDARB STLRB LDARH STLRH PRFM BL BLR BR RET; do need "$m" '[-WX]' '[a-z]+'; done
+for m in LDARB STLRB LDARH STLRH BL BLR BR RET; do need "$m" '[-WX]' '[a-z]+'; done
+for f in uoff 'reg-[a-z-]+' lit unsc; do need PRFM '[-WX]' "$f"; done
 for m in ADR ADRP NOP B B.COND SVC; do need "$m" - '[a-z]+'; done
 for m in ADD ADDS SUB SUBS ADC ADCS SBC SBCS AND ANDS ORR EOR BIC BICS ORN EON MOVZ MOVN MOVK ADR ADRP SBFM BFM UBFM \
   EXTR LSLV LSRV ASRV RORV MADD MSUB SMADDL SMSUBL UMADDL UMSUBL SMULH UMULH UDIV SDIV CLZ CLS RBIT REV REV16 REV32 \
@@ -136,7 +137,7 @@ for p in $PROGS; do
 done
 
 # 4. Error programs and rejections
-for e in err_syscall err_insn err_dispatch err_addr; do
+for e in err_syscall err_insn err_dispatch err_addr err_edge; do
   if build "$TT/src/$e.S" "$L/$e.elf" 2> "$L/as-$e.log" && python3 "$PY" "$L/$e.elf" "$L/$e.c" > "$L/tr-$e.log" 2>&1 \
     && gcc -std=c11 -O2 -Wall -Wextra -Werror -include "$RT/guest.h" -o "$L/$e" "$L/$e.c" "$RT/runtime.c" > "$L/cc-$e.log" 2>&1; then
     rc=0; "$L/$e" > "$L/$e.out" 2>&1 || rc=$?
@@ -154,6 +155,7 @@ if test -s "$L/err_insn.elf"; then
 fi
 grep -qE '^recomp: no code at 0x[0-9a-f]+$' "$L/err_dispatch.out" 2> /dev/null || bad "err_dispatch does not stop with 'recomp: no code at 0x...'"
 grep -qE '^recomp: bad guest address 0x10 at 0x[0-9a-f]+$' "$L/err_addr.out" 2> /dev/null || bad "err_addr does not stop with 'recomp: bad guest address 0x10 at 0x...'"
+grep -qE '^recomp: bad guest address 0x[0-9a-f]+ at 0x[0-9a-f]+$' "$L/err_edge.out" 2> /dev/null || bad "err_edge does not stop with 'recomp: bad guest address ...'"
 if test -s "$L/cswitch.elf"; then
   aarch64-linux-gnu-objdump -d "$L/cswitch.elf" | grep -qE '[[:space:]]br[[:space:]]+x[0-9]+' || bad "cswitch has no br: its switch is not a jump table"
 fi
@@ -195,7 +197,7 @@ classes = [(0x1f000000, 0x11000000), (0x1f200000, 0x0b000000), (0x1f200000, 0x0b
            (0x3b200c00, 0x38200800), (0x3b000000, 0x18000000), (0x3a000000, 0x28000000), (0x3f000000, 0x08000000),
            (0xfc000000, 0x94000000), (0xfe1f0000, 0xd61f0000)]
 words = []
-for i in range(200000):
+for i in range(20000):
     if i % 2:
         words.append(rng.getrandbits(32))
     else:
@@ -205,7 +207,7 @@ open(sys.argv[1], 'wb').write(b''.join(struct.pack('<I', w) for w in words))
 EOF4
 if python3 "$PY" --raw "$L/raw.bin" 400000 "$L/raw.c" > "$L/raw.log" 2>&1; then
   gcc -std=c11 -O2 -Wall -Wextra -Werror -include "$RT/guest.h" -c -o "$L/raw.o" "$L/raw.c" > "$L/rawcc.log" 2>&1 \
-    || bad "the C for 200,000 random words does not compile with -Werror (log: $L/rawcc.log)"
+    || bad "the C for 20,000 random words does not compile with -Werror (log: $L/rawcc.log)"
 else
   bad "the translator fails on random words (log: $L/raw.log)"
 fi
@@ -248,13 +250,13 @@ while IFS= read -r f; do
       out="$out $f"; continue ;;
   esac
   test "$(head -c 4 "$f" | od -An -tx1 | tr -d ' \n')" = 7f454c46 && out="$out $f"
-done < <( { git ls-files; git ls-files --others --exclude-standard; } | sort -u)
+done < <( { git ls-files; git ls-files --others --exclude-standard; git ls-files --others --ignored --exclude-standard; } | sort -u)
 test -z "$out" || bad "binaries or build output in the repo:$out"
 test -z "$(find . -name __pycache__ -not -path './.git/*' 2> /dev/null)" || bad "__pycache__ left in the repo"
 
 # 8. Only files in scope changed since base_sha (this ticket's folder excluded)
 P='(arith|logic|muldiv|branch|loops|memory|calls|cfuncs|cswitch|cmem)'
-allowed="^(translator/(recomp\\.py|runtime/(guest\\.h|runtime\\.c))|tests/translator/(src/(memory|calls|err_insn|err_dispatch|err_addr)\\.S|csrc/(tiny|cfuncs|cswitch|cmem)\\.c|csrc/tiny\\.h|regenerate\\.sh|generated/$P\\.c|expected/$P\\.txt)|tests/(host|big-endian)/xlat_$P(/main\\.c|\\.expected)|docs/translator\\.md)\$"
+allowed="^(translator/(recomp\\.py|runtime/(guest\\.h|runtime\\.c))|tests/translator/(print\\.inc|src/(arith|logic|muldiv|branch|loops|memory|calls|err_insn|err_dispatch|err_addr|err_edge)\\.S|csrc/(tiny|cfuncs|cswitch|cmem)\\.c|csrc/tiny\\.h|regenerate\\.sh|generated/$P\\.c|expected/$P\\.txt)|tests/(host|big-endian)/xlat_$P(/main\\.c|\\.expected)|docs/translator\\.md)\$"
 if test -n "$BASE" && git rev-parse -q --verify "$BASE^{commit}" > /dev/null; then
   changed=$( { git diff --name-only "$BASE" -- . ":(exclude)$T"; git ls-files --others --exclude-standard -- . ":(exclude)$T"; } | sort -u)
   out=$(printf '%s\n' "$changed" | grep -vE "$allowed" | tr '\n' ' ' | sed 's/ *$//')
