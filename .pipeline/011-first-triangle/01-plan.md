@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 ticket: 011
 base_sha: d6c5892
 lanes: host, ps3-emulator, real-ps3
@@ -38,10 +38,16 @@ the screen must show; the same script checks an RPCS3 screenshot against it at f
 2. **The geometry is fixed in clip space:** top `(0, 0.6)` red, bottom left `(-0.6, -0.6)` green, bottom right
    `(0.6, -0.6)` blue, `z = 0`, `w = 1`; background `0xff102040` as in Hello PS3. With the viewport mapping
    `x_px = (x + 1) / 2 * W`, `y_px = (1 - y) / 2 * H` (y up in clip space, down on screen), the triangle fills the
-   middle of any resolution the same way, so the reference works for 720p and 960x1080 alike.
-3. **Vertex colours are 4 bytes R, G, B, A in that order in memory**, bound as `GCM_VERTEX_DATA_TYPE_U8` with 4
-   components (normalised by the RSX to 0..1). Bytes, not a `uint32_t`, so byte order cannot swap the channels.
-   Positions are 3 big-endian `float`s, the PPU's and the RSX's native order. One vertex is 16 bytes.
+   middle of any resolution the same way, so the reference works for 720p and 960x1080 alike. On the RSX that is
+   `rsxtest`'s viewport: `rsxSetViewport(context, 0, 0, W, H, 0.0f, 1.0f, scale, offset)` with
+   `scale = {W * 0.5f, H * -0.5f, 0.5f, 0.0f}` and `offset = {W * 0.5f, H * 0.5f, 0.5f, 0.0f}` (the negative y scale
+   flips y; the SDK header's "upper left origin" example with a positive y scale would draw it upside down), and
+   `rsxSetViewportClip(context, i, W, H)` for `i` 0 to 7.
+3. **Vertex colours are 4 `float`s R, G, B, A (0 to 1)**, bound as `GCM_VERTEX_DATA_TYPE_F32` with 4 components,
+   like the positions (3 `float`s). How the RSX normalises and orders `U8` components is not shown by the headers or
+   the agent lanes, so floats avoid the question; packed colours can come with a later ticket that tests them. Floats
+   are written by the PPU in big-endian, the RSX's native order: nothing is swapped. One vertex is
+   `struct { float pos[3]; float color[4]; }`, 28 bytes, the stride.
 4. **Shaders:** `triangle.vcg` takes `float3 position : POSITION` and `float4 color : COLOR`, outputs
    `float4 (position, 1)` as `POSITION` and the colour as `COLOR`; `triangle.fcg` outputs its input `COLOR` as
    `COLOR`. No uniforms, no matrices. Written for this project.
@@ -50,8 +56,10 @@ the screen must show; the same script checks an RPCS3 screenshot against it at f
    `(px + 0.5, py + 0.5)` are all >= 0; its colour is the weights times the corner colours, rounded; outside it is the
    background. The same script compares a screenshot (any size, 8-bit RGB or RGBA, non-interlaced PNG) with the
    expected colour at 9 sample points given in fractions of the width and height: 4 background points near the
-   corners, 1 below the triangle, the centroid and one point inside near each corner, each at least 4% of the
-   height away from an edge. A sample passes when each channel is within 24 of the expected value.
+   corners, 1 below the triangle, the centroid and one point inside near each corner. The script asserts, for every
+   size it is run at, that each sample point is at least 4% of the height away from every edge of the triangle.
+   Only R, G and B are compared (an RGBA screenshot's alpha is ignored); a sample passes when each is within 24 of
+   the expected value. The PNG is written with one `IDAT`, filter 0 on every row and `zlib` level 9.
 6. **Same TTY pattern as Hello PS3:** `triangle: start`, `triangle: frame <n>` every 60 frames,
    `triangle: done after <n> frames`. Exit on START (up to 7 pads) or Quit from the PS button menu.
 7. **The owner's results** come back in the chat or are taken by the main session on the Mac with the owner's
@@ -73,18 +81,22 @@ Numbers in brackets are the checks in `checks.sh`.
   - The `Makefile` takes its own folder as `TRIANGLE_DIR := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))` before
     `ppu_rules`, uses absolute `SOURCES`, `SHADERS` and `INCLUDES` under it, `$(abspath ...)` in `VPATH` and `INCLUDE`
     as `apps/hello` does, and turns `TRIANGLE_TEST_FRAMES` (default empty) into `-DTRIANGLE_TEST_FRAMES=<n>`.
-    Built with `-O2 -Wall -Wextra -Werror`.
+    Built with `-O2 -Wall -Wextra -Werror`. Shader objects come first in `OFILES`; the C objects depend on the
+    generated `triangle_vpo.h` and `triangle_fpo.h` (as `rsxtest`'s `$(OFILES_SOURCES) : $(HFILES)`), so `make -j`
+    cannot race; those headers are included after `<ppu-types.h>`.
   - At start: the RSX setup of `apps/hello`; the shader ucode from the embedded `triangle_vpo` and `triangle_fpo`;
     the fragment ucode copied to 64-byte aligned RSX memory; the 3 vertices (decision 3) in 128-byte aligned RSX
     memory, written once. Any setup failure prints `triangle: error <what>` and exits with `sysProcessExit(1)`.
-  - Each frame: render target and full-screen scissor as in Hello PS3; viewport and viewport clip for the whole
-    screen with the mapping of decision 2; colour mask R, G, B, A; smooth shading; cull face off; clear with
-    `0xff102040`; bind position (attribute `POS`, 3 `F32`) and colour (attribute `COLOR0`, 4 `U8`) with stride 16;
+  - Each frame: render target and full-screen scissor as in Hello PS3; viewport and viewport clip as in decision 2;
+    colour mask R, G, B, A; smooth shading; cull face, depth test, depth write, blend, alpha test and stencil test
+    all disabled explicitly (Hello PS3 never clears depth); clear colour only with `0xff102040`; bind position
+    (attribute `POS`, 3 `F32`) and colour (attribute `COLOR0`, 4 `F32`) with stride 28;
     load the vertex program and the fragment program; draw the 3 vertices as `GCM_TYPE_TRIANGLES`; flip and wait as
     in Hello PS3.
   - TTY and exit as in decision 6, counting as Hello PS3 does (`n` goes up after each flip, never `frame 0`); at the
     end it waits for the RSX, unregisters the callback, ends the pads, flushes stdout and calls `sysProcessExit(0)`.
-  - Comments say where byte order matters (decision 3).
+  - Comments say where byte order matters (decision 3). If the owner's picture shows wrong colours, the fix is in
+    the vertex data or bindings, never in `check` or its tolerance.
 - [ ] **`tests/ps3-emulator/triangle_frames/Makefile`** (a clear `$(error ...)` without `PS3_REPO`, exports
       `TRIANGLE_TEST_FRAMES := 300`, includes `$(PS3_REPO)/apps/triangle/Makefile`) and
       **`triangle_frames.expected`** (`triangle: start`, 5 frame lines, `triangle: done after 300 frames`). The lane
@@ -121,7 +133,7 @@ Numbers in brackets are the checks in `checks.sh`.
 4. Docs and the third-party row; `checks.sh` until `ALL CHECKS PASSED`; the report.
 
 ## Edge cases
-- Byte order: colour bytes in memory order (decision 3); a swapped red and blue must fail `check`.
+- Byte order: big-endian floats only (decision 3); a swapped red and blue must fail `check`.
 - The video mode may be 960x1080 on a TV: clip-space geometry and fractional sample points keep the check valid.
 - Interpolation and rasterisation rules differ slightly between RPCS3's renderers and the reference: samples stay
   away from edges and allow 24 per channel.
@@ -134,14 +146,15 @@ Numbers in brackets are the checks in `checks.sh`.
 (`/var/tmp` inside the container). The implementer runs `checks.sh` (with `PRIVATE_WORDS` set) and the adversary runs
 it again; it must end with `ALL CHECKS PASSED`. Its checks:
 1. The new files exist and are not empty; the Python script compiles (`python3 -m py_compile`).
-2. Reference: `make` twice gives the same bytes as the committed PNG; `check` passes on it and on a 960x1080 one;
+2. Reference: `make` twice gives the same decoded pixels as the committed PNG; `check` passes on it and on a 960x1080 one;
    fails (exit 1) on an all-background image and on a red/blue swapped one; exits 2 on a non-PNG file.
 3. Lanes: `bash tools/host-lane.sh` ends `host lane: 1 passed, 0 failed`; `bash tools/ps3-emulator-lane.sh` ends
    `ps3-emulator lane: 3 passed, 0 failed`.
 4. The app: `make` and `make pkg` in a copy under `/var/tmp` give `triangle.self`, `triangle.pkg` and
    `triangle.gnpdrm.pkg`, and the build log shows both shaders compiled; the normal build run with
    `tools/rpcs3-run.sh ... 20` ends `rpcs3: timeout` with `triangle: start` and `triangle: frame 60`; the source
-   checks `BTN_START`, registers the sysutil callback, calls `rsxDrawVertexArray` and binds `GCM_VERTEX_DATA_TYPE_U8`.
+   checks `BTN_START`, registers the sysutil callback, calls `rsxDrawVertexArray`, `rsxSetViewportClip` and
+   `rsxSetDepthTestEnable`, and binds `GCM_VERTEX_DATA_TYPE_F32`.
 5. `docs/first-triangle.md` has `## ` headings `Build`, `What it shows`, `Shaders and byte order`,
    `Checking a screenshot` and `Checklist`, and links the reference image; the PSL1GHT row in `docs/third-party.md`
    names `apps/triangle`.
@@ -162,3 +175,13 @@ screenshot. Results go into the report.
 4. **TTY:** the last line of `~/Library/Caches/rpcs3/TTY.log`. Expected: `triangle: done after <n> frames`.
 5. **Real PS3 (only if it runs HEN; otherwise "skipped: no HEN"):** install the package from USB, start it, compare
    the TV picture with the reference, exit with START and with PS button > Quit Game.
+
+## Plan review triage
+The review (`00-plan-review.md`) gave PLAN_CHANGES: 2 major, 3 minor, 3 nits. Approved by the main session after
+these changes, as the owner asked (approve plans and continue).
+- Fixed: `rsxtest`'s viewport numbers and viewport clip written in (decision 2); colours as `float`s instead of `U8`
+  bytes, with a rule that a wrong picture is fixed in the data, never in `check` (decision 3); depth, blend, alpha
+  and stencil disabled explicitly; the PNG written with fixed `zlib` settings and compared by decoded pixels; the
+  generated shader headers made a dependency of the C objects; sample-point distances asserted at every size; RGB
+  only compared.
+- Kept: the host lane stays in `lanes:` as a regression check, though this ticket adds no host test.
