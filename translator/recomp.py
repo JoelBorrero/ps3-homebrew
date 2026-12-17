@@ -20,7 +20,9 @@ MASK64 = (1 << 64) - 1
 MASK32 = (1 << 32) - 1
 
 PT_LOAD, PT_DYNAMIC, PT_INTERP = 1, 2, 3
-SHT_NOBITS = 8
+SHT_SYMTAB, SHT_NOBITS = 2, 8
+STT_FUNC = 2
+CHUNK_WORDS = 1024
 SHF_EXECINSTR = 4
 ET_EXEC = 2
 EM_AARCH64 = 183
@@ -38,10 +40,11 @@ def fail(reason):
 # ELF input
 
 class Program:
-    def __init__(self, segments, code, entry):
+    def __init__(self, segments, code, entry, funcs=()):
         self.segments = segments  # [(vaddr, memsz, flags, bytes)]
         self.code = code          # [(addr, bytes)], sorted, from the SHF_EXECINSTR sections
         self.entry = entry
+        self.funcs = sorted(set(funcs))  # addresses of the STT_FUNC symbols (chunk starts)
 
 
 def read_elf(data):
@@ -75,7 +78,7 @@ def read_elf(data):
             fail('has a PT_DYNAMIC segment (dynamically linked)')
         if p_type != PT_LOAD:
             continue
-        if p_offset + p_filesz > len(data):
+        if p_filesz and p_offset + p_filesz > len(data):  # a .bss-only segment may have any offset
             fail('segment %d points past the end of the file' % i)
         if p_filesz > p_memsz:
             fail('segment %d has a file size above its memory size' % i)
@@ -91,9 +94,18 @@ def read_elf(data):
     if e_shoff + e_shnum * 64 > len(data):
         fail('section headers past the end of the file')
     code = []
+    funcs = []
     for i in range(e_shnum):
-        _name, sh_type, sh_flags, sh_addr, sh_offset, sh_size, _link, _info, _align, _entsize = struct.unpack_from(
+        _name, sh_type, sh_flags, sh_addr, sh_offset, sh_size, _link, _info, _align, sh_entsize = struct.unpack_from(
             '<IIQQQQIIQQ', data, e_shoff + i * 64)
+        if sh_type == SHT_SYMTAB:
+            if sh_entsize != 24 or sh_offset + sh_size > len(data):
+                fail('bad symbol table in section %d' % i)
+            for j in range(sh_offset, sh_offset + sh_size - sh_size % 24, 24):
+                st_info, st_value = data[j + 4], struct.unpack_from('<Q', data, j + 8)[0]
+                if st_info & 0xf == STT_FUNC:
+                    funcs.append(st_value)
+            continue
         if not (sh_flags & SHF_EXECINSTR) or sh_type == SHT_NOBITS or sh_size == 0:
             continue
         if sh_offset + sh_size > len(data):
@@ -111,7 +123,7 @@ def read_elf(data):
     for (a, b), (c, _d) in zip(code, code[1:]):
         if a + len(b) > c:
             fail('executable sections overlap')
-    return Program(segments, code, e_entry)
+    return Program(segments, code, e_entry, funcs)
 
 
 def raw_program(data, base):
@@ -227,14 +239,16 @@ def extend_c(sf, x64, option, shift):
 
 
 class Insn:
-    def __init__(self, name, width, form, text, code, target=None, cond=None):
+    def __init__(self, name, width, form, text, code, target=None, cond=None, link=None, indirect=None):
         self.name = name      # canonical name, before any alias
         self.width = width    # 'W', 'X' or '-'
-        self.form = form      # imm, sreg, ereg, reg, none
+        self.form = form      # imm, sreg, ereg, reg, none, or a load/store addressing form (docs/translator.md)
         self.text = text      # disassembly-like text for the comment
         self.code = code      # list of C statements (no branch)
         self.target = target  # direct branch target, or None
         self.cond = cond      # C condition for a conditional branch, or None for always
+        self.link = link      # BL, BLR: the return address written to x30
+        self.indirect = indirect  # BR, BLR, RET: C expression of the target address
 
 
 def W_(sf):
@@ -505,10 +519,19 @@ def decode(w, pc):
         text = '%s %s, %s, %s, %s' % (name.lower(), rname(sf, rd), rname(sf, rn), rname(sf, rm), COND_NAMES[cond])
         return Insn(name, W_(sf), 'reg', text, [wr(sf, rd, e)])
 
-    # Unconditional branch (immediate); BL is ticket 021
-    if w & 0xfc000000 == 0x14000000:
+    # Unconditional branch (immediate): B and BL
+    if w & 0x7c000000 == 0x14000000:
         t = (pc + sext(w & 0x3ffffff, 26) * 4) & MASK64
+        if sf:
+            return Insn('BL', '-', 'imm', 'bl 0x%x' % t, [], target=t, link=(pc + 4) & MASK64)
         return Insn('B', '-', 'imm', 'b 0x%x' % t, [], target=t)
+
+    # Unconditional branch (register): BR, BLR, RET only (no ERET, DRPS or pointer-authenticated forms). Register
+    # 31 here is XZR, so the target is 0. BLR reads the register before it writes x30.
+    if w & 0xfffffc1f in (0xd61f0000, 0xd63f0000, 0xd65f0000):
+        name = {0xd61f0000: 'BR', 0xd63f0000: 'BLR', 0xd65f0000: 'RET'}[w & 0xfffffc1f]
+        return Insn(name, '-', 'reg', '%s %s' % (name.lower(), rname(1, rn)), [], indirect=rd_(1, rn),
+                    link=(pc + 4) & MASK64 if name == 'BLR' else None)
 
     # Conditional branch (immediate)
     if w & 0xff000010 == 0x54000000:
@@ -547,7 +570,173 @@ def decode(w, pc):
             return None
         return Insn('SVC', '-', 'imm', 'svc #0', ['rt_syscall(cpu, %s);' % cst(1, pc)])
 
+    # Loads and stores (general-purpose registers only; bit 26 set is FP/SIMD, ticket 022)
+    if w & 0x0a000000 == 0x08000000:
+        return decode_ldst(w, pc)
+
     return None
+
+
+# Load and store helpers. A load of bits wide, zero-extended to 64 bits, and the sign extension for each width.
+LD = {8: 'g_ld8', 16: 'g_ld16', 32: 'g_ld32', 64: 'g_ld64'}
+ST = {8: 'g_st8', 16: 'g_st16', 32: 'g_st32', 64: 'g_st64'}
+SEXT = {8: 'g_sext8', 16: 'g_sext16', 32: 'g_sxtw'}
+REG_EXT = {2: 'uxtw', 3: 'lsl', 6: 'sxtw', 7: 'sxtx'}
+
+# Single-register loads and stores by (size, opc): name, width, bits accessed, load?, sign-extend?, destination sf
+SINGLE = {(0, 0): ('STRB', '-', 8, False, False, 0), (0, 1): ('LDRB', '-', 8, True, False, 0),
+          (0, 2): ('LDRSB', 'X', 8, True, True, 1), (0, 3): ('LDRSB', 'W', 8, True, True, 0),
+          (1, 0): ('STRH', '-', 16, False, False, 0), (1, 1): ('LDRH', '-', 16, True, False, 0),
+          (1, 2): ('LDRSH', 'X', 16, True, True, 1), (1, 3): ('LDRSH', 'W', 16, True, True, 0),
+          (2, 0): ('STR', 'W', 32, False, False, 0), (2, 1): ('LDR', 'W', 32, True, False, 0),
+          (2, 2): ('LDRSW', 'X', 32, True, True, 1),
+          (3, 0): ('STR', 'X', 64, False, False, 1), (3, 1): ('LDR', 'X', 64, True, False, 1)}
+
+
+def plus(base, off):
+    return base if off == 0 else '%s + %s' % (base, cst(1, off))
+
+
+def load_expr(bits, signed, addr, pc):
+    e = '%s(%s, %s)' % (LD[bits], addr, cst(1, pc))
+    return '%s(%s)' % (SEXT[bits], e) if signed else e
+
+
+def access(spec, rt, addr, pc):
+    """C statement for one single-register access at the C address expression addr."""
+    _name, _width, bits, load, signed, dsf = spec
+    if load:
+        return wr(dsf, rt, load_expr(bits, signed, addr, pc), side=True)
+    return '%s(%s, %s, %s);' % (ST[bits], addr, rd_(1, rt), cst(1, pc))
+
+
+def addr_text(rn, form, off, ext=''):
+    b = rname(1, rn, sp=True)
+    if form == 'pre':
+        return '[%s, #%d]!' % (b, off)
+    if form == 'post':
+        return '[%s], #%d' % (b, off)
+    if form == 'reg':
+        return '[%s, %s]' % (b, ext)
+    return '[%s, #%d]' % (b, off) if off else '[%s]' % b
+
+
+def mem_insn(name, width, form, rt_text, rn, off, pc, body, wb):
+    """body(addr) gives the access statements at the C address expression addr; wb is None, 'pre' or 'post'."""
+    base = rd_(1, rn, sp=True)
+    dst = 'cpu->sp' if rn == 31 else 'cpu->x[%d]' % rn
+    text = '%s %s, %s' % (name.lower(), rt_text, addr_text(rn, wb or 'off', off))
+    # The statements go into the block that generate() puts around every instruction.
+    if wb is None:
+        return Insn(name, width, form, text, ['uint64_t a = %s;' % plus(base, off)] + body('a'))
+    first = plus(base, off) if wb == 'pre' else base
+    after = 'a' if wb == 'pre' else plus('a', off)
+    return Insn(name, width, form, text, ['uint64_t a = %s;' % first] + body('a') + ['%s = %s;' % (dst, after)])
+
+
+def decode_ldst(w, pc):
+    size, v, rn, rt = w >> 30, (w >> 26) & 1, (w >> 5) & 0x1f, w & 0x1f
+    if v:
+        return None
+
+    # Load/store ordered: LDAR and STLR (o2 = 1, o1 = 0, o0 = 1; Rs and Rt2 should be ones). One thread, so they
+    # are plain loads and stores. Exclusives, LDLAR/STLLR and compare-and-swap are unsupported.
+    if w & 0x3f000000 == 0x08000000:
+        o2, ld, o1, rs, o0, rt2 = (w >> 23) & 1, (w >> 22) & 1, (w >> 21) & 1, (w >> 16) & 0x1f, (w >> 15) & 1, \
+            (w >> 10) & 0x1f
+        if not (o2 and not o1 and o0 and rs == 31 and rt2 == 31):
+            return None
+        bits = 8 << size
+        name = ('LDAR' if ld else 'STLR') + {0: 'B', 1: 'H', 2: '', 3: ''}[size]
+        width = {0: '-', 1: '-', 2: 'W', 3: 'X'}[size]
+        spec = (name, width, bits, bool(ld), False, 1 if size == 3 else 0)
+        text = '%s %s, [%s]' % (name.lower(), rname(size == 3, rt), rname(1, rn, sp=True))
+        return Insn(name, width, 'base', text, [access(spec, rt, rd_(1, rn, sp=True), pc)])
+
+    # Load register (literal): LDR W/X, LDRSW, PRFM
+    if w & 0x3b000000 == 0x18000000:
+        addr = (pc + sext((w >> 5) & 0x7ffff, 19) * 4) & MASK64
+        if size == 3:
+            return Insn('PRFM', '-', 'lit', 'prfm #%d, 0x%x' % (rt, addr), [])
+        spec = {0: SINGLE[(2, 1)], 1: SINGLE[(3, 1)], 2: SINGLE[(2, 2)]}[size]
+        text = '%s %s, 0x%x' % (spec[0].lower(), rname(spec[5], rt), addr)
+        return Insn(spec[0], spec[1], 'lit', text, [access(spec, rt, cst(1, addr), pc)])
+
+    # Load/store register pair: post-index, signed offset, pre-index (no-allocate pairs are unsupported)
+    if w & 0x3a000000 == 0x28000000:
+        idx, ld, rt2 = (w >> 23) & 3, (w >> 22) & 1, (w >> 10) & 0x1f
+        opc = size
+        if idx == 0 or opc == 3 or (opc == 1 and not ld):  # LDNP/STNP, unallocated, STGP
+            return None
+        wb = {1: 'post', 2: None, 3: 'pre'}[idx]
+        if wb and (rt == rn or rt2 == rn) and rn != 31:  # CONSTRAINED UNPREDICTABLE
+            return None
+        if ld and rt == rt2:  # CONSTRAINED UNPREDICTABLE
+            return None
+        if opc == 1:
+            name, width, bits, signed = 'LDPSW', 'X', 32, True
+        else:
+            name, width, bits, signed = ('LDP' if ld else 'STP'), 'W' if opc == 0 else 'X', 32 if opc == 0 else 64, \
+                False
+        dsf = 1 if width == 'X' else 0
+        off = sext((w >> 15) & 0x7f, 7) * (bits // 8)
+        step = bits // 8
+
+        def body(a):
+            if ld:
+                return ['uint64_t v1 = %s;' % load_expr(bits, signed, a, pc),
+                        'uint64_t v2 = %s;' % load_expr(bits, signed, '%s + %s' % (a, cst(1, step)), pc),
+                        wr(dsf, rt, 'v1', side=True), wr(dsf, rt2, 'v2', side=True)]
+            return ['%s(%s, %s, %s);' % (ST[bits], a, rd_(1, rt), cst(1, pc)),
+                    '%s(%s + %s, %s, %s);' % (ST[bits], a, cst(1, step), rd_(1, rt2), cst(1, pc))]
+        ins = mem_insn(name, width, wb or 'off', '%s, %s' % (rname(dsf, rt), rname(dsf, rt2)), rn, off, pc,
+                       lambda a: [x for x in body(a) if x], wb)
+        return ins
+
+    # Single register: unsigned offset (0x39), and in 0x38 unscaled, post-index, pre-index and register offset
+    opc = (w >> 22) & 3
+    if w & 0x3b000000 == 0x39000000:
+        form, wb, off = 'uoff', None, ((w >> 10) & 0xfff) << size
+    elif w & 0x3b000000 == 0x38000000:
+        op4 = (w >> 10) & 3
+        off = sext((w >> 12) & 0x1ff, 9)
+        if (w >> 21) & 1:
+            if op4 != 2:  # atomic memory operations, LDRAA/LDRAB
+                return None
+            form, wb = 'reg', None
+        else:
+            if op4 == 2:  # unprivileged LDTR/STTR
+                return None
+            form, wb = {0: ('unsc', None), 1: ('post', 'post'), 3: ('pre', 'pre')}[op4]
+    else:
+        return None
+    if size == 3 and opc == 2:
+        if wb:
+            return None
+        if form == 'reg':
+            option, s = (w >> 13) & 7, (w >> 12) & 1
+            if not option & 2:
+                return None
+            form = 'reg-%s%s' % (REG_EXT[option], '-s' if s else '')
+        return Insn('PRFM', '-', form, 'prf%sm #%d' % ('u' if form == 'unsc' else '', rt), [])
+    spec = SINGLE.get((size, opc))
+    if spec is None:
+        return None
+    if wb and rn == rt and rn != 31:  # CONSTRAINED UNPREDICTABLE
+        return None
+    name, width = spec[0], spec[1]
+    rt_text = rname(spec[5] if spec[3] else size == 3, rt)
+    if form == 'reg':
+        option, s, rm = (w >> 13) & 7, (w >> 12) & 1, (w >> 16) & 0x1f
+        if not option & 2:
+            return None
+        shift = size if s else 0
+        offs = extend_c(1, rd_(1, rm), option, shift)
+        ext = '%s, %s%s' % (rname(option & 1, rm), REG_EXT[option], (' #%d' % shift) if s else '')
+        text = '%s %s, %s' % (name.lower(), rt_text, addr_text(rn, 'reg', 0, ext))
+        return Insn(name, width, 'reg-%s%s' % (REG_EXT[option], '-s' if s else ''), text,
+                    [access(spec, rt, '%s + %s' % (rd_(1, rn, sp=True), offs), pc)])
+    return mem_insn(name, width, form, rt_text, rn, off, pc, lambda a: [access(spec, rt, a, pc)], wb)
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -559,22 +748,24 @@ def words_of(prog):
             yield base + i, struct.unpack_from('<I', data, i)[0]
 
 
-def in_code(prog, addr):
+def chunks_of(prog):
+    """[(start, end)]: one chunk per function symbol (to the next one or the section end), fixed runs where no symbol
+    starts the code, and no chunk longer than CHUNK_WORDS words."""
+    out = []
     for base, data in prog.code:
-        if base <= addr < base + len(data):
-            return True
-    return False
+        end = base + len(data)
+        cuts = [base] + [f for f in prog.funcs if base < f < end and f % 4 == 0] + [end]
+        for a, b in zip(cuts, cuts[1:]):
+            while a < b:
+                c = min(b, a + 4 * CHUNK_WORDS)
+                out.append((a, c))
+                a = c
+    return out
 
 
 def generate(prog):
     decoded = [(a, w, decode(w, a)) for a, w in words_of(prog)]
-    labels = set()
-    for _a, _w, ins in decoded:
-        if ins is not None and ins.target is not None and in_code(prog, ins.target):
-            labels.add(ins.target)
-    entry_in = in_code(prog, prog.entry)
-    if entry_in:
-        labels.add(prog.entry)
+    chunks = chunks_of(prog)
 
     out = ['/* Generated by translator/recomp.py from an ARM64 program. Do not edit. */',
            '/* Compiled after translator/runtime/guest.h (see docs/translator.md). */', '']
@@ -592,50 +783,62 @@ def generate(prog):
             vaddr, memsz, len(fbytes), 'guest_seg%d' % i if fbytes else '0', flags))
     out.append('};')
     out.append('')
-    out.append('static void guest_run(guest_cpu *cpu)')
-    out.append('{')
-    if entry_in:
-        out.append('  if (cpu->pc != UINT64_C(0x%x))' % prog.entry)
-        out.append('    rt_stop_branch(cpu->pc);')
-        out.append('  goto L_%x;' % prog.entry)
-    else:
-        out.append('  rt_stop_branch(cpu->pc);')
-    for base, data in prog.code:
-        end = base + len(data)
-        for a, w, ins in decoded:
-            if not base <= a < end:
-                continue
-            out.append('  /* %x: %08x  %s */' % (a, w, ins.text if ins else '(unsupported)'))
-            if a in labels:
-                out.append('L_%x:' % a)
+    i = 0
+    for start, end in chunks:
+        while decoded[i][0] != start:
+            i += 1
+        body = []
+        for a, w, ins in decoded[i:i + (end - start) // 4]:
+            body.append('  /* %x: %08x  %s */' % (a, w, ins.text if ins else '(unsupported)'))
+            body.append('L_%x:' % a)
             if ins is None:
-                out.append('  rt_unsupported(UINT64_C(0x%x), 0x%08xu);' % (a, w))
+                body.append('  rt_unsupported(UINT64_C(0x%x), 0x%08xu);' % (a, w))
                 continue
             stmts = [s for s in ins.code if s]
-            if ins.target is not None:
-                jump = 'goto L_%x;' % ins.target if ins.target in labels else 'rt_stop_branch(UINT64_C(0x%x));' % (
-                    ins.target)
+            if ins.indirect is not None:
+                stmts = ['uint64_t t = %s;' % ins.indirect]
+                if ins.link is not None:
+                    stmts.append('cpu->x[30] = %s;' % cst(1, ins.link))
+                stmts += ['cpu->pc = t;', 'return;']
+            elif ins.target is not None:
+                if ins.link is not None:  # BL
+                    stmts.append('cpu->x[30] = %s;' % cst(1, ins.link))
+                if start <= ins.target < end:
+                    jump = 'goto L_%x;' % ins.target
+                else:
+                    jump = '{ cpu->pc = %s; return; }' % cst(1, ins.target)
                 if ins.cond is None:
                     stmts.append(jump)
                 else:
                     stmts += ['if (%s)' % ins.cond, '  ' + jump]
             if not stmts:
-                out.append('  ;')
+                body.append('  ;')
             else:
-                out.append('  {')
-                out.extend('    ' + s for s in stmts)
-                out.append('  }')
-        out.append('  /* end of the code at 0x%x */' % end)
-        out.append('  rt_stop_branch(UINT64_C(0x%x));' % end)
-    out.append('}')
+                body.append('  {')
+                body.extend('    ' + s for s in stmts)
+                body.append('  }')
+        out.append('static void chunk_%x(guest_cpu *cpu)' % start)
+        out.append('{')
+        out.append('  switch (cpu->pc) {')
+        for a in range(start, end, 4):
+            out.append('  case UINT64_C(0x%x): goto L_%x;' % (a, a))
+        out.append('  default: rt_stop_dispatch(cpu->pc);')
+        out.append('  }')
+        out.extend(body)
+        out.append('  cpu->pc = UINT64_C(0x%x);' % end)
+        out.append('}')
+        out.append('')
+    out.append('static const rt_chunk guest_chunks[%d] = {' % len(chunks))
+    for start, end in chunks:
+        out.append('  { UINT64_C(0x%x), UINT64_C(0x%x), chunk_%x },' % (start, end, start))
+    out.append('};')
     out.append('')
     out.append('int main(void)')
     out.append('{')
     out.append('  static guest_cpu cpu;')
     out.append('  cpu.sp = rt_init(guest_segments, %d);' % len(prog.segments))
     out.append('  cpu.pc = UINT64_C(0x%x);' % prog.entry)
-    out.append('  guest_run(&cpu);')
-    out.append('  return 0;')
+    out.append('  rt_run(&cpu, guest_chunks, %d);' % len(chunks))
     out.append('}')
     return ('\n'.join(out) + '\n').encode('ascii')
 

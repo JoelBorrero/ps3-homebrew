@@ -237,7 +237,7 @@ _start:
         mov     x13, sp
         CHECK   "sp_sub_w_ext", x13
 
-        // PC-relative: ADR forward and backward, ADRP of a .rodata symbol
+        // PC-relative: ADR forward and backward, ADRP of a .rodata symbol.
         adr     x13, adr_here
 adr_here:
         CHECK   "adr_fwd", x13

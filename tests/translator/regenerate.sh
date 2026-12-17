@@ -1,18 +1,23 @@
 #!/usr/bin/env bash
 # Regenerates the translator's committed test files (see docs/translator.md):
-#   tests/translator/generated/<name>.c     the translator's output for tests/translator/src/<name>.S
+#   tests/translator/generated/<name>.c     the translator's output for tests/translator/src/<name>.S (assembly)
+#                                           or tests/translator/csrc/<name>.c with tiny.c (C)
 #   tests/translator/expected/<name>.txt    the original's stdout under qemu-aarch64 (it must exit 0)
 #   tests/{host,big-endian}/xlat_<name>/main.c and xlat_<name>.expected, the lane tests
 # Needs aarch64-linux-gnu-gcc and qemu-aarch64 (tools/cross-setup.sh) and python3; run it in the lanes container.
 # It finds the repo from its own location, so it also works in a copy. The .elf files are built in a temporary
-# folder and never kept.
+# folder and never kept, and so are the .o files.
 set -eu
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
 repo=$(cd "$here/../.." && pwd -P)
 cd "$repo"
 
-PROGS="arith logic muldiv branch loops"
+ASM="arith logic muldiv branch loops memory calls"
+CPROGS="cfuncs cswitch cmem"
+PROGS="$ASM $CPROGS"
+# The C test programs: freestanding, no C library, no FP or SIMD registers (docs/translator.md)
+CFLAGS_A64="-std=c11 -O2 -ffreestanding -nostdlib -static -no-pie -fno-stack-protector -mgeneral-regs-only -mbranch-protection=none -fno-pic -Wl,--build-id=none"
 for tool in aarch64-linux-gnu-gcc qemu-aarch64 python3; do
   command -v "$tool" > /dev/null 2>&1 || { echo "regenerate: $tool not found; run: bash tools/cross-setup.sh" >&2; exit 2; }
 done
@@ -23,8 +28,19 @@ export PYTHONDONTWRITEBYTECODE=1
 
 mkdir -p tests/translator/generated tests/translator/expected
 for p in $PROGS; do
-  aarch64-linux-gnu-gcc -nostdlib -static -no-pie -Wl,--build-id=none -I tests/translator -o "$W/$p.elf" \
-    "tests/translator/src/$p.S"
+  case " $CPROGS " in
+    *" $p "*)
+      # shellcheck disable=SC2086
+      aarch64-linux-gnu-gcc $CFLAGS_A64 -I tests/translator/csrc -c -fno-builtin -fno-tree-loop-distribute-patterns \
+        -o "$W/tiny.o" tests/translator/csrc/tiny.c
+      # shellcheck disable=SC2086
+      aarch64-linux-gnu-gcc $CFLAGS_A64 -I tests/translator/csrc -o "$W/$p.elf" "tests/translator/csrc/$p.c" "$W/tiny.o"
+      ;;
+    *)
+      aarch64-linux-gnu-gcc -nostdlib -static -no-pie -Wl,--build-id=none -I tests/translator -o "$W/$p.elf" \
+        "tests/translator/src/$p.S"
+      ;;
+  esac
   rc=0
   timeout 60 qemu-aarch64 "$W/$p.elf" < /dev/null > "$W/$p.txt" || rc=$?
   if [ "$rc" != 0 ]; then
