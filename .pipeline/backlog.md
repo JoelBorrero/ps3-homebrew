@@ -29,3 +29,7 @@ Findings deferred at ticket close, and questions for later tickets. Add the tick
 - `tools/rpcs3-run.sh`: forward TERM and INT to RPCS3 (process group) so killing the script stops RPCS3 too; lock or
   make atomic `tools/rpcs3-setup.sh`'s final move so two parallel setups cannot nest the install.
 - `tools/ps3-emulator-lane.sh`: say clearly that test folder names cannot contain spaces (a PSL1GHT `make` limit).
+
+## From 010
+- Real-PS3 check for Hello PS3 (`docs/hello-ps3.md`, checklist item 5) once the target PS3's HEN question is
+  answered: install `hello.pkg` from USB, check the picture, START and PS button > Quit Game.
