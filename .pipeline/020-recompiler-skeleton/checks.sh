@@ -69,6 +69,7 @@ for p in $PROGS; do
     test "$rc" = 0 || bad "$p under qemu-aarch64 exits $rc"
     cmp -s "$L/$p.out" "$TT/expected/$p.txt" || bad "$p under qemu-aarch64 does not print $TT/expected/$p.txt"
     test "$(wc -l < "$L/$p.out")" -ge 10 || bad "$p prints fewer than 10 lines"
+    test -s "$L/$p.elf" || bad "no $p.elf was built"
     python3 "$PY" --stats "$L/$p.elf" > "$L/stats-$p.txt" 2> "$L/stats-$p.err" || bad "--stats failed on $p"
     tail -n 1 "$L/stats-$p.txt" | grep -qx 'unsupported: 0' || bad "--stats on $p does not end 'unsupported: 0'"
     grep -v '^unsupported:' "$L/stats-$p.txt" >> "$L/stats.all"
@@ -78,10 +79,19 @@ for p in $PROGS; do
     bad "$TT/src/$p.S does not assemble (log: $L/as-$p.log)"
   fi
 done
+need() { grep -qE "^$1 $2 $3\$" "$L/stats.all" || bad "no test program uses $1 in width $2, form $3"; }
+for m in ADD ADDS SUB SUBS; do for w in W X; do for f in imm sreg ereg; do need "$m" $w $f; done; done; done
+for m in AND ANDS ORR EOR; do for w in W X; do for f in imm sreg; do need "$m" $w $f; done; done; done
+for m in CCMP CCMN; do for w in W X; do for f in imm reg; do need "$m" $w $f; done; done; done
+for m in ADC ADCS SBC SBCS BIC BICS ORN EON MOVZ MOVN MOVK SBFM BFM UBFM EXTR LSLV LSRV ASRV RORV MADD MSUB UDIV SDIV \
+  CLZ CLS RBIT REV REV16 CSEL CSINC CSINV CSNEG CBZ CBNZ TBZ TBNZ; do
+  for w in W X; do need "$m" $w '[a-z]+'; done
+done
+for m in SMADDL SMSUBL UMADDL UMSUBL SMULH UMULH REV32; do need "$m" X '[a-z]+'; done
+for m in ADR ADRP NOP B B.COND SVC; do need "$m" - '[a-z]+'; done
 for m in ADD ADDS SUB SUBS ADC ADCS SBC SBCS AND ANDS ORR EOR BIC BICS ORN EON MOVZ MOVN MOVK ADR ADRP SBFM BFM UBFM \
   EXTR LSLV LSRV ASRV RORV MADD MSUB SMADDL SMSUBL UMADDL UMSUBL SMULH UMULH UDIV SDIV CLZ CLS RBIT REV REV16 REV32 \
   CSEL CSINC CSINV CSNEG CCMP CCMN NOP B B.COND CBZ CBNZ TBZ TBNZ SVC; do
-  grep -qx "$m" "$L/stats.all" || bad "no test program uses $m"
   grep -q "\`$m\`" docs/translator.md || bad "docs/translator.md does not list \`$m\`"
 done
 
@@ -103,7 +113,7 @@ done
 # 4. Error programs and rejections
 for e in err_syscall err_insn; do
   if build "$TT/src/$e.S" "$L/$e.elf" 2> "$L/as-$e.log" && python3 "$PY" "$L/$e.elf" "$L/$e.c" > "$L/tr-$e.log" 2>&1 \
-    && gcc -std=c11 -O2 -Wall -Wextra -Werror -o "$L/$e" "$L/$e.c" "$RT/runtime.c" > "$L/cc-$e.log" 2>&1; then
+    && gcc -std=c11 -O2 -Wall -Wextra -Werror -include "$RT/guest.h" -o "$L/$e" "$L/$e.c" "$RT/runtime.c" > "$L/cc-$e.log" 2>&1; then
     rc=0; "$L/$e" > "$L/$e.out" 2>&1 || rc=$?
     test "$rc" = 3 || bad "translated $e exits $rc, not 3"
   else
@@ -119,9 +129,20 @@ if test -s "$L/err_insn.elf"; then
 fi
 printf 'int main(void){return 0;}\n' > "$L/dyn.c"
 gcc -o "$L/x86.elf" "$L/dyn.c" 2> /dev/null
-aarch64-linux-gnu-gcc -o "$L/dyn.elf" "$L/dyn.c" 2> /dev/null
+aarch64-linux-gnu-gcc -no-pie -o "$L/dyn.elf" "$L/dyn.c" 2> /dev/null
+aarch64-linux-gnu-gcc -pie -fPIE -o "$L/pie.elf" "$L/dyn.c" 2> /dev/null
 printf 'not an elf\n' > "$L/text.elf"
-for r in x86.elf dyn.elf text.elf; do
+if test -s "$L/loops.elf"; then
+  python3 - "$L/loops.elf" "$L" << 'EOF3'
+import sys
+d = bytearray(open(sys.argv[1], 'rb').read()); o = sys.argv[2]
+c = bytearray(d); c[4] = 1; open(o + '/class.elf', 'wb').write(c)
+e = bytearray(d); e[5] = 2; open(o + '/endian.elf', 'wb').write(e)
+open(o + '/trunc.elf', 'wb').write(d[:100])
+EOF3
+fi
+for r in x86.elf dyn.elf pie.elf class.elf endian.elf trunc.elf text.elf; do
+  test -s "$L/$r" || { bad "the rejection fixture $r was not made"; continue; }
   mkdir -p "$L/o"; rm -f "$L/o/"*
   python3 "$PY" "$L/$r" "$L/o/out.c" > "$L/rej.log" 2>&1
   rc=$?
@@ -130,11 +151,37 @@ for r in x86.elf dyn.elf text.elf; do
   test -z "$(ls -A "$L/o")" || bad "the translator on $r leaves files behind"
 done
 
+python3 - "$L/raw.bin" << 'EOF4'
+import random, struct, sys
+rng = random.Random(20)
+# fixed bits of supported classes: (mask, value) of the opcode bits; the other bits random
+classes = [(0x1f000000, 0x11000000), (0x1f200000, 0x0b000000), (0x1f200000, 0x0b200000), (0x1f800000, 0x12000000),
+           (0x1f000000, 0x0a000000), (0x1f800000, 0x12800000), (0x1f800000, 0x13000000), (0x1f800000, 0x13800000),
+           (0x1fe00000, 0x1a000000), (0x1fe00000, 0x1a800000), (0x1fe00000, 0x1a400000), (0x1fe00000, 0x1ac00000),
+           (0x1f000000, 0x1b000000), (0x1fe00000, 0x1ac00000), (0x5fe00000, 0x5ac00000), (0x1f000000, 0x10000000),
+           (0x7c000000, 0x14000000), (0xff000010, 0x54000000), (0x7e000000, 0x34000000), (0x7e000000, 0x36000000),
+           (0xfffff01f, 0xd503201f), (0xffe0001f, 0xd4000001)]
+words = []
+for i in range(200000):
+    if i % 2:
+        words.append(rng.getrandbits(32))
+    else:
+        m, v = classes[rng.randrange(len(classes))]
+        words.append((rng.getrandbits(32) & ~m) | v)
+open(sys.argv[1], 'wb').write(b''.join(struct.pack('<I', w) for w in words))
+EOF4
+if python3 "$PY" --raw "$L/raw.bin" 400000 "$L/raw.c" > "$L/raw.log" 2>&1; then
+  gcc -std=c11 -O2 -Wall -Wextra -Werror -include "$RT/guest.h" -c -o "$L/raw.o" "$L/raw.c" > "$L/rawcc.log" 2>&1 \
+    || bad "the C for 200,000 random words does not compile with -Werror (log: $L/rawcc.log)"
+else
+  bad "the translator fails on random words (log: $L/raw.log)"
+fi
+
 # 5. ppu-gcc
 if ( unset PS3DEV PSL1GHT; source tools/ps3dev-env.sh > /dev/null 2>&1; command -v ppu-gcc > /dev/null ); then
   for p in $PROGS; do
     ( unset PS3DEV PSL1GHT; source tools/ps3dev-env.sh > /dev/null 2>&1
-      ppu-gcc -std=c11 -O2 -Wall -Wextra -Werror -c -o "$L/ppu-$p.o" "$TT/generated/$p.c" \
+      ppu-gcc -std=c11 -O2 -Wall -Wextra -Werror -include "$RT/guest.h" -c -o "$L/ppu-$p.o" "$TT/generated/$p.c" \
         && ppu-gcc -std=c11 -O2 -Wall -Wextra -Werror -c -o "$L/ppu-rt.o" "$RT/runtime.c" ) > "$L/ppu-$p.log" 2>&1 \
       || bad "ppu-gcc does not compile $p with the runtime (log: $L/ppu-$p.log)"
   done
