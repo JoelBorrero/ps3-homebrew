@@ -1,0 +1,7 @@
+hello: start
+hello: frame 60
+hello: frame 120
+hello: frame 180
+hello: frame 240
+hello: frame 300
+hello: done after 300 frames

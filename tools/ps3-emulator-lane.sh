@@ -3,14 +3,18 @@
 # output with an expected file.
 #   bash tools/ps3-emulator-lane.sh            every test in tests/ps3-emulator
 #   bash tools/ps3-emulator-lane.sh <test> ... only these test folders
-# A test is a folder with a PSL1GHT Makefile and source/, and <folder>.expected beside it. The Makefile names its
-# target after its folder (TARGET := $(notdir $(CURDIR))), so the build makes <folder>.self. The program prints what
+# A test is any PSL1GHT project folder with a Makefile, and <folder>.expected beside it. The Makefile names its
+# target after its folder (TARGET := $(notdir $(CURDIR))), so the build makes <folder>.self. The lane builds a copy
+# of the folder and gives make PS3_REPO, the repo's absolute path, so a test's Makefile can include a program or
+# library from the repo (tests/ps3-emulator/hello_frames includes apps/hello/Makefile). The program prints what
 # it checks and ends with sysProcessExit(0). Environment: PS3_TESTS_DIR (default tests/ps3-emulator), PS3_TIMEOUT
 # (seconds per run, default 60); RPCS3 and RPCS3_PREFIX as for tools/rpcs3-run.sh. Needs tools/ps3dev-setup.sh and
 # tools/rpcs3-setup.sh to have run. See docs/rpcs3.md.
 set -u
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
+PS3_REPO=$(cd "$here/.." && pwd -P)
+export PS3_REPO
 TESTS_DIR=${PS3_TESTS_DIR:-$(cd "$here/.." && pwd -P)/tests/ps3-emulator}
 TIMEOUT=${PS3_TIMEOUT:-60}
 

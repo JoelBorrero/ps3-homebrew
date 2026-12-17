@@ -39,7 +39,7 @@ into the PS3 emulator lane.
 - Killing `rpcs3-run.sh` with TERM or INT leaves RPCS3 running; two parallel setups could nest the install
   (`backlog.md`).
 - Test folder names cannot contain spaces (a PSL1GHT `make` limit), to be said by the lane (`backlog.md`).
-- The cloud environment's setup script does not install RPCS3 yet; a session runs `bash tools/rpcs3-setup.sh` once.
+- (Done after close: the "PS3 homebrew" environment's setup script now runs `tools/rpcs3-setup.sh`.)
 
 ## Lanes and results
 - ps3-emulator: `bash tools/ps3-emulator-lane.sh` printed `ps3-emulator lane: 1 passed, 0 failed` for the
