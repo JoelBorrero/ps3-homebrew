@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 ticket: 015
 base_sha: e40cc59
 lanes: host, ps3-emulator, real-ps3
@@ -39,7 +39,8 @@ the same scene in software and checks an RPCS3 screenshot against it.
    `mat4_mul(a, b)` (a then applied after b: `a * b`), `mat4_translate(x, y, z)`, `mat4_rotate_x(rad)`,
    `mat4_rotate_y(rad)`, `mat4_perspective(fovy_rad, aspect, near, far)` (OpenGL convention: clip z -w..w),
    `mat4_look_at(eye, target, up)` (right-handed, camera looks along -z), `mat4_mul_vec4(m, v, out)`. All return by
-   value except `mat4_mul_vec4`. `tests/host/mat4_test.c` checks each against hand-worked values (tolerance 1e-5),
+   value except `mat4_mul_vec4`; angles and scalars are `float`, points `const float[3]`, `v` and `out` `float[4]`.
+   No `M_PI` (hidden under `-std=c11`): any constant is spelled out in the file. `tests/host/mat4_test.c` checks each against hand-worked values (tolerance 1e-5),
    that `look_at` maps the eye to the origin and the target onto -z, and that `perspective` maps points at `near`
    and `far` on the axis to NDC z -1 and +1.
 3. **Models made for this project**, by `apps/basics3d/models/make-models.py` (standard library, same bytes every
@@ -57,8 +58,8 @@ the same scene in software and checks an RPCS3 screenshot against it.
    - Light: direction to the light `L = normalize(0.4, 0.9, 0.6)`; colour = base * (0.2 + 0.8 * max(0, dot(N, L)))
      with N the world normal (`mat3(model) * normal`: rotations and translation only, so no inverse-transpose).
    - Background `0xff102040`. Drawing order: pyramid, then cube. Culling stays off.
-   If the pyramid and the cube do not overlap on screen by at least 500 pixels at 1280x720 in the reference, the
-   implementer changes only the two translations (and records them) until they do.
+   The pyramid must cover part of the cube with at least 20 samples (decision 8) inside that overlap at 1280x720, and
+   at least 5 at 720x480; if not, the implementer changes only the two translations (and records them) until it does.
 5. **Shaders, written for this project:** `basics3d.vcg` inputs `float3 position : POSITION`, `float3 normal :
    NORMAL`; uniforms `float4x4 mvp`, `float4x4 model`, `float4 color`, `float4 light` (xyz = L); computes the
    lighting per vertex as decision 4 and outputs `mul(mvp, float4(position, 1))` as `POSITION` and the lit colour
@@ -66,22 +67,28 @@ the same scene in software and checks an RPCS3 screenshot against it.
    `m`, as is) with `rsxSetVertexProgramParameter`. As every face is flat, each face's colour is constant, so
    perspective-correct interpolation cannot change it.
 6. **RSX:** at start each mesh is opened with `asset_mesh_open` from `models.h`, and its vertices and indices are
-   copied into 128-byte aligned `rsxMemalign` memory (one block per mesh). Bindings: `GCM_VERTEX_ATTRIB_POS` (3
+   copied into 128-byte aligned `rsxMemalign` memory (one block per mesh). Before each mesh's draw its attributes are
+   bound again to that mesh's block (binding once draws the cube with the pyramid's vertices). Bindings: `GCM_VERTEX_ATTRIB_POS` (3
    `F32`, offset 0) and `GCM_VERTEX_ATTRIB_NORMAL` (3 `F32`, offset 12), stride 32. Each frame: `video_begin_frame`,
    `video_clear_screen(0xff102040)`, the new `video_clear_depth()`, then depth test on, `GCM_LESS`, depth write on,
    `rsxSetZMinMaxControl(context, GCM_FALSE, GCM_TRUE, GCM_FALSE)`; programs; per mesh the four uniforms and
    `rsxDrawIndexArray(..., GCM_TYPE_TRIANGLES, offset, index_count, GCM_INDEX_TYPE_16B, GCM_LOCATION_RSX)`;
    `video_flip`. The scene is static (the screenshot must not depend on time).
-7. **`engine/ps3/video.c`**: add `void video_clear_depth(void)`: `rsxSetClearDepthStencil(context, 0xffffff00)` and
-   `rsxClearSurface(context, GCM_CLEAR_Z | GCM_CLEAR_S)` over the whole screen. Nothing else in the module changes.
-8. **Reference, `tools/basics3d-reference.py`** (standard library), `make <out.png> [<w> <h>]` and `check <png>`:
+7. **`engine/ps3/video.c`**: add `void video_clear_depth(void)`: depth write on (`rsxSetDepthWriteEnable(context,
+   GCM_TRUE)`, as rsxtest clears with it on), `rsxSetClearDepthStencil(context, 0xffffff00)` and
+   `rsxClearSurface(context, GCM_CLEAR_Z | GCM_CLEAR_S)` over the whole screen; the comment says depth write is left on. Nothing else in the module changes.
+8. **Reference, `tools/basics3d-reference.py`** (standard library), `make [--no-depth | --cube-over] <out.png> [<w>
+   <h>]` and `check <png>`:
    builds the same matrices in Python (its own code, following decision 2's formulas), reads the meshes from
    `apps/basics3d/models/*.gltf` with its own small glTF reader, projects and rasterises every triangle at pixel
    centres with a z-buffer (NDC z, interpolated linearly in screen space; nearest wins), and colours each pixel by its
    face's lit colour (decision 4, rounded to 0..255) or the background. Samples: on a grid every 16 pixels starting
    at (8, 8), a pixel is a sample when all pixels within 3 of it (a 7x7 square) belong to the same face or are all
-   background. `make` also asserts the overlap of decision 4 and that each face visible in the picture has at least
-   one sample. `check` renders at the screenshot's size, compares R, G, B within 24 at every sample, prints `FAIL ...`
+   background. `make` also asserts the overlap of decision 4 (samples where the pyramid's face wins over a cube face
+   behind it) and that each face covering at least 400 pixels has at least one sample. Test-only images for the checks:
+   `--no-depth` draws pyramid then cube with no z-buffer at all; `--cube-over` uses a z-buffer inside each object but
+   paints the cube over the pyramid wherever they overlap (what an app that cleared depth between meshes would show).
+   Both must fail `check`. `check` renders at the screenshot's size, compares R, G, B within 24 at every sample, prints `FAIL ...`
    for at most 20, then `basics3d-reference: N passed, M failed`; exit 0 only when M is 0, 2 on an unreadable PNG or
    one smaller than 320x240.
 9. **`tools/host-lane.sh`** links `-lm` (after the sources), and its header says so.
@@ -147,9 +154,9 @@ Numbers in brackets are the checks in `checks.sh`.
 2. Models and `models.h` regenerate to the same bytes; `make` writes the committed reference pixels twice; `check`
    passes on it and on one made at 960x1080 with at least 100 samples each; fails on an all-background image, on one
    with red and blue swapped, and on the reference with the cube's and pyramid's draw order reversed without depth
-   (made by the script's `make --no-depth`, a test-only flag that draws in order with no z-buffer); exits 2 on a
+   (`make --no-depth`) and on the `make --cube-over` image with at least 20 FAIL-counted samples; exits 2 on a
    non-PNG.
-3. Lanes: host `4 passed`, emulator `5 passed`, with `basics3d_frames` as planned and the older tests passing.
+3. Lanes: host `4 passed`, big-endian `3 passed` (regression only), emulator `5 passed`, with `basics3d_frames` as planned and the older tests passing.
 4. The app builds (normal and package) in a copy with both shaders; the normal build runs until the timeout with
    `basics3d: start` and `basics3d: frame 60` and no error; the source uses the calls of decisions 5 to 7.
 5. Docs headings and the PSL1GHT row.
@@ -164,3 +171,13 @@ The main session may run 1 to 4 on the owner's Mac.
 3. **Exit:** START, back to the game list.
 4. **TTY:** last line `basics3d: done after <n> frames`.
 5. **Real PS3 (only with HEN; otherwise "skipped: no HEN").**
+
+## Plan review triage
+The review (`00-plan-review.md`) gave PLAN_CHANGES: 1 major, 4 minor, 5 nits. All accepted and folded in; approved by
+the main session, as the owner asked.
+- Major: the depth proof now needs at least 20 overlap samples where the pyramid wins, and a `--cube-over` image
+  (depth inside each object, none between them) must fail `check` with at least 20 failed samples.
+- Minors: `video_clear_depth` turns depth write on before clearing; the `.pmsh` leak check lists untracked files one
+  by one; attributes are bound again per mesh; no `M_PI`.
+- Nits: the `-lm` check looks at the compile line, not a comment; `make`'s usage names both flags; the face-sample
+  rule applies to faces of 400 pixels or more; `mat4` argument types given; the big-endian lane runs as a regression.

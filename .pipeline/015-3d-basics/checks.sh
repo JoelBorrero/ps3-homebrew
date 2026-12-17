@@ -49,7 +49,7 @@ cp apps/basics3d/source/models.h "$L/models.h.orig"
 PYTHONDONTWRITEBYTECODE=1 bash $M/regenerate.sh > "$L/regen.log" 2>&1 || bad "regenerate.sh failed (log: $L/regen.log)"
 cmp -s "$L/models.h.orig" apps/basics3d/source/models.h || { bad "models.h does not regenerate to the same bytes"; cp "$L/models.h.orig" apps/basics3d/source/models.h; }
 for f in cube_pmsh pyramid_pmsh; do grep -q "$f" apps/basics3d/source/models.h || bad "models.h has no $f"; done
-git status --porcelain -- apps/basics3d | grep -q '^??.*\.pmsh' && bad "regenerate.sh leaves .pmsh files in the repo"
+git status --porcelain --untracked-files=all -- apps/basics3d | grep -q '^??.*\.pmsh' && bad "regenerate.sh leaves .pmsh files in the repo"
 python3 - "$M/cube.gltf" "$M/pyramid.gltf" << 'EOF2' || bad "the models do not have the planned vertex and index counts"
 import json, sys
 for path, nv, ni in ((sys.argv[1], 24, 36), (sys.argv[2], 16, 18)):
@@ -113,16 +113,19 @@ python3 "$PY" make "$L/r960.png" 960 1080 > /dev/null 2>&1 && python3 "$PY" chec
   || bad "check fails on the reference made at 960x1080 (log: $L/c960.log)"
 test "$(tail -n 1 "$L/c960.log" | awk '{print $2}')" -ge 100 2> /dev/null || bad "check at 960x1080 has fewer than 100 samples"
 python3 "$PY" make --no-depth "$L/nodepth.png" > "$L/mk-nodepth.log" 2>&1 || bad "'$PY make --no-depth' failed (log: $L/mk-nodepth.log)"
+python3 "$PY" make --cube-over "$L/cubeover.png" > "$L/mk-cubeover.log" 2>&1 || bad "'$PY make --cube-over' failed (log: $L/mk-cubeover.log)"
 for m in blank swap; do
   python3 "$L/png.py" "$m" "$REF" "$L/$m.png" 2> "$L/mk-$m.log" || bad "could not make the $m test image"
 done
-for m in blank swap nodepth; do
+for m in blank swap nodepth cubeover; do
   test -s "$L/$m.png" || continue
   python3 "$PY" check "$L/$m.png" > "$L/c-$m.log" 2>&1
   rc=$?
   test "$rc" = 1 || bad "check on the $m image exits $rc, not 1 (log: $L/c-$m.log)"
   grep -q '^FAIL ' "$L/c-$m.log" || bad "check on the $m image prints no FAIL line"
 done
+test "$(tail -n 1 "$L/c-cubeover.log" 2> /dev/null | awk '{print $4}')" -ge 20 2> /dev/null \
+  || bad "the cube-over image fails fewer than 20 samples: the depth test between the objects is not proved"
 test "$(grep -c '^FAIL ' "$L/c-blank.log" 2> /dev/null)" -le 20 2> /dev/null || bad "check prints more than 20 FAIL lines"
 printf 'not a png\n' > "$L/text.png"
 python3 "$PY" check "$L/text.png" > "$L/c-text.log" 2>&1
@@ -139,7 +142,8 @@ lane() { # <script> <log> <expected last line>
 }
 lane host-lane.sh host.log 'host lane: 4 passed, 0 failed'
 grep -q 'mat4_test' "$L/host.log" || bad "the host lane did not run mat4_test"
-grep -qE '"\$CC".*-lm|-lm' tools/host-lane.sh || bad "tools/host-lane.sh does not link -lm"
+grep -vE '^[[:space:]]*#' tools/host-lane.sh | grep -qE '(^|[[:space:]])-lm([[:space:]]|$|")' || bad "tools/host-lane.sh does not link -lm"
+lane big-endian-lane.sh be.log 'big-endian lane: 3 passed, 0 failed'
 lane ps3-emulator-lane.sh emu.log 'ps3-emulator lane: 5 passed, 0 failed'
 for t in hello_frames triangle_frames sprites_frames basics3d_frames; do
   grep -qE "^PASS .*$t\$" "$L/emu.log" || bad "the emulator lane did not pass $t"
