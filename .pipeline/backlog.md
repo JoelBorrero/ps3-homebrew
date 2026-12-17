@@ -72,6 +72,13 @@ Findings deferred at ticket close, and questions for later tickets. Add the tick
 - `--stats` would print `MVNI` as `movi` if an `MVNI` entry is added; name it before then.
 - The vector list was measured with GCC 13.3; another GCC version may vectorise `cvec` differently.
 
+## From 023
+- Add `putc` to the wrapper list (glibc's header turns `putchar(c)` into `putc(c, stdout)` at `-O2`); revisit the
+  list with newlib's own rewrites in 024.
+- `qsort` takes its buffer from the guest heap even for small sorts (glibc uses a stack buffer under 1 KB).
+- `printf("%*d", INT_MIN, 1)` writes 2 GiB of spaces; glibc fails with `EOVERFLOW`.
+- The PS3's newlib `printf` digits for `%f`, `%e` and `%g` were not compared with glibc's; check in 025.
+
 ## Decided
 - 001 (decided at 003's close): the owner gives check results in the chat; the main session writes them into the
   ticket's report on its branch (the pull request stays open, so the ticket stays In review), and the close copies
