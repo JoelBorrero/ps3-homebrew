@@ -1,5 +1,5 @@
 ---
-status: awaiting-owner
+status: ready-for-review
 round: 1
 ---
 # Implementation report
@@ -70,17 +70,17 @@ All in the lanes container (`docker run --rm --platform linux/amd64 -v ps3dev-op
 ## Owner's checklist and results
 1. **Picture:** install `basics3d.pkg`, start "3D Basics" from the game list. Expected: the reference image, an
    orange cube and a blue pyramid in front of its right side, lit from the upper right, on dark blue.
-   Result:
-   Log or screenshot:
+   Result: OK, run by the main session in RPCS3 (Vulkan, firmware 4.93) on the owner's Mac: orange cube, blue pyramid in front of its right side, lit from the upper right, on dark blue; about 55 fps.
+   Log or screenshot: RPCS3 screenshot `HBKR00015_screenshot_2026_12_17_08_58_16.png` (kept outside the repo).
 2. **Screenshot check:** F12, then `python3 tools/basics3d-reference.py check <screenshot.png>`: its last line.
-   Result:
-   Log or screenshot:
+   Result: OK.
+   Log or screenshot: `basics3d-reference: 3502 passed, 0 failed`.
 3. **Exit:** START, back to the game list.
-   Result:
-   Log or screenshot:
+   Result: OK: START returned to the game list.
+   Log or screenshot: game list shown after START.
 4. **TTY:** last line `basics3d: done after <n> frames`.
-   Result:
-   Log or screenshot:
+   Result: OK.
+   Log or screenshot: `basics3d: done after 13786 frames`, no error line.
 5. **Real PS3 (only with HEN; otherwise "skipped: no HEN").**
-   Result:
-   Log or screenshot:
+   Result: skipped: no HEN.
+   Log or screenshot: none.
