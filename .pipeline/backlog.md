@@ -39,6 +39,12 @@ Findings deferred at ticket close, and questions for later tickets. Add the tick
 - RPCS3 on the owner's Mac ran Sprites and Text at about 40 frames per second (25 ms a frame) with 50 us of CPU
   work; look at where the time goes when a ticket needs 60 fps there.
 
+## From 014
+- `tools/assetc.py`: PNG unfiltering is a per-byte Python loop (about 28 s for 4096x4096 RGBA); speed it up when real
+  art arrives. Check `asset.version` exactly (`2.0`), not by prefix. Reject or document unknown critical PNG chunks
+  and data after `IEND`.
+- `engine/src/asset.c`: reject a NaN or inverted bounding box (015 uses it).
+
 ## Decided
 - 001 (decided at 003's close): the owner gives check results in the chat; the main session writes them into the
   ticket's report on its branch (the pull request stays open, so the ticket stays In review), and the close copies
