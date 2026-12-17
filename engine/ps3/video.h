@@ -26,6 +26,10 @@ void video_begin_frame(void);
 /* Clears the colour of the whole screen (not depth or stencil) to a 0xAARRGGBB colour. */
 void video_clear_screen(uint32_t color);
 
+/* Clears the depth (to the far value, 0xffffff) and stencil (to 0) of the whole screen. Turns depth write on to
+ * clear, as rsxtest clears with it on, and leaves it on. */
+void video_clear_depth(void);
+
 /* Clears the colour of one rectangle, clipped to the screen, to a 0xAARRGGBB colour; the scissor is the whole
  * screen again afterwards. */
 void video_clear_rect(int32_t x, int32_t y, int32_t w, int32_t h, uint32_t color);

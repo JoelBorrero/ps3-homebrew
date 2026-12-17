@@ -1,0 +1,19 @@
+// 3D Basics vertex shader: projects a model-space position with mvp (projection * view * model) and lights the
+// vertex: colour = color.rgb * (0.2 + 0.8 * max(0, dot(N, light.xyz))), N the normal turned by the model matrix
+// (w 0, so only its rotation applies; the models have no scaling, so no inverse-transpose is needed), alpha 1.
+// The matrices arrive row-major, 16 floats row by row (engine/include/engine/mat4.h), so mul(M, v) is M v.
+// Attributes: position 0 (POSITION), normal 2 (NORMAL); see source/main.c.
+void main(float3 position : POSITION,
+          float3 normal : NORMAL,
+          uniform float4x4 mvp,
+          uniform float4x4 model,
+          uniform float4 color,
+          uniform float4 light,
+          out float4 clipPosition : POSITION,
+          out float4 outColor : COLOR)
+{
+  clipPosition = mul(mvp, float4(position, 1.0f));
+  float3 n = mul(model, float4(normal, 0.0f)).xyz;
+  float diffuse = max(0.0f, dot(n, light.xyz));
+  outColor = float4(color.rgb * (0.2f + 0.8f * diffuse), 1.0f);
+}

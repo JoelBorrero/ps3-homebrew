@@ -4,7 +4,8 @@
 #   bash tools/host-lane.sh <test> ... only these tests
 # A test is a .c file, or a folder whose .c files are linked together. A test includes the engine .c files it tests
 # (with #include) and finds engine headers through -I engine/include. <test>.expected (or <folder>.expected), when
-# present, must equal the program's output. Environment: HOST_CC (default gcc), HOST_TESTS_DIR (default
+# present, must equal the program's output. Every test is linked with the C maths library (-lm, after the sources),
+# which sinf, cosf and tanf need on glibc. Environment: HOST_CC (default gcc), HOST_TESTS_DIR (default
 # tests/host beside tools/), HOST_TIMEOUT (seconds per run, default 10).
 set -u
 
@@ -53,7 +54,7 @@ run_test() { # <test> -> prints PASS or FAIL
     echo "FAIL $1 (missing)"; return 1
   fi
   if [ "${#srcs[@]}" = 0 ]; then echo "FAIL $1 (missing)"; return 1; fi
-  if ! "$CC" -std=c11 -O2 -Wall -Wextra -Werror -I "$repo/engine/include" "${srcs[@]}" -o "$W/prog" \
+  if ! "$CC" -std=c11 -O2 -Wall -Wextra -Werror -I "$repo/engine/include" "${srcs[@]}" -lm -o "$W/prog" \
     > "$W/build.log" 2>&1; then
     echo "FAIL $1 (build)"
     sed 's/^/    /' "$W/build.log"
