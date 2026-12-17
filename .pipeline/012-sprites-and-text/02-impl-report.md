@@ -1,5 +1,5 @@
 ---
-status: awaiting-owner
+status: done
 round: 1
 ---
 # Implementation report
@@ -79,26 +79,26 @@ ps3-homebrew-lanes bash -c 'source tools/ps3dev-env.sh; ...'`).
    the reference image: the title, four tiles (one large, one dimmed, one half see-through), every printable
    character in yellow and the digits in light blue, all sharp-edged, on dark blue. Report: matches or not, and
    whether every character is readable.
-   Result:
+   Result: passed, run by the main session on the owner's Mac (RPCS3 0.0.44-20772-5a561078, firmware 4.93, Vulkan, 1280x720). Installed as HBKR00012 and started from the game list: title, four tiles (large, dimmed, half see-through), every character and the digits, sharp-edged, on dark blue; every character readable.
    Log or screenshot:
 2. **Screenshot check:** F12 in the game window, then `python3 tools/sprites-reference.py check <screenshot.png>`.
    Report: its last line.
-   Result:
+   Result: passed. `sprites-reference: 8644 passed, 0 failed` on RPCS3's F12 screenshot (1280x720).
    Log or screenshot:
 3. **Frame time:** after at least 600 frames, the `sprites: frame time avg ...` line from the TTY. Recorded only.
-   Result:
+   Result: recorded. `sprites: frame time avg 29417 us, cpu avg 281 us over 600 frames` (first window, includes RPCS3's start-up shader compiling), then `25263 us, cpu avg 50 us`: about 40 frames per second in RPCS3 on this Mac. Not a gate.
    Log or screenshot:
 4. **Exit:** START. Expected: back to the game list.
-   Result:
+   Result: passed. Return (Start) ended the program; RPCS3 went back to its game list.
    Log or screenshot:
 5. **TTY:** the last line is `sprites: done after <n> frames`.
-   Result:
+   Result: passed. `sprites: done after 1410 frames`.
    Log or screenshot:
 6. **Hello PS3 and First Triangle still work:** start each from the game list after reinstalling their packages;
    same picture as before, START exits.
-   Result:
+   Result: passed. Both reinstalled from this branch's packages and started from the game list. Hello PS3 counted frames and exited on START (`hello: done after 403 frames`); First Triangle showed the triangle, its F12 screenshot gave `triangle-reference: 9 passed, 0 failed`, and START exited (`triangle: done after 468 frames`).
    Log or screenshot:
 7. **Real PS3 (only if it runs HEN; otherwise "skipped: no HEN"):** install the package from USB, compare the TV
    picture with the reference, exit with START and with PS button > Quit Game.
-   Result:
+   Result: skipped, not tested (HEN on the target PS3 is still an open question).
    Log or screenshot:
