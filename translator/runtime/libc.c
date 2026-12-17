@@ -1,0 +1,1073 @@
+/* libc.c: the C library by symbol (ticket 023; docs/translator.md, "C library"). Included at the end of runtime.c,
+ * so it shares runtime.c's includes and static helpers; it has no includes of its own.
+ *
+ * A program translated with --map starts at main through rt_start. Each call it makes into the C library goes to an
+ * rt_c_ wrapper here. A wrapper takes its arguments as AAPCS64 passes them (x0 to x7, v0 to v7 for FP, then 8-byte
+ * stack slots from SP), checks every guest pointer against the arena, does the work with the host's C library (or,
+ * for memory allocation, with the allocator below over guest memory) and writes its result to x0. It changes no
+ * other guest register. Guest memory stays little-endian: every guest value is read and written with the g_ld and
+ * g_st helpers, and byte arrays are copied as bytes.
+ *
+ * The host functions used here are only write, exit, calloc, memcpy, memmove, memset, memchr, strrchr, strstr,
+ * snprintf, fwrite, fputc, fflush and fprintf, and stdout and stderr. Format strings handed to the host's snprintf
+ * have no length other than ll and no conversion newlib 1.20 lacks (the PS3's C library): the runtime handles the
+ * lengths, %p, %c, %s, infinities and NaNs itself. */
+
+#define RT_HEAP_SIZE (UINT64_C(32) * 1024 * 1024) /* 32 MiB */
+#define RT_HEAP_RESERVED 64                       /* errno's word, argv and "prog", before the first block */
+#define C_CLASSES 22                              /* block sizes 16 << 0 to 16 << 21 bytes */
+#define C_FREE 0x80u                              /* in c_heap_cls: the block is free */
+#define C_INT_MAX UINT64_C(0x7fffffff)
+
+/* Linux error numbers the guest sees (the guest's values, not the host's). */
+#define GUEST_EINVAL 22
+#define GUEST_ENOMEM 12
+#define GUEST_ERANGE 34
+
+static const rt_program *c_prog;
+static uint64_t c_errno_addr;
+/* The heap: blocks of 16 << class bytes, from c_heap_lo up to the bump pointer c_heap_top, below c_heap_end. Freed
+ * blocks go on one list per class, linked through their first 8 bytes (guest memory). c_heap_cls holds, for each
+ * 16-byte granule, 0 or the class + 1 of the block that starts there, with C_FREE while it is free; so a free of
+ * anything but a live block's start is found. Deterministic: no host address decides anything. */
+static uint64_t c_heap_lo, c_heap_top, c_heap_end;
+static unsigned char *c_heap_cls;
+static uint64_t c_free_head[C_CLASSES];
+
+/* ---- Small helpers */
+
+/* Bytes of the arena from addr to its end; 0 when addr is outside. */
+static uint64_t c_avail(uint64_t addr)
+{
+  uint64_t off = addr - rt_mem_start;
+  return off < rt_mem_size ? rt_mem_size - off : 0;
+}
+
+/* A host pointer to guest bytes [addr, addr+len), len >= 1; a bad range stops (exit 3) with the call's address. */
+static unsigned char *c_ptr(uint64_t addr, uint64_t len, uint64_t at)
+{
+  unsigned char *p = rt_ptr(addr, len);
+  if (!p)
+    rt_bad_address(addr, at);
+  return p;
+}
+
+static uint64_t c_guest(const unsigned char *p)
+{
+  return rt_mem_start + (uint64_t)(p - rt_mem);
+}
+
+/* The length of the string at addr, reading at most max bytes: its NUL must be in the arena unless max bytes come
+ * first. Stops at the first byte outside the arena. */
+static uint64_t c_strnlen(uint64_t addr, uint64_t max, uint64_t at)
+{
+  uint64_t avail, lim;
+  const unsigned char *p, *z;
+  if (max == 0)
+    return 0;
+  avail = c_avail(addr);
+  if (avail == 0)
+    rt_bad_address(addr, at);
+  lim = max < avail ? max : avail;
+  p = rt_mem + (size_t)(addr - rt_mem_start);
+  z = memchr(p, 0, (size_t)lim);
+  if (z)
+    return (uint64_t)(z - p);
+  if (lim < max)
+    rt_bad_address(addr + lim, at);
+  return lim;
+}
+
+static uint64_t c_strlen(uint64_t addr, uint64_t at)
+{
+  return c_strnlen(addr, UINT64_MAX, at);
+}
+
+/* The host bytes of a string already checked by c_strnlen (with a length of at least 1, or its NUL). */
+static const unsigned char *c_str(uint64_t addr)
+{
+  return rt_mem + (size_t)(addr - rt_mem_start);
+}
+
+static void c_set_errno(uint32_t e)
+{
+  g_st32(c_errno_addr, e, 0);
+}
+
+_Noreturn static void c_exit_status(uint64_t status)
+{
+  fflush(stdout);
+  fflush(stderr);
+  exit((int)(status & 0xff));
+}
+
+/* The dispatch loop of a C library program: as rt_run, and it returns when PC reaches stop. */
+static void c_loop(guest_cpu *cpu, uint64_t stop)
+{
+  const rt_chunk *chunks = c_prog->chunks;
+  uint64_t count = c_prog->nchunks;
+  for (;;) {
+    uint64_t pc = cpu->pc, lo = 0, hi = count;
+    if (pc == stop)
+      return;
+    if (pc & 3)
+      rt_stop_dispatch(pc);
+    while (lo < hi) {
+      uint64_t mid = lo + (hi - lo) / 2;
+      if (chunks[mid].end <= pc)
+        lo = mid + 1;
+      else
+        hi = mid;
+    }
+    if (lo == count || pc < chunks[lo].start)
+      rt_stop_dispatch(pc);
+    chunks[lo].fn(cpu);
+  }
+}
+
+_Noreturn void rt_start(guest_cpu *cpu, const rt_program *prog)
+{
+  uint64_t i, top, base, argv;
+  c_prog = prog;
+  top = rt_layout(prog->segs, prog->nsegs, RT_HEAP_SIZE, &base);
+  for (i = 0; i < prog->nruns; i++) {
+    const rt_bytes *r = &prog->runs[i];
+    unsigned char *p;
+    if (r->len == 0)
+      continue;
+    p = rt_ptr(r->addr, r->len);
+    if (!p) {
+      fprintf(stderr, "recomp: program data outside guest memory\n");
+      rt_fatal();
+    }
+    memcpy(p, prog->bytes + r->off, (size_t)r->len);
+  }
+  /* The heap's first bytes: errno's word, then argv = { "prog", NULL } and the string. */
+  c_errno_addr = base;
+  argv = base + 16;
+  g_st64(argv, base + 32, 0);
+  g_st64(argv + 8, 0, 0);
+  memcpy(c_ptr(base + 32, 5, 0), "prog", 5);
+  c_heap_lo = c_heap_top = base + RT_HEAP_RESERVED;
+  c_heap_end = base + RT_HEAP_SIZE;
+  c_heap_cls = calloc((size_t)((c_heap_end - c_heap_lo) / 16), 1);
+  if (!c_heap_cls) {
+    fprintf(stderr, "recomp: out of memory for the heap\n");
+    rt_fatal();
+  }
+  cpu->sp = top;
+  cpu->x[0] = 1;
+  cpu->x[1] = argv;
+  cpu->x[29] = 0;
+  cpu->x[30] = RT_RET_MAIN;
+  cpu->pc = prog->main_addr;
+  c_loop(cpu, RT_RET_MAIN);
+  c_exit_status(cpu->x[0]);
+}
+
+/* ---- Memory allocation */
+
+/* A block of at least n bytes, 16-byte aligned, or 0 when the heap has no room. */
+static uint64_t c_alloc(uint64_t n, uint64_t at)
+{
+  unsigned k = 0;
+  uint64_t size = 16, a;
+  if (n > c_heap_end - c_heap_lo)
+    return 0;
+  while (size < n) {
+    size <<= 1;
+    k++;
+  }
+  if (k >= C_CLASSES)
+    return 0;
+  a = c_free_head[k];
+  if (a) {
+    uint64_t g = (a - c_heap_lo) / 16, next = g_ld64(a, at);
+    if (next) {
+      uint64_t gn = (next - c_heap_lo) / 16;
+      if (next < c_heap_lo || next >= c_heap_top || (next - c_heap_lo) % 16 || c_heap_cls[gn] != (C_FREE | (k + 1))) {
+        fprintf(stderr, "recomp: heap damaged (a freed block was written) at 0x%llx\n", (unsigned long long)at);
+        rt_fatal();
+      }
+    }
+    c_free_head[k] = next;
+    c_heap_cls[g] = (unsigned char)(k + 1);
+    return a;
+  }
+  if (size > c_heap_end - c_heap_top)
+    return 0;
+  a = c_heap_top;
+  c_heap_top += size;
+  c_heap_cls[(a - c_heap_lo) / 16] = (unsigned char)(k + 1);
+  return a;
+}
+
+/* The class + 1 of the live block that starts at p, or 0. */
+static unsigned c_block(uint64_t p)
+{
+  unsigned c;
+  if (p < c_heap_lo || p >= c_heap_top || (p - c_heap_lo) % 16)
+    return 0;
+  c = c_heap_cls[(p - c_heap_lo) / 16];
+  return (c & C_FREE) ? 0 : c;
+}
+
+static void c_release(uint64_t p, unsigned cls, uint64_t at)
+{
+  g_st64(p, c_free_head[cls - 1], at);
+  c_free_head[cls - 1] = p;
+  c_heap_cls[(p - c_heap_lo) / 16] = (unsigned char)(C_FREE | cls);
+}
+
+void rt_c_malloc(guest_cpu *cpu, uint64_t at)
+{
+  uint64_t p = c_alloc(cpu->x[0], at);
+  if (!p)
+    c_set_errno(GUEST_ENOMEM);
+  cpu->x[0] = p;
+}
+
+void rt_c_calloc(guest_cpu *cpu, uint64_t at)
+{
+  uint64_t n = cpu->x[0], size = cpu->x[1], p = 0, total = 0;
+  if (size == 0 || n <= UINT64_MAX / size) {
+    total = n * size;
+    p = c_alloc(total, at);
+  }
+  if (!p)
+    c_set_errno(GUEST_ENOMEM);
+  else if (total != 0)
+    memset(c_ptr(p, total, at), 0, (size_t)total);
+  cpu->x[0] = p;
+}
+
+void rt_c_free(guest_cpu *cpu, uint64_t at)
+{
+  uint64_t p = cpu->x[0];
+  unsigned cls;
+  if (!p)
+    return;
+  cls = c_block(p);
+  if (!cls) {
+    fprintf(stderr, "recomp: bad free of 0x%llx at 0x%llx\n", (unsigned long long)p, (unsigned long long)at);
+    rt_fatal();
+  }
+  c_release(p, cls, at);
+}
+
+void rt_c_realloc(guest_cpu *cpu, uint64_t at)
+{
+  uint64_t p = cpu->x[0], n = cpu->x[1], q, cap;
+  unsigned cls;
+  if (!p) {
+    rt_c_malloc(cpu, at);
+    return;
+  }
+  cls = c_block(p);
+  if (!cls) {
+    fprintf(stderr, "recomp: bad realloc of 0x%llx at 0x%llx\n", (unsigned long long)p, (unsigned long long)at);
+    rt_fatal();
+  }
+  if (n == 0) { /* glibc 2.39: frees p and returns NULL */
+    c_release(p, cls, at);
+    cpu->x[0] = 0;
+    return;
+  }
+  cap = UINT64_C(16) << (cls - 1);
+  if (n <= cap) {
+    cpu->x[0] = p;
+    return;
+  }
+  q = c_alloc(n, at);
+  if (!q) {
+    c_set_errno(GUEST_ENOMEM);
+    cpu->x[0] = 0;
+    return;
+  }
+  memcpy(c_ptr(q, cap, at), c_ptr(p, cap, at), (size_t)cap);
+  c_release(p, cls, at);
+  cpu->x[0] = q;
+}
+
+/* ---- Strings and memory */
+
+void rt_c_memcpy(guest_cpu *cpu, uint64_t at)
+{
+  uint64_t d = cpu->x[0], s = cpu->x[1], n = cpu->x[2];
+  if (n)
+    memmove(c_ptr(d, n, at), c_ptr(s, n, at), (size_t)n); /* overlapping memcpy is the guest's bug: copy safely */
+  cpu->x[0] = d;
+}
+
+void rt_c_memmove(guest_cpu *cpu, uint64_t at)
+{
+  uint64_t d = cpu->x[0], s = cpu->x[1], n = cpu->x[2];
+  if (n)
+    memmove(c_ptr(d, n, at), c_ptr(s, n, at), (size_t)n);
+  cpu->x[0] = d;
+}
+
+void rt_c_memset(guest_cpu *cpu, uint64_t at)
+{
+  uint64_t d = cpu->x[0], n = cpu->x[2];
+  if (n)
+    memset(c_ptr(d, n, at), (int)(cpu->x[1] & 0xff), (size_t)n);
+  cpu->x[0] = d;
+}
+
+/* The comparisons return the difference of the first differing bytes (as unsigned char), as an int in w0: the same
+ * on every host. glibc on ARM64 returns that for memcmp; its strcmp and strncmp return other values of the same
+ * sign. */
+static uint64_t c_diff(unsigned a, unsigned b)
+{
+  return (uint32_t)(a - b);
+}
+
+void rt_c_memcmp(guest_cpu *cpu, uint64_t at)
+{
+  uint64_t a = cpu->x[0], b = cpu->x[1], n = cpu->x[2], i, r = 0;
+  if (n) {
+    const unsigned char *pa = c_ptr(a, n, at), *pb = c_ptr(b, n, at);
+    for (i = 0; i < n; i++)
+      if (pa[i] != pb[i]) {
+        r = c_diff(pa[i], pb[i]);
+        break;
+      }
+  }
+  cpu->x[0] = r;
+}
+
+void rt_c_memchr(guest_cpu *cpu, uint64_t at)
+{
+  uint64_t s = cpu->x[0], n = cpu->x[2], avail, lim, r = 0;
+  if (n) {
+    const unsigned char *p, *z;
+    avail = c_avail(s);
+    if (avail == 0)
+      rt_bad_address(s, at);
+    lim = n < avail ? n : avail;
+    p = c_str(s);
+    z = memchr(p, (int)(cpu->x[1] & 0xff), (size_t)lim);
+    if (z)
+      r = c_guest(z);
+    else if (lim < n)
+      rt_bad_address(s + lim, at);
+  }
+  cpu->x[0] = r;
+}
+
+void rt_c_strlen(guest_cpu *cpu, uint64_t at)
+{
+  cpu->x[0] = c_strlen(cpu->x[0], at);
+}
+
+void rt_c_strcmp(guest_cpu *cpu, uint64_t at)
+{
+  uint64_t a = cpu->x[0], b = cpu->x[1], i;
+  const unsigned char *pa, *pb;
+  c_strlen(a, at);
+  c_strlen(b, at);
+  pa = c_str(a);
+  pb = c_str(b);
+  for (i = 0; pa[i] == pb[i] && pa[i]; i++)
+    ;
+  cpu->x[0] = c_diff(pa[i], pb[i]);
+}
+
+void rt_c_strncmp(guest_cpu *cpu, uint64_t at)
+{
+  uint64_t a = cpu->x[0], b = cpu->x[1], n = cpu->x[2], i, r = 0;
+  if (n) {
+    const unsigned char *pa, *pb;
+    c_strnlen(a, n, at);
+    c_strnlen(b, n, at);
+    pa = c_str(a);
+    pb = c_str(b);
+    for (i = 0; i < n; i++)
+      if (pa[i] != pb[i] || !pa[i]) {
+        r = c_diff(pa[i], pb[i]);
+        break;
+      }
+  }
+  cpu->x[0] = r;
+}
+
+void rt_c_strcpy(guest_cpu *cpu, uint64_t at)
+{
+  uint64_t d = cpu->x[0], s = cpu->x[1], n = c_strlen(s, at) + 1;
+  memmove(c_ptr(d, n, at), c_str(s), (size_t)n);
+  cpu->x[0] = d;
+}
+
+void rt_c_strncpy(guest_cpu *cpu, uint64_t at)
+{
+  uint64_t d = cpu->x[0], s = cpu->x[1], n = cpu->x[2];
+  if (n) {
+    uint64_t len = c_strnlen(s, n, at);
+    unsigned char *pd = c_ptr(d, n, at);
+    if (len)
+      memmove(pd, c_str(s), (size_t)len);
+    memset(pd + len, 0, (size_t)(n - len));
+  }
+  cpu->x[0] = d;
+}
+
+void rt_c_strcat(guest_cpu *cpu, uint64_t at)
+{
+  uint64_t d = cpu->x[0], s = cpu->x[1], ld = c_strlen(d, at), ls = c_strlen(s, at) + 1;
+  memmove(c_ptr(d + ld, ls, at), c_str(s), (size_t)ls);
+  cpu->x[0] = d;
+}
+
+void rt_c_strchr(guest_cpu *cpu, uint64_t at)
+{
+  uint64_t s = cpu->x[0], len = c_strlen(s, at), r = 0;
+  unsigned c = (unsigned)(cpu->x[1] & 0xff);
+  if (c == 0) {
+    r = s + len;
+  } else if (len) {
+    const unsigned char *z = memchr(c_str(s), (int)c, (size_t)len);
+    if (z)
+      r = c_guest(z);
+  }
+  cpu->x[0] = r;
+}
+
+void rt_c_strrchr(guest_cpu *cpu, uint64_t at)
+{
+  uint64_t s = cpu->x[0], len = c_strlen(s, at), r = 0;
+  unsigned c = (unsigned)(cpu->x[1] & 0xff);
+  if (c == 0) {
+    r = s + len;
+  } else {
+    const char *z = strrchr((const char *)c_str(s), (int)(unsigned char)c);
+    if (z)
+      r = c_guest((const unsigned char *)z);
+  }
+  cpu->x[0] = r;
+}
+
+void rt_c_strstr(guest_cpu *cpu, uint64_t at)
+{
+  uint64_t h = cpu->x[0], n = cpu->x[1], r;
+  const char *z;
+  c_strlen(h, at);
+  c_strlen(n, at);
+  z = strstr((const char *)c_str(h), (const char *)c_str(n));
+  r = z ? c_guest((const unsigned char *)z) : 0;
+  cpu->x[0] = r;
+}
+
+/* ---- Numbers: strtol and strtoul as glibc 2.39 does them in the C locale (bases 0 and 2 to 36; for base 0 or 16,
+ * "0x" with no hex digit after it converts the 0, and *endptr points at the x). Written here, not taken from the
+ * host, so every host gives the same result and errno. */
+static uint64_t c_strto(uint64_t nptr, uint64_t endp, uint64_t base64, int is_signed, uint64_t at)
+{
+  uint32_t b32 = (uint32_t)base64;
+  uint64_t len, i = 0, save, acc = 0, base, end, r;
+  const unsigned char *p;
+  int neg = 0, over = 0;
+  if ((b32 & 0x80000000u) || b32 == 1 || b32 > 36) {
+    c_set_errno(GUEST_EINVAL);
+    return 0;
+  }
+  base = b32;
+  len = c_strlen(nptr, at);
+  p = c_str(nptr); /* p[len] is the NUL */
+  while (i < len && (p[i] == ' ' || (p[i] >= '\t' && p[i] <= '\r')))
+    i++;
+  if (p[i] == '-') {
+    neg = 1;
+    i++;
+  } else if (p[i] == '+') {
+    i++;
+  }
+  if (p[i] == '0') {
+    if ((base == 0 || base == 16) && (p[i + 1] == 'x' || p[i + 1] == 'X')) {
+      i += 2;
+      base = 16;
+    } else if (base == 0) {
+      base = 8;
+    }
+  } else if (base == 0) {
+    base = 10;
+  }
+  save = i;
+  for (;; i++) {
+    unsigned c = p[i];
+    uint64_t d = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'z' ? c - 'a' + 10 : c >= 'A' && c <= 'Z' ? c - 'A' + 10 : 99;
+    if (d >= base)
+      break;
+    if (acc > (UINT64_MAX - d) / base)
+      over = 1;
+    else
+      acc = acc * base + d;
+  }
+  if (i == save) { /* no number */
+    end = save >= 2 && (p[save - 1] == 'x' || p[save - 1] == 'X') && p[save - 2] == '0' ? save - 1 : 0;
+    if (endp)
+      g_st64(endp, nptr + end, at);
+    return 0;
+  }
+  if (is_signed) {
+    if (over || acc > (neg ? UINT64_C(0x8000000000000000) : UINT64_C(0x7fffffffffffffff))) {
+      c_set_errno(GUEST_ERANGE);
+      r = neg ? UINT64_C(0x8000000000000000) : UINT64_C(0x7fffffffffffffff);
+    } else {
+      r = neg ? UINT64_C(0) - acc : acc;
+    }
+  } else if (over) {
+    c_set_errno(GUEST_ERANGE);
+    r = UINT64_MAX;
+  } else {
+    r = neg ? UINT64_C(0) - acc : acc;
+  }
+  if (endp)
+    g_st64(endp, nptr + i, at);
+  return r;
+}
+
+void rt_c_strtol(guest_cpu *cpu, uint64_t at)
+{
+  cpu->x[0] = c_strto(cpu->x[0], cpu->x[1], cpu->x[2], 1, at);
+}
+
+void rt_c_strtoul(guest_cpu *cpu, uint64_t at)
+{
+  cpu->x[0] = c_strto(cpu->x[0], cpu->x[1], cpu->x[2], 0, at);
+}
+
+/* glibc's atoi is (int) strtol(s, NULL, 10): the low 32 bits, and errno set on overflow. */
+void rt_c_atoi(guest_cpu *cpu, uint64_t at)
+{
+  cpu->x[0] = (uint32_t)c_strto(cpu->x[0], 0, 10, 1, at);
+}
+
+void rt_c_errno_location(guest_cpu *cpu, uint64_t at)
+{
+  (void)at;
+  cpu->x[0] = c_errno_addr;
+}
+
+_Noreturn void rt_c_exit(guest_cpu *cpu, uint64_t at)
+{
+  (void)at;
+  c_exit_status(cpu->x[0]);
+}
+
+/* ---- qsort: glibc 2.39's merge sort (msort_with_tmp): top-down, the left half n / 2 elements, the left element
+ * taken when the comparator returns <= 0, then the merged run copied back. So the order of equal keys and the
+ * comparator's calls are glibc's on every host. Each comparison is a nested run of the dispatch loop from the
+ * guest's state, with x0 and x1 the elements' addresses and x30 = RT_RET_NESTED. The temporary buffer is a heap
+ * block. Every guest register is as it was when qsort returns. */
+typedef struct {
+  guest_cpu *cpu;
+  uint64_t size, cmp, tmp, sp, at;
+} c_sort;
+
+static int c_compare(c_sort *s, uint64_t a, uint64_t b)
+{
+  guest_cpu *cpu = s->cpu;
+  cpu->x[0] = a;
+  cpu->x[1] = b;
+  cpu->x[30] = RT_RET_NESTED;
+  cpu->sp = s->sp;
+  cpu->pc = s->cmp;
+  c_loop(cpu, RT_RET_NESTED);
+  return (uint32_t)cpu->x[0] == 0 ? 0 : (cpu->x[0] & 0x80000000u) ? -1 : 1;
+}
+
+static void c_msort(c_sort *s, uint64_t b, uint64_t n)
+{
+  uint64_t n1, n2, b1, b2, t, size = s->size;
+  if (n <= 1)
+    return;
+  n1 = n / 2;
+  n2 = n - n1;
+  b1 = b;
+  b2 = b + n1 * size;
+  c_msort(s, b1, n1);
+  c_msort(s, b2, n2);
+  t = s->tmp;
+  while (n1 > 0 && n2 > 0) {
+    if (c_compare(s, b1, b2) <= 0) {
+      memmove(rt_mem + (size_t)(t - rt_mem_start), rt_mem + (size_t)(b1 - rt_mem_start), (size_t)size);
+      b1 += size;
+      n1--;
+    } else {
+      memmove(rt_mem + (size_t)(t - rt_mem_start), rt_mem + (size_t)(b2 - rt_mem_start), (size_t)size);
+      b2 += size;
+      n2--;
+    }
+    t += size;
+  }
+  if (n1 > 0)
+    memmove(rt_mem + (size_t)(t - rt_mem_start), rt_mem + (size_t)(b1 - rt_mem_start), (size_t)(n1 * size));
+  memmove(rt_mem + (size_t)(b - rt_mem_start), rt_mem + (size_t)(s->tmp - rt_mem_start), (size_t)((n - n2) * size));
+}
+
+void rt_c_qsort(guest_cpu *cpu, uint64_t at)
+{
+  uint64_t base = cpu->x[0], n = cpu->x[1], size = cpu->x[2];
+  guest_cpu saved = *cpu;
+  c_sort s;
+  if (n <= 1 || size == 0)
+    return;
+  if (n > UINT64_MAX / size)
+    rt_bad_address(base, at);
+  c_ptr(base, n * size, at);
+  s.cpu = cpu;
+  s.size = size;
+  s.cmp = cpu->x[3];
+  s.sp = cpu->sp;
+  s.at = at;
+  s.tmp = c_alloc(n * size, at);
+  if (!s.tmp) {
+    fprintf(stderr, "recomp: out of memory in qsort at 0x%llx\n", (unsigned long long)at);
+    rt_fatal();
+  }
+  c_msort(&s, base, n);
+  c_release(s.tmp, c_block(s.tmp), at);
+  *cpu = saved;
+}
+
+/* ---- stdio: only the guest's stdout and stderr, which are the host's. */
+
+static FILE *c_stream(uint64_t f, uint64_t at)
+{
+  if (f && f == c_prog->stdout_addr)
+    return stdout;
+  if (f && f == c_prog->stderr_addr)
+    return stderr;
+  fprintf(stderr, "recomp: unsupported stream 0x%llx at 0x%llx\n", (unsigned long long)f, (unsigned long long)at);
+  rt_fatal();
+}
+
+void rt_c_puts(guest_cpu *cpu, uint64_t at)
+{
+  uint64_t s = cpu->x[0], len = c_strlen(s, at);
+  if (len)
+    fwrite(c_str(s), 1, (size_t)len, stdout);
+  fputc('\n', stdout);
+  cpu->x[0] = len + 1 < C_INT_MAX ? len + 1 : C_INT_MAX;
+}
+
+void rt_c_putchar(guest_cpu *cpu, uint64_t at)
+{
+  unsigned c = (unsigned)(cpu->x[0] & 0xff);
+  (void)at;
+  fputc((int)c, stdout);
+  cpu->x[0] = c;
+}
+
+void rt_c_fputs(guest_cpu *cpu, uint64_t at)
+{
+  uint64_t s = cpu->x[0], len = c_strlen(s, at);
+  FILE *f = c_stream(cpu->x[1], at);
+  if (len)
+    fwrite(c_str(s), 1, (size_t)len, f);
+  cpu->x[0] = 1;
+}
+
+void rt_c_fputc(guest_cpu *cpu, uint64_t at)
+{
+  unsigned c = (unsigned)(cpu->x[0] & 0xff);
+  fputc((int)c, c_stream(cpu->x[1], at));
+  cpu->x[0] = c;
+}
+
+void rt_c_fwrite(guest_cpu *cpu, uint64_t at)
+{
+  uint64_t p = cpu->x[0], size = cpu->x[1], n = cpu->x[2];
+  FILE *f = c_stream(cpu->x[3], at);
+  if (size && n > UINT64_MAX / size)
+    rt_bad_address(p, at);
+  if (size == 0 || n == 0) {
+    cpu->x[0] = 0;
+    return;
+  }
+  fwrite(c_ptr(p, size * n, at), 1, (size_t)(size * n), f);
+  cpu->x[0] = n;
+}
+
+void rt_c_fflush(guest_cpu *cpu, uint64_t at)
+{
+  if (cpu->x[0] == 0) {
+    fflush(stdout);
+    fflush(stderr);
+  } else {
+    fflush(c_stream(cpu->x[0], at));
+  }
+  cpu->x[0] = 0;
+}
+
+/* ---- The printf family. The format is parsed here; each argument is taken as AAPCS64 passes variadic arguments on
+ * Linux: integers and pointers from the next general register (x0 to x7, after the named arguments), doubles from
+ * the next FP register (v0 to v7), and either kind from the next 8-byte stack slot once its registers are used up. */
+
+typedef struct {
+  guest_cpu *cpu;
+  unsigned gp, fp;
+  uint64_t stack, at;
+} c_args;
+
+static uint64_t c_arg_gp(c_args *a)
+{
+  uint64_t v;
+  if (a->gp < 8)
+    return a->cpu->x[a->gp++];
+  v = g_ld64(a->stack, a->at);
+  a->stack += 8;
+  return v;
+}
+
+static uint64_t c_arg_fp(c_args *a)
+{
+  uint64_t v;
+  if (a->fp < 8)
+    return a->cpu->v[a->fp++][0];
+  v = g_ld64(a->stack, a->at);
+  a->stack += 8;
+  return v;
+}
+
+/* Where the output goes: a host stream, or a guest buffer that keeps at most cap bytes. n counts every byte. */
+typedef struct {
+  FILE *f;
+  uint64_t buf, cap, n, at;
+} c_out;
+
+static void c_put(c_out *o, const void *s, uint64_t len)
+{
+  if (!len)
+    return;
+  if (o->f) {
+    fwrite(s, 1, (size_t)len, o->f);
+  } else if (o->n < o->cap) {
+    uint64_t k = o->cap - o->n < len ? o->cap - o->n : len;
+    memmove(c_ptr(o->buf + o->n, k, o->at), s, (size_t)k);
+  }
+  o->n += len;
+}
+
+static void c_pad(c_out *o, char c, uint64_t count)
+{
+  char b[32];
+  memset(b, c, sizeof b);
+  while (count) {
+    uint64_t k = count < sizeof b ? count : sizeof b;
+    c_put(o, b, k);
+    count -= k;
+  }
+}
+
+/* Spaces to width (left or right), then prefix, zeros and body. */
+static void c_field(c_out *o, const char *pre, uint64_t npre, uint64_t zeros, const void *body, uint64_t nbody,
+                    uint64_t width, int left)
+{
+  uint64_t len = npre + zeros + nbody, pad = width > len ? width - len : 0;
+  if (!left)
+    c_pad(o, ' ', pad);
+  c_put(o, pre, npre);
+  c_pad(o, '0', zeros);
+  c_put(o, body, nbody);
+  if (left)
+    c_pad(o, ' ', pad);
+}
+
+typedef struct {
+  int left, plus, space, alt, zero;
+  uint64_t width;
+  int64_t prec; /* -1: none */
+} c_spec;
+
+_Noreturn static void c_badfmt(uint64_t at)
+{
+  fprintf(stderr, "recomp: unsupported printf format at 0x%llx\n", (unsigned long long)at);
+  rt_fatal();
+}
+
+/* An integer conversion (d i u o x X, and p): the digits of mag from the host's snprintf with ll or no length; sign,
+ * prefix, precision and width here. */
+static void c_int(c_out *o, const c_spec *s, int neg, uint64_t mag, char conv, int sign)
+{
+  char dig[32], pre[3];
+  int nd = 0;
+  uint64_t npre = 0, zeros = 0, len;
+  if (!(s->prec == 0 && mag == 0)) {
+    nd = snprintf(dig, sizeof dig, conv == 'o' ? "%llo" : conv == 'x' ? "%llx" : conv == 'X' ? "%llX" : "%llu",
+                  (unsigned long long)mag);
+    if (nd < 0 || nd >= (int)sizeof dig)
+      c_badfmt(o->at);
+  }
+  if (s->prec >= 0 && (uint64_t)s->prec > (uint64_t)nd)
+    zeros = (uint64_t)s->prec - (uint64_t)nd;
+  if (conv == 'o' && s->alt && zeros == 0 && (nd == 0 || dig[0] != '0'))
+    zeros = 1;
+  if (sign) {
+    if (neg)
+      pre[npre++] = '-';
+    else if (s->plus)
+      pre[npre++] = '+';
+    else if (s->space)
+      pre[npre++] = ' ';
+  }
+  if ((conv == 'x' || conv == 'X') && s->alt && mag != 0) {
+    pre[npre++] = '0';
+    pre[npre++] = conv;
+  }
+  len = npre + zeros + (uint64_t)nd;
+  if (s->zero && !s->left && s->prec < 0 && s->width > len)
+    zeros += s->width - len;
+  c_field(o, pre, npre, zeros, dig, (uint64_t)nd, s->width, s->left);
+}
+
+/* f F e E g G: infinities and NaNs written here as glibc spells them ("-nan" for a NaN with its sign bit set);
+ * the digits of a finite magnitude from the host's snprintf (%f for %F), the sign and padding here. */
+static char c_fbuf[4096];
+
+static void c_float(c_out *o, const c_spec *s, uint64_t bits, char conv)
+{
+  char pre[1], f[8];
+  uint64_t npre = 0, zeros = 0;
+  int upper = conv == 'F' || conv == 'E' || conv == 'G', k = 0, nd;
+  if (bits >> 63)
+    pre[npre++] = '-';
+  else if (s->plus)
+    pre[npre++] = '+';
+  else if (s->space)
+    pre[npre++] = ' ';
+  if ((bits & UINT64_C(0x7ff0000000000000)) == UINT64_C(0x7ff0000000000000)) {
+    const char *t = (bits & UINT64_C(0x000fffffffffffff)) ? (upper ? "NAN" : "nan") : (upper ? "INF" : "inf");
+    c_field(o, pre, npre, 0, t, 3, s->width, s->left);
+    return;
+  }
+  f[k++] = '%';
+  if (s->alt)
+    f[k++] = '#';
+  f[k++] = '.';
+  f[k++] = '*';
+  f[k++] = conv == 'F' ? 'f' : conv;
+  f[k] = 0;
+  nd = snprintf(c_fbuf, sizeof c_fbuf, f, (int)(s->prec < 0 ? 6 : s->prec), h_d(bits & ~(UINT64_C(1) << 63)));
+  if (nd < 0 || nd >= (int)sizeof c_fbuf)
+    c_badfmt(o->at);
+  if (s->zero && !s->left && s->width > npre + (uint64_t)nd)
+    zeros = s->width - npre - (uint64_t)nd;
+  c_field(o, pre, npre, zeros, c_fbuf, (uint64_t)nd, s->width, s->left);
+}
+
+enum { L_NONE, L_HH, L_H, L_L, L_LL, L_Z, L_T, L_J };
+
+static void c_format(c_out *o, uint64_t fmt, c_args *a)
+{
+  uint64_t n = c_strlen(fmt, a->at), i = 0;
+  const char *p = (const char *)c_str(fmt);
+  while (i < n) {
+    uint64_t j = i, w;
+    c_spec s = {0, 0, 0, 0, 0, 0, -1};
+    int len = L_NONE;
+    char conv;
+    while (j < n && p[j] != '%')
+      j++;
+    c_put(o, p + i, j - i);
+    if (j >= n)
+      break;
+    i = j + 1;
+    for (;; i++) { /* flags */
+      char c = i < n ? p[i] : 0;
+      if (c == '-')
+        s.left = 1;
+      else if (c == '+')
+        s.plus = 1;
+      else if (c == ' ')
+        s.space = 1;
+      else if (c == '#')
+        s.alt = 1;
+      else if (c == '0')
+        s.zero = 1;
+      else
+        break;
+    }
+    if (i < n && p[i] == '*') { /* width */
+      w = (uint32_t)c_arg_gp(a);
+      if (w & 0x80000000u) {
+        s.left = 1;
+        w = UINT64_C(0x100000000) - w;
+      }
+      s.width = w;
+      i++;
+    } else {
+      while (i < n && p[i] >= '0' && p[i] <= '9') {
+        s.width = s.width * 10 + (uint64_t)(p[i++] - '0');
+        if (s.width > C_INT_MAX)
+          c_badfmt(a->at);
+      }
+    }
+    if (i < n && p[i] == '$') /* positional arguments */
+      c_badfmt(a->at);
+    if (i < n && p[i] == '.') { /* precision */
+      i++;
+      if (i < n && p[i] == '*') {
+        w = (uint32_t)c_arg_gp(a);
+        s.prec = (w & 0x80000000u) ? -1 : (int64_t)w;
+        i++;
+      } else {
+        s.prec = 0;
+        while (i < n && p[i] >= '0' && p[i] <= '9') {
+          s.prec = s.prec * 10 + (p[i++] - '0');
+          if (s.prec > (int64_t)C_INT_MAX)
+            c_badfmt(a->at);
+        }
+      }
+    }
+    if (i < n && p[i] == 'h') { /* length */
+      i++;
+      len = L_H;
+      if (i < n && p[i] == 'h') {
+        i++;
+        len = L_HH;
+      }
+    } else if (i < n && p[i] == 'l') {
+      i++;
+      len = L_L;
+      if (i < n && p[i] == 'l') {
+        i++;
+        len = L_LL;
+      }
+    } else if (i < n && (p[i] == 'z' || p[i] == 't' || p[i] == 'j')) {
+      len = p[i] == 'z' ? L_Z : p[i] == 't' ? L_T : L_J;
+      i++;
+    }
+    if (i >= n)
+      c_badfmt(a->at);
+    conv = p[i++];
+    switch (conv) {
+    case 'd':
+    case 'i': {
+      uint64_t v = c_arg_gp(a);
+      v = len == L_NONE ? g_sxtw(v) : len == L_HH ? g_sext8(v) : len == L_H ? g_sext16(v) : v;
+      c_int(o, &s, (int)(v >> 63), (v >> 63) ? UINT64_C(0) - v : v, 'd', 1);
+      break;
+    }
+    case 'u':
+    case 'o':
+    case 'x':
+    case 'X': {
+      uint64_t v = c_arg_gp(a);
+      v = len == L_NONE ? v & 0xffffffffu : len == L_HH ? v & 0xffu : len == L_H ? v & 0xffffu : v;
+      c_int(o, &s, 0, v, conv, 0);
+      break;
+    }
+    case 'p': {
+      uint64_t v;
+      if (len != L_NONE)
+        c_badfmt(a->at);
+      v = c_arg_gp(a);
+      if (v == 0) {
+        c_field(o, "", 0, 0, "(nil)", 5, s.width, s.left);
+      } else {
+        s.alt = 1; /* glibc: as %#lx, keeping the + and space flags */
+        c_int(o, &s, 0, v, 'x', 1);
+      }
+      break;
+    }
+    case 'c': {
+      unsigned char ch;
+      if (len != L_NONE)
+        c_badfmt(a->at);
+      ch = (unsigned char)(c_arg_gp(a) & 0xff);
+      c_field(o, "", 0, 0, &ch, 1, s.width, s.left);
+      break;
+    }
+    case 's': {
+      uint64_t v, sl;
+      if (len != L_NONE)
+        c_badfmt(a->at);
+      v = c_arg_gp(a);
+      if (v == 0) { /* glibc: "(null)", or nothing when the precision is below 6 */
+        if (s.prec < 0 || s.prec >= 6)
+          c_field(o, "", 0, 0, "(null)", 6, s.width, s.left);
+        else
+          c_field(o, "", 0, 0, "", 0, s.width, s.left);
+        break;
+      }
+      sl = s.prec < 0 ? c_strlen(v, a->at) : c_strnlen(v, (uint64_t)s.prec, a->at);
+      c_field(o, "", 0, 0, sl ? (const void *)c_str(v) : "", sl, s.width, s.left);
+      break;
+    }
+    case '%':
+      c_put(o, "%", 1);
+      break;
+    case 'f':
+    case 'F':
+    case 'e':
+    case 'E':
+    case 'g':
+    case 'G':
+      if (len != L_NONE && len != L_L)
+        c_badfmt(a->at);
+      c_float(o, &s, c_arg_fp(a), conv);
+      break;
+    default:
+      c_badfmt(a->at);
+    }
+  }
+}
+
+static uint64_t c_result(uint64_t n)
+{
+  return n > C_INT_MAX ? UINT64_C(0xffffffff) : n; /* an int in w0; past INT_MAX glibc returns -1 */
+}
+
+static void c_args_init(c_args *a, guest_cpu *cpu, unsigned named, uint64_t at)
+{
+  a->cpu = cpu;
+  a->gp = named;
+  a->fp = 0;
+  a->stack = cpu->sp;
+  a->at = at;
+}
+
+static void c_printf_to(guest_cpu *cpu, FILE *f, uint64_t fmt, unsigned named, uint64_t at)
+{
+  c_args a;
+  c_out o = {f, 0, 0, 0, at};
+  c_args_init(&a, cpu, named, at);
+  c_format(&o, fmt, &a);
+  cpu->x[0] = c_result(o.n);
+}
+
+void rt_c_printf(guest_cpu *cpu, uint64_t at)
+{
+  c_printf_to(cpu, stdout, cpu->x[0], 1, at);
+}
+
+void rt_c_fprintf(guest_cpu *cpu, uint64_t at)
+{
+  c_printf_to(cpu, c_stream(cpu->x[0], at), cpu->x[1], 2, at);
+}
+
+void rt_c_snprintf(guest_cpu *cpu, uint64_t at)
+{
+  uint64_t buf = cpu->x[0], size = cpu->x[1];
+  c_args a;
+  c_out o = {0, buf, size ? size - 1 : 0, 0, at};
+  c_args_init(&a, cpu, 3, at);
+  c_format(&o, cpu->x[2], &a);
+  if (size)
+    *c_ptr(buf + (o.n < size - 1 ? o.n : size - 1), 1, at) = 0;
+  cpu->x[0] = c_result(o.n);
+}
+
+/* sprintf: the whole output, and its NUL, must fit in the arena. */
+void rt_c_sprintf(guest_cpu *cpu, uint64_t at)
+{
+  uint64_t buf = cpu->x[0];
+  c_args a;
+  c_out o = {0, buf, UINT64_MAX, 0, at};
+  c_args_init(&a, cpu, 2, at);
+  c_format(&o, cpu->x[1], &a);
+  *c_ptr(buf + o.n, 1, at) = 0;
+  cpu->x[0] = c_result(o.n);
+}

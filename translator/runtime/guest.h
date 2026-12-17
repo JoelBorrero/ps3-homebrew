@@ -67,6 +67,75 @@ _Noreturn void rt_stop_dispatch(uint64_t addr);
 /* Stops (exit 3) at an access to guest bytes outside the arena, made by the instruction at pc. */
 _Noreturn void rt_bad_address(uint64_t addr, uint64_t pc);
 
+/* ---- The C library by symbol (ticket 023; docs/translator.md, "C library"). A program translated with --map
+ * starts at main through rt_start. */
+
+/* One run of guest bytes: len bytes at guest address addr, taken from offset off of the program's byte array. */
+typedef struct {
+  uint64_t addr, len, off;
+} rt_bytes;
+
+/* A translated C library program: its segments (all zero), the runs of non-zero bytes written over them, the
+ * dispatch table (the program's chunks and the replaced library functions' addresses) and the guest addresses of
+ * main and of the C library's stdout and stderr streams (0 when the program has none). */
+typedef struct {
+  const rt_segment *segs;
+  int nsegs;
+  const rt_bytes *runs;
+  uint64_t nruns;
+  const unsigned char *bytes;
+  const rt_chunk *chunks;
+  uint64_t nchunks;
+  uint64_t main_addr, stdout_addr, stderr_addr;
+} rt_program;
+
+/* Return addresses that no code has: reaching RT_RET_MAIN ends the program (main returned); reaching RT_RET_NESTED
+ * ends one nested run of the dispatch loop (a qsort comparator returned). */
+#define RT_RET_MAIN UINT64_C(0xfffffffffffff000)
+#define RT_RET_NESTED UINT64_C(0xfffffffffffff010)
+
+/* Builds the arena with a 32 MiB heap between the segments and the stack, then calls main(1, {"prog", NULL}) with
+ * x30 = RT_RET_MAIN, and exits with main's result. */
+_Noreturn void rt_start(guest_cpu *cpu, const rt_program *prog);
+
+/* The wrappers: each does what the C library function of the same name does, with its arguments and result as
+ * AAPCS64 passes them (x0 to x7, v0 to v7, then the stack), and changes only x0. at is the guest address of the call
+ * (or of the function, when it is reached by an indirect branch), for the stop messages. */
+void rt_c_printf(guest_cpu *cpu, uint64_t at);
+void rt_c_fprintf(guest_cpu *cpu, uint64_t at);
+void rt_c_snprintf(guest_cpu *cpu, uint64_t at);
+void rt_c_sprintf(guest_cpu *cpu, uint64_t at);
+void rt_c_puts(guest_cpu *cpu, uint64_t at);
+void rt_c_putchar(guest_cpu *cpu, uint64_t at);
+void rt_c_fputs(guest_cpu *cpu, uint64_t at);
+void rt_c_fputc(guest_cpu *cpu, uint64_t at);
+void rt_c_fwrite(guest_cpu *cpu, uint64_t at);
+void rt_c_fflush(guest_cpu *cpu, uint64_t at);
+void rt_c_malloc(guest_cpu *cpu, uint64_t at);
+void rt_c_calloc(guest_cpu *cpu, uint64_t at);
+void rt_c_realloc(guest_cpu *cpu, uint64_t at);
+void rt_c_free(guest_cpu *cpu, uint64_t at);
+void rt_c_memcpy(guest_cpu *cpu, uint64_t at);
+void rt_c_memmove(guest_cpu *cpu, uint64_t at);
+void rt_c_memset(guest_cpu *cpu, uint64_t at);
+void rt_c_memcmp(guest_cpu *cpu, uint64_t at);
+void rt_c_memchr(guest_cpu *cpu, uint64_t at);
+void rt_c_strlen(guest_cpu *cpu, uint64_t at);
+void rt_c_strcmp(guest_cpu *cpu, uint64_t at);
+void rt_c_strncmp(guest_cpu *cpu, uint64_t at);
+void rt_c_strcpy(guest_cpu *cpu, uint64_t at);
+void rt_c_strncpy(guest_cpu *cpu, uint64_t at);
+void rt_c_strcat(guest_cpu *cpu, uint64_t at);
+void rt_c_strchr(guest_cpu *cpu, uint64_t at);
+void rt_c_strrchr(guest_cpu *cpu, uint64_t at);
+void rt_c_strstr(guest_cpu *cpu, uint64_t at);
+void rt_c_atoi(guest_cpu *cpu, uint64_t at);
+void rt_c_strtol(guest_cpu *cpu, uint64_t at);
+void rt_c_strtoul(guest_cpu *cpu, uint64_t at);
+void rt_c_qsort(guest_cpu *cpu, uint64_t at);
+_Noreturn void rt_c_exit(guest_cpu *cpu, uint64_t at);
+void rt_c_errno_location(guest_cpu *cpu, uint64_t at);
+
 /* A host pointer to guest bytes [addr, addr+len), len >= 1, or NULL when they are not all in the arena. One base
  * and bound check; unsigned arithmetic, so addresses that wrap around 2^64 are outside too. */
 static inline unsigned char *rt_ptr(uint64_t addr, uint64_t len)

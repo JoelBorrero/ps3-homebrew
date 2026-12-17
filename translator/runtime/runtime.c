@@ -29,9 +29,12 @@ _Noreturn static void rt_fatal(void)
   exit(3);
 }
 
-uint64_t rt_init(const rt_segment *segs, int count)
+/* The arena: the segments, then (for a C library program, ticket 023) a heap of heap bytes from the highest segment
+ * end rounded up to 64 KiB, then a 64 KiB gap and the 1 MiB stack. With no heap the layout is 020's. Returns the
+ * stack's top; *heap_base receives the heap's start. */
+static uint64_t rt_layout(const rt_segment *segs, int count, uint64_t heap, uint64_t *heap_base)
 {
-  uint64_t lo = UINT64_MAX, hi = 0, stack;
+  uint64_t lo = UINT64_MAX, hi = 0, stack, base;
   int i;
   for (i = 0; i < count; i++) {
     if (segs[i].addr < lo)
@@ -39,12 +42,15 @@ uint64_t rt_init(const rt_segment *segs, int count)
     if (segs[i].addr + segs[i].memsz > hi)
       hi = segs[i].addr + segs[i].memsz;
   }
-  if (count <= 0 || hi > UINT64_MAX - (RT_STACK_ALIGN + RT_STACK_GAP + RT_STACK_SIZE)) {
+  if (count <= 0 || hi > UINT64_MAX - (RT_STACK_ALIGN + RT_STACK_GAP + RT_STACK_SIZE) - (heap ? RT_STACK_ALIGN + heap : 0)) {
     fprintf(stderr, "recomp: guest memory span too large\n");
     rt_fatal();
   }
   lo &= ~UINT64_C(0xfff);
-  /* The stack: its base is the highest segment end rounded up to 64 KiB, plus a 64 KiB gap. */
+  /* The stack: its base is the highest segment (or heap) end rounded up to 64 KiB, plus a 64 KiB gap. */
+  base = (hi + RT_STACK_ALIGN - 1) & ~(RT_STACK_ALIGN - 1);
+  if (heap)
+    hi = base + heap;
   stack = ((hi + RT_STACK_ALIGN - 1) & ~(RT_STACK_ALIGN - 1)) + RT_STACK_GAP;
   if (stack + RT_STACK_SIZE - lo > RT_MAX_SPAN) {
     fprintf(stderr, "recomp: guest memory span too large\n");
@@ -67,7 +73,14 @@ uint64_t rt_init(const rt_segment *segs, int count)
     if (segs[i].memsz > filesz)
       memset(p + filesz, 0, (size_t)(segs[i].memsz - filesz));
   }
+  *heap_base = base;
   return stack + RT_STACK_SIZE;
+}
+
+uint64_t rt_init(const rt_segment *segs, int count)
+{
+  uint64_t base;
+  return rt_layout(segs, count, 0, &base);
 }
 
 _Noreturn void rt_run(guest_cpu *cpu, const rt_chunk *chunks, uint64_t count)
@@ -796,3 +809,6 @@ void rt_v_fmul_elem_4s(uint64_t *d, const uint64_t *n, const uint64_t *m, unsign
   d[0] = r[0];
   d[1] = r[1];
 }
+
+/* The C library by symbol (ticket 023). */
+#include "libc.c"

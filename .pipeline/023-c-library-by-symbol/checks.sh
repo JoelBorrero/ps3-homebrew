@@ -511,7 +511,7 @@ test -z "$(find . -name __pycache__ -not -path './.git/*' 2> /dev/null)" || bad 
 # 8. Only files in scope changed since base_sha (this ticket's folder excluded)
 P='(arith|logic|muldiv|branch|loops|memory|calls|cfuncs|cswitch|cmem|fp|simd|cfloat|cvec|clib|cheap|cstr)'
 N='(clib|cheap|cstr)'
-allowed="^(translator/(recomp\\.py|runtime/[a-z_]+\\.[ch])|tests/translator/(libsrc/(clib|cheap|cstr|cexit|err_lib|err_fmt|err_free)\\.c|regenerate\\.sh|generated/$P\\.c|expected/$N\\.txt)|tests/(host|big-endian)/xlat_$N(/main\\.c|\\.expected)|docs/translator\\.md)\$"
+allowed="^(translator/(recomp\\.py|runtime/[a-z_]+\\.[ch])|tests/translator/(libsrc/(clib|cheap|cstr|cexit|err_lib|err_fmt|err_free)\\.c|regenerate\\.sh|generated/$P\\.c|expected/$N\\.txt)|tests/(host|big-endian)/xlat_$N(/main\\.c|\\.expected)|docs/(translator|third-party)\\.md)\$"
 if test -n "$BASE" && git rev-parse -q --verify "$BASE^{commit}" > /dev/null; then
   changed=$( { git diff --name-only "$BASE" -- . ":(exclude)$T"; git ls-files --others --exclude-standard -- . ":(exclude)$T"; } | sort -u)
   out=$(printf '%s\n' "$changed" | grep -vE "$allowed" | tr '\n' ' ' | sed 's/ *$//')

@@ -1,0 +1,13 @@
+list: 1000 nodes, sum 4025782659, weighted 33358912
+list: 1 nodes, sum 13884438, weighted 13884438
+array: 5000 elements, capacity 8192 after 14 grows, check 3057471848
+array: shrunk to 10, check 67212648
+hash: 3000 keys, 964 distinct, 3000 counted, longest chain 11, mix 3656123439
+churn: check 3295156996
+calloc: 0 nonzero bytes of 256
+malloc(0): not NULL, unique
+realloc(NULL, 40): 39 bytes 'r'
+realloc(p, 0): NULL, errno 0
+malloc(PTRDIFF_MAX + 1): NULL, errno 12
+calloc overflow: NULL, errno 12
+realloc too big: NULL, errno 12, old block kept: yes

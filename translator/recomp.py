@@ -4,6 +4,12 @@
   recomp.py <in.elf> <out.c>             translate a static, non-PIE ARM64 ELF executable into C
   recomp.py --stats <in.elf>             list the supported instruction kinds it uses, then 'unsupported: <n>'
   recomp.py --vector-list                print the vector list: the Advanced SIMD entries supported, as --stats names them
+  recomp.py <in.elf> <out.c> --map <map> translate only the program's own code of a statically linked C library
+                                         program (its linker map names the objects); library calls go to the runtime
+  recomp.py --stats <in.elf> --map <map> the same listing for the program's own code
+  recomp.py --functions <in.elf> --map <map>   the names of the functions translated, sorted
+  recomp.py --lib-calls <in.elf> --map <map>   the replaced C library functions the program calls, sorted
+  recomp.py --lib-list                   print the wrapper list: the C library functions replaced by the runtime
   recomp.py --raw <in.bin> <hex base> <out.c>
                                          (tests) translate a file of little-endian words as code at that address
 
@@ -1176,6 +1182,349 @@ def decode_ldst_fp(w, pc):
 
 
 # ---------------------------------------------------------------------------------------------------------------
+# The C library by symbol (ticket 023): with --map, only the program's own code is translated, and each call into the
+# statically linked C library goes to a wrapper in the runtime (docs/translator.md, "C library").
+
+SHT_RELA = 4
+SHF_ALLOC = 2
+STT_OBJECT, STT_GNU_IFUNC = 1, 10
+R_AARCH64_IRELATIVE = 1032
+
+# The wrapper list (01-plan decision 3). Each name goes to rt_c_<name without leading underscores> in the runtime.
+LIB_COMMON = ['printf', 'fprintf', 'snprintf', 'sprintf', 'puts', 'putchar', 'fputs', 'fputc', 'fwrite', 'fflush',
+              'malloc', 'calloc', 'realloc', 'free',
+              'memcpy', 'memmove', 'memset', 'memcmp', 'memchr', 'strlen', 'strcmp', 'strncmp', 'strcpy', 'strncpy',
+              'strcat', 'strchr', 'strrchr', 'strstr',
+              'atoi', 'strtol', 'strtoul', 'qsort', 'exit']
+# The names that belong to one C library: the stream objects whose addresses are the guest's stdout and stderr, and
+# the function that returns errno's address. Ticket 024 adds newlib's here.
+LIBC = {'glibc': {'stdout': '_IO_2_1_stdout_', 'stderr': '_IO_2_1_stderr_', 'errno': '__errno_location'}}
+LIBC_NAME = 'glibc'
+LIB_LIST = LIB_COMMON + [LIBC[LIBC_NAME]['errno']]
+LIB_SET = frozenset(LIB_LIST)
+# Input sections of library objects whose bytes the program cannot need (left out of the generated C). Merged
+# constant and string sections (.rodata.cst*, .rodata.str*) are kept whoever the map credits them to, because the
+# linker merges the program's own constants into them.
+LIB_DROP = ('.rodata', '.eh_frame', '.gcc_except_table')
+LIB_KEEP = ('.rodata.cst', '.rodata.str')
+CRT_OBJECTS = ('crt1.o', 'crti.o', 'crtn.o')
+DATA_GAP = 8  # zero bytes inside one run of data before a new run starts
+
+
+class PlainError(RecompError):
+    """An error printed as 'recomp: <reason>', without the file name."""
+
+
+def wrapper_c(name):
+    return 'rt_c_' + name.lstrip('_')
+
+
+class ElfDetails:
+    def __init__(self, sections, symbols, irelative):
+        self.sections = sections    # [(name, type, flags, addr, size, offset)]
+        self.symbols = symbols      # [(name, value, type)]
+        self.irelative = irelative  # {GOT slot address: resolver address}
+
+
+def cstr_at(data, off):
+    end = data.find(b'\0', off)
+    if off >= len(data) or end < 0:
+        fail('bad string table offset')
+    return data[off:end].decode('latin-1')
+
+
+def read_elf_details(data):
+    """Section names, symbols with names and types, and the IRELATIVE relocations (read_elf has checked the
+    headers)."""
+    e_shoff, e_shnum, e_shstrndx = struct.unpack_from('<Q', data, 40)[0], struct.unpack_from('<H', data, 60)[0], \
+        struct.unpack_from('<H', data, 62)[0]
+    raw = [struct.unpack_from('<IIQQQQIIQQ', data, e_shoff + i * 64) for i in range(e_shnum)]
+    if e_shstrndx >= e_shnum:
+        fail('bad section name table index')
+    stroff = raw[e_shstrndx][4]
+    sections = []
+    symbols = []
+    irelative = {}
+    for (name, sh_type, sh_flags, sh_addr, sh_offset, sh_size, sh_link, _info, _align, sh_entsize) in raw:
+        sections.append((cstr_at(data, stroff + name), sh_type, sh_flags, sh_addr, sh_size, sh_offset))
+        if sh_type == SHT_SYMTAB:
+            if sh_link >= e_shnum:
+                fail('bad symbol string table index')
+            names = raw[sh_link][4]
+            for j in range(sh_offset, sh_offset + sh_size - sh_size % 24, 24):
+                st_name, st_info = struct.unpack_from('<I', data, j)[0], data[j + 4]
+                symbols.append((cstr_at(data, names + st_name), struct.unpack_from('<Q', data, j + 8)[0],
+                                st_info & 0xf))
+        elif sh_type == SHT_RELA:
+            if sh_entsize != 24 or sh_offset + sh_size > len(data):
+                fail('bad relocation section')
+            for j in range(sh_offset, sh_offset + sh_size - sh_size % 24, 24):
+                r_offset, r_info, r_addend = struct.unpack_from('<QQq', data, j)
+                if r_info & 0xffffffff == R_AARCH64_IRELATIVE:
+                    irelative[r_offset] = r_addend & MASK64
+    return ElfDetails(sections, symbols, irelative)
+
+
+def read_map(text):
+    """The input sections of a GNU ld map: [(section name, address, size, input file)], from the part after 'Linker
+    script and memory map'. A section name of 14 or more characters sits alone on its line, with the rest on the
+    next. *fill* and size-0 entries are skipped."""
+    i = text.find('\nLinker script and memory map')
+    if i < 0:
+        fail('the map has no "Linker script and memory map"')
+    entries = []
+    pending = None
+    for line in text[i + 1:].splitlines()[1:]:
+        parts = line.split(None, 3)
+        if line.startswith(' ') and not line.startswith('  ') and len(parts) == 4 and parts[1].startswith('0x') \
+                and parts[2].startswith('0x'):
+            name, a, n, f = parts
+        elif pending is not None and line.startswith('  ') and len(line.split(None, 2)) == 3 \
+                and line.split()[0].startswith('0x') and line.split()[1].startswith('0x'):
+            name = pending
+            a, n, f = line.split(None, 2)
+        else:
+            pending = parts[0] if (line.startswith(' ') and not line.startswith('  ') and len(parts) == 1) else None
+            continue
+        pending = None
+        try:
+            addr, size = int(a, 16), int(n, 16)
+        except ValueError:
+            continue
+        if name == '*fill*' or size == 0:
+            continue
+        entries.append((name, addr, size, f.strip()))
+    return entries
+
+
+def is_program_file(f):
+    """The program's own objects: input files that are not archive members (lib*.a(...)) and not crt objects."""
+    if f.endswith(')') and '.a(' in f:
+        return False
+    base = f.rsplit('/', 1)[-1]
+    if not base.endswith('.o') or base in CRT_OBJECTS or base.startswith('crtbegin') or base.startswith('crtend'):
+        return False
+    return True
+
+
+def overlaps(lo, hi, ranges):
+    return any(a < hi and lo < b for a, b in ranges)
+
+
+class LibProgram:
+    """A statically linked C library program, as --map sees it."""
+
+    def __init__(self, data, maptext):
+        base = read_elf(data)
+        det = read_elf_details(data)
+        entries = read_map(maptext)
+        self.segments = base.segments
+        exe = [(a, a + n, off) for (nm, t, fl, a, n, off) in det.sections
+               if fl & SHF_EXECINSTR and fl & SHF_ALLOC and t != SHT_NOBITS and n]
+        self.plt = [(a, a + n) for (nm, t, fl, a, n, off) in det.sections if nm in ('.plt', '.iplt') and n]
+        # The program's own executable input sections.
+        code = []
+        for name, a, n, f in entries:
+            if not is_program_file(f):
+                continue
+            sec = [(lo, hi, off) for lo, hi, off in exe if lo <= a and a + n <= hi]
+            if not sec:
+                continue
+            if a % 4 or n % 4:
+                fail('program code at 0x%x is not 4-byte aligned' % a)
+            lo, _hi, off = sec[0]
+            code.append((a, bytes(data[off + a - lo:off + a - lo + n])))
+        code.sort()
+        if not code:
+            fail('the map gives no executable input section of the program\'s own objects')
+        for (a, b), (c, _d) in zip(code, code[1:]):
+            if a + len(b) > c:
+                fail('program code sections overlap')
+        self.ranges = [(a, a + len(b)) for a, b in code]
+        funcs = [v for (nm, v, t) in det.symbols if t == STT_FUNC and self.in_code(v)]
+        self.functions = sorted(nm for (nm, v, t) in det.symbols if t == STT_FUNC and self.in_code(v))
+        mains = [v for (nm, v, t) in det.symbols if nm == 'main' and t == STT_FUNC and self.in_code(v)]
+        if not mains:
+            fail('no main function in the program\'s own code')
+        self.main = mains[0]
+        self.prog = Program(self.segments, code, self.main, funcs)
+        self.by_addr = {}
+        for nm, v, t in det.symbols:
+            if t in (STT_FUNC, STT_GNU_IFUNC) and nm:
+                self.by_addr.setdefault(v, set()).add(nm)
+        self.irelative = det.irelative
+        objs = {nm: v for (nm, v, t) in det.symbols if t == STT_OBJECT}
+        names = LIBC[LIBC_NAME]
+        self.stdout = objs.get(names['stdout'], 0)
+        self.stderr = objs.get(names['stderr'], 0)
+        # Data: library code and library read-only data are left out (zero); the program's own sections and the
+        # merged constant sections stay.
+        drop = [(lo, hi) for lo, hi, _off in exe]
+        keep = list(self.ranges)
+        for name, a, n, f in entries:
+            if is_program_file(f) or name.startswith(LIB_KEEP):
+                keep.append((a, a + n))
+            elif name.startswith(LIB_DROP):
+                drop.append((a, a + n))
+        self.data = []  # [(address, bytes)] of the segments with the left-out bytes zeroed
+        for vaddr, _memsz, _flags, fbytes in self.segments:
+            b = bytearray(fbytes)
+            end = vaddr + len(b)
+            for lo, hi in drop:
+                lo2, hi2 = max(lo, vaddr), min(hi, end)
+                if lo2 < hi2:
+                    b[lo2 - vaddr:hi2 - vaddr] = bytes(hi2 - lo2)
+            for lo, hi in keep:
+                lo2, hi2 = max(lo, vaddr), min(hi, end)
+                if lo2 < hi2:
+                    b[lo2 - vaddr:hi2 - vaddr] = fbytes[lo2 - vaddr:hi2 - vaddr]
+            self.data.append((vaddr, bytes(b)))
+
+    def in_code(self, a):
+        return any(lo <= a < hi for lo, hi in self.ranges)
+
+    def word_at(self, a):
+        for vaddr, _memsz, _flags, fbytes in self.segments:
+            if vaddr <= a and a + 4 <= vaddr + len(fbytes):
+                return struct.unpack_from('<I', fbytes, a - vaddr)[0]
+        return None
+
+    def names_at(self, t):
+        """The symbols of the function at t; a .plt stub resolves through its .got slot and IRELATIVE relocation."""
+        if any(lo <= t < hi for lo, hi in self.plt):
+            w0, w1 = self.word_at(t), self.word_at(t + 4)
+            if w0 is None or w1 is None or w0 & 0x9f00001f != 0x90000010 or w1 & 0xffc003ff != 0xf9400211:
+                return set()  # not adrp x16 / ldr x17, [x16, #off]
+            imm = sext((((w0 >> 5) & 0x7ffff) << 2) | ((w0 >> 29) & 3), 21) << 12
+            got = ((t & ~0xfff) + imm + ((w1 >> 10) & 0xfff) * 8) & MASK64
+            resolver = self.irelative.get(got)
+            return set(self.by_addr.get(resolver, ())) if resolver is not None else set()
+        return set(self.by_addr.get(t, ()))
+
+    def calls(self):
+        """{call address: wrapper name} for every direct branch from the program's code to outside it."""
+        out = {}
+        for a, w in words_of(self.prog):
+            ins = decode(w, a)
+            if ins is None or ins.target is None or self.in_code(ins.target):
+                continue
+            names = self.names_at(ins.target)
+            if not names:
+                fail('the branch at 0x%x goes to 0x%x, outside the program\'s code, where no function starts'
+                     % (a, ins.target))
+            hits = [n for n in names if n in LIB_SET]
+            if not hits:
+                raise PlainError('library function %s called at 0x%x is not replaced' % (display_name(names), a))
+            out[a] = display_name(hits)
+        return out
+
+    def entries(self):
+        """{address: wrapper name}: the replaced functions' addresses and their .plt stubs, for indirect calls."""
+        out = {}
+        for v, names in self.by_addr.items():
+            hits = [n for n in names if n in LIB_SET]
+            if hits and not self.in_code(v):
+                out[v] = display_name(hits)
+        for lo, hi in self.plt:
+            for t in range(lo, hi, 16):
+                hits = [n for n in self.names_at(t) if n in LIB_SET]
+                if hits:
+                    out[t] = display_name(hits)
+        return out
+
+
+def display_name(names):
+    """The shortest name that does not start with '_' (else the shortest name); ties in alphabetical order."""
+    plain = [n for n in names if not n.startswith('_')]
+    return min(plain or list(names), key=lambda n: (len(n), n))
+
+
+def data_runs(data):
+    """[(address, bytes)]: the runs of non-zero bytes, joined across gaps of fewer than DATA_GAP zero bytes."""
+    runs = []
+    for vaddr, b in data:
+        i, n = 0, len(b)
+        while i < n:
+            while i < n and b[i] == 0:
+                i += 1
+            if i == n:
+                break
+            start = i
+            last = i
+            while i < n and i - last <= DATA_GAP:
+                if b[i]:
+                    last = i
+                i += 1
+            runs.append((vaddr + start, b[start:last + 1]))
+            i = last + 1
+    return runs
+
+
+def generate_lib(lp):
+    prog = lp.prog
+    chunks = chunks_of(prog)
+    calls = lp.calls()
+    stubs = lp.entries()
+    out = ['/* Generated by translator/recomp.py from an ARM64 program and its linker map: the program\'s own code;',
+           ' * its C library calls go to the runtime (see docs/translator.md, "C library"). Do not edit. */',
+           '/* Compiled after translator/runtime/guest.h (see docs/translator.md). */', '']
+    runs = data_runs(lp.data)
+    total = sum(len(b) for _a, b in runs)
+    out.append('static const unsigned char guest_bytes[%d] = {' % max(total, 1))
+    blob = b''.join(b for _a, b in runs) or b'\0'
+    for j in range(0, len(blob), 16):
+        out.append('  ' + ', '.join('0x%02x' % c for c in blob[j:j + 16]) + ',')
+    out.append('};')
+    out.append('')
+    out.append('static const rt_bytes guest_runs[%d] = {' % max(len(runs), 1))
+    off = 0
+    for a, b in runs:
+        out.append('  { UINT64_C(0x%x), UINT64_C(0x%x), UINT64_C(0x%x) },' % (a, len(b), off))
+        off += len(b)
+    if not runs:
+        out.append('  { UINT64_C(0), UINT64_C(0), UINT64_C(0) },')
+    out.append('};')
+    out.append('')
+    out.append('static const rt_segment guest_segments[%d] = {' % len(prog.segments))
+    for vaddr, memsz, flags, _fbytes in prog.segments:
+        out.append('  { UINT64_C(0x%x), UINT64_C(0x%x), UINT64_C(0), 0, 0x%xu },' % (vaddr, memsz, flags))
+    out.append('};')
+    out.append('')
+
+    def outside(ins, a):
+        name = calls.get(a)
+        return None if name is None else '%s(cpu, %s);' % (wrapper_c(name), cst(1, a))
+    emit_chunks(out, prog, chunks, outside)
+    for name in sorted(set(stubs.values())):
+        out.append('static void lib_%s(guest_cpu *cpu) /* %s reached by an indirect branch */' % (
+            name.lstrip('_'), name))
+        out.append('{')
+        out.append('  %s(cpu, cpu->pc);' % wrapper_c(name))
+        out.append('  cpu->pc = cpu->x[30];')
+        out.append('}')
+        out.append('')
+    table = sorted([(s, e, 'chunk_%x' % s) for s, e in chunks] +
+                   [(a, a + 4, 'lib_%s' % n.lstrip('_')) for a, n in stubs.items()])
+    out.append('static const rt_chunk guest_chunks[%d] = {' % len(table))
+    for s, e, fn in table:
+        out.append('  { UINT64_C(0x%x), UINT64_C(0x%x), %s },' % (s, e, fn))
+    out.append('};')
+    out.append('')
+    out.append('static const rt_program guest_program = {')
+    out.append('  guest_segments, %d, guest_runs, %d, guest_bytes, guest_chunks, %d,' % (
+        len(prog.segments), len(runs), len(table)))
+    out.append('  UINT64_C(0x%x), UINT64_C(0x%x), UINT64_C(0x%x)' % (lp.main, lp.stdout, lp.stderr))
+    out.append('};')
+    out.append('')
+    out.append('int main(void)')
+    out.append('{')
+    out.append('  static guest_cpu cpu;')
+    out.append('  rt_start(&cpu, &guest_program);')
+    out.append('}')
+    return ('\n'.join(out) + '\n').encode('ascii')
+
+
+# ---------------------------------------------------------------------------------------------------------------
 # Output
 
 def words_of(prog):
@@ -1199,8 +1548,74 @@ def chunks_of(prog):
     return out
 
 
-def generate(prog):
+def emit_chunk(out, decoded, i, start, end, outside=None):
+    """Appends the C function of chunk [start, end) whose first word is decoded[i]. outside(ins, a), when given,
+    returns the statements for a direct branch whose target is not translated code (023: a library call)."""
+    body = []
+    for a, w, ins in decoded[i:i + (end - start) // 4]:
+        body.append('  /* %x: %08x  %s */' % (a, w, ins.text if ins else '(unsupported)'))
+        body.append('L_%x:' % a)
+        if ins is None:
+            body.append('  rt_unsupported(UINT64_C(0x%x), 0x%08xu);' % (a, w))
+            continue
+        stmts = [s for s in ins.code if s]
+        if ins.indirect is not None:
+            stmts = ['uint64_t t = %s;' % ins.indirect]
+            if ins.link is not None:
+                stmts.append('cpu->x[30] = %s;' % cst(1, ins.link))
+            stmts += ['cpu->pc = t;', 'return;']
+        elif ins.target is not None and outside is not None and outside(ins, a) is not None:
+            call = outside(ins, a)
+            if ins.link is not None:  # BL: the wrapper returns to x30, which is the next word
+                stmts.append('cpu->x[30] = %s;' % cst(1, ins.link))
+                ret = 'goto L_%x;' % ins.link if start <= ins.link < end else \
+                    '{ cpu->pc = %s; return; }' % cst(1, ins.link)
+            else:  # B and the conditional branches: a tail call, back to the caller's x30
+                ret = '{ cpu->pc = cpu->x[30]; return; }'
+            if ins.cond is None:
+                stmts += [call, ret]
+            else:
+                stmts += ['if (%s) {' % ins.cond, '  ' + call, '  ' + ret, '}']
+        elif ins.target is not None:
+            if ins.link is not None:  # BL
+                stmts.append('cpu->x[30] = %s;' % cst(1, ins.link))
+            if start <= ins.target < end:
+                jump = 'goto L_%x;' % ins.target
+            else:
+                jump = '{ cpu->pc = %s; return; }' % cst(1, ins.target)
+            if ins.cond is None:
+                stmts.append(jump)
+            else:
+                stmts += ['if (%s)' % ins.cond, '  ' + jump]
+        if not stmts:
+            body.append('  ;')
+        else:
+            body.append('  {')
+            body.extend('    ' + s for s in stmts)
+            body.append('  }')
+    out.append('static void chunk_%x(guest_cpu *cpu)' % start)
+    out.append('{')
+    out.append('  switch (cpu->pc) {')
+    for a in range(start, end, 4):
+        out.append('  case UINT64_C(0x%x): goto L_%x;' % (a, a))
+    out.append('  default: rt_stop_dispatch(cpu->pc);')
+    out.append('  }')
+    out.extend(body)
+    out.append('  cpu->pc = UINT64_C(0x%x);' % end)
+    out.append('}')
+    out.append('')
+
+
+def emit_chunks(out, prog, chunks, outside=None):
     decoded = [(a, w, decode(w, a)) for a, w in words_of(prog)]
+    i = 0
+    for start, end in chunks:
+        while decoded[i][0] != start:
+            i += 1
+        emit_chunk(out, decoded, i, start, end, outside)
+
+
+def generate(prog):
     chunks = chunks_of(prog)
 
     out = ['/* Generated by translator/recomp.py from an ARM64 program. Do not edit. */',
@@ -1219,51 +1634,7 @@ def generate(prog):
             vaddr, memsz, len(fbytes), 'guest_seg%d' % i if fbytes else '0', flags))
     out.append('};')
     out.append('')
-    i = 0
-    for start, end in chunks:
-        while decoded[i][0] != start:
-            i += 1
-        body = []
-        for a, w, ins in decoded[i:i + (end - start) // 4]:
-            body.append('  /* %x: %08x  %s */' % (a, w, ins.text if ins else '(unsupported)'))
-            body.append('L_%x:' % a)
-            if ins is None:
-                body.append('  rt_unsupported(UINT64_C(0x%x), 0x%08xu);' % (a, w))
-                continue
-            stmts = [s for s in ins.code if s]
-            if ins.indirect is not None:
-                stmts = ['uint64_t t = %s;' % ins.indirect]
-                if ins.link is not None:
-                    stmts.append('cpu->x[30] = %s;' % cst(1, ins.link))
-                stmts += ['cpu->pc = t;', 'return;']
-            elif ins.target is not None:
-                if ins.link is not None:  # BL
-                    stmts.append('cpu->x[30] = %s;' % cst(1, ins.link))
-                if start <= ins.target < end:
-                    jump = 'goto L_%x;' % ins.target
-                else:
-                    jump = '{ cpu->pc = %s; return; }' % cst(1, ins.target)
-                if ins.cond is None:
-                    stmts.append(jump)
-                else:
-                    stmts += ['if (%s)' % ins.cond, '  ' + jump]
-            if not stmts:
-                body.append('  ;')
-            else:
-                body.append('  {')
-                body.extend('    ' + s for s in stmts)
-                body.append('  }')
-        out.append('static void chunk_%x(guest_cpu *cpu)' % start)
-        out.append('{')
-        out.append('  switch (cpu->pc) {')
-        for a in range(start, end, 4):
-            out.append('  case UINT64_C(0x%x): goto L_%x;' % (a, a))
-        out.append('  default: rt_stop_dispatch(cpu->pc);')
-        out.append('  }')
-        out.extend(body)
-        out.append('  cpu->pc = UINT64_C(0x%x);' % end)
-        out.append('}')
-        out.append('')
+    emit_chunks(out, prog, chunks)
     out.append('static const rt_chunk guest_chunks[%d] = {' % len(chunks))
     for start, end in chunks:
         out.append('  { UINT64_C(0x%x), UINT64_C(0x%x), chunk_%x },' % (start, end, start))
@@ -1314,22 +1685,49 @@ def read_file(path):
         return f.read()
 
 
-USAGE = 'usage: recomp.py <in.elf> <out.c> | --stats <in.elf> | --vector-list | --raw <in.bin> <hex base> <out.c>'
+USAGE = ('usage: recomp.py <in.elf> <out.c> [--map <map>] | --stats <in.elf> [--map <map>] | --vector-list | '
+         '--lib-list | --functions <in.elf> --map <map> | --lib-calls <in.elf> --map <map> | '
+         '--raw <in.bin> <hex base> <out.c>')
+
+
+def read_text(path):
+    with open(path, 'rb') as f:
+        return f.read().decode('latin-1')
+
+
+def lib_program(elf, mapfile):
+    return LibProgram(read_file(elf), read_text(mapfile))
 
 
 def run(argv):
-    if len(argv) == 2 and argv[1] == '--vector-list':
+    args = argv[1:]
+    mapfile = None
+    if len(args) >= 2 and args[-2] == '--map':
+        mapfile = args[-1]
+        args = args[:-2]
+    if args == ['--vector-list'] and mapfile is None:
         sys.stdout.write(''.join(e + '\n' for e in VECTOR_LIST))
-    elif len(argv) == 3 and argv[1] == '--stats':
-        sys.stdout.write(stats(read_elf(read_file(argv[2]))))
-    elif len(argv) == 5 and argv[1] == '--raw':
+    elif args == ['--lib-list'] and mapfile is None:
+        sys.stdout.write(''.join(e + '\n' for e in LIB_LIST))
+    elif len(args) == 2 and args[0] == '--stats':
+        prog = lib_program(args[1], mapfile).prog if mapfile is not None else read_elf(read_file(args[1]))
+        sys.stdout.write(stats(prog))
+    elif len(args) == 2 and args[0] == '--functions' and mapfile is not None:
+        sys.stdout.write(''.join(n + '\n' for n in lib_program(args[1], mapfile).functions))
+    elif len(args) == 2 and args[0] == '--lib-calls' and mapfile is not None:
+        names = sorted(set(lib_program(args[1], mapfile).calls().values()))
+        sys.stdout.write(''.join(n + '\n' for n in names))
+    elif len(args) == 4 and args[0] == '--raw' and mapfile is None:
         try:
-            base = int(argv[3], 16)
+            base = int(args[2], 16)
         except ValueError:
-            fail('bad base address %r' % argv[3])
-        write_atomic(argv[4], generate(raw_program(read_file(argv[2]), base)))
-    elif len(argv) == 3 and not argv[1].startswith('--'):
-        write_atomic(argv[2], generate(read_elf(read_file(argv[1]))))
+            fail('bad base address %r' % args[2])
+        write_atomic(args[3], generate(raw_program(read_file(args[1]), base)))
+    elif len(args) == 2 and not args[0].startswith('--'):
+        if mapfile is not None:
+            write_atomic(args[1], generate_lib(lib_program(args[0], mapfile)))
+        else:
+            write_atomic(args[1], generate(read_elf(read_file(args[0]))))
     else:
         fail(USAGE)
 
@@ -1338,6 +1736,9 @@ def main(argv):
     subject = argv[2] if len(argv) > 2 and argv[1].startswith('--') else (argv[1] if len(argv) > 1 else 'recomp')
     try:
         run(argv)
+    except PlainError as e:
+        print('recomp: %s' % e, file=sys.stderr)
+        return 2
     except RecompError as e:
         print('recomp: %s: %s' % (subject, e), file=sys.stderr)
         return 2
