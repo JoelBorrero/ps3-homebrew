@@ -170,10 +170,14 @@ if test -s "$L/copy/apps/split/split.self"; then
 fi
 src="apps/split/source/*.c engine/ps3/video.c engine/src/viewport.c"
 for p in sysUtilRegisterCallback BTN_START BTN_LEFT BTN_RIGHT viewport_layout video_set_viewport video_reset_viewport \
-  rsxSetViewport rsxSetScissor rsxDrawIndexArray video_clear_depth text_layout __gettime mat4_perspective mat4_look_at; do
+  rsxDrawIndexArray text_layout __gettime mat4_perspective mat4_look_at; do
   grep -q "$p" $src || bad "the split source has no $p"
 done
 for p in video_set_viewport video_reset_viewport; do grep -q "$p" engine/ps3/video.h || bad "engine/ps3/video.h does not declare $p"; done
+awk '/^[a-z].*video_set_viewport *\(/ {f=1} f {print} f && /^}/ {exit}' engine/ps3/video.c > "$L/setvp.c"
+test -s "$L/setvp.c" || bad "engine/ps3/video.c does not define video_set_viewport"
+grep -q 'rsxSetViewport *(' "$L/setvp.c" && grep -q 'rsxSetScissor *(' "$L/setvp.c" || bad "video_set_viewport does not call rsxSetViewport and rsxSetScissor"
+grep -q 'rsxSetViewportClip' "$L/setvp.c" && bad "video_set_viewport calls rsxSetViewportClip (decision 2: it ignores x and y)"
 grep -qE 'sysProcessExit\( *0 *\)' apps/split/source/*.c || bad "the app does not call sysProcessExit(0)"
 for v in 'TITLE[[:space:]]*:=[[:space:]]*Split-Screen' 'APPID[[:space:]]*:=[[:space:]]*HBKR00016' \
   'CONTENTID[[:space:]]*:=[[:space:]]*UP0001-HBKR00016_00-0000000000000000'; do
@@ -212,6 +216,7 @@ while IFS= read -r f; do
 done < <( { git ls-files; git ls-files --others --exclude-standard; } | sort -u)
 test -z "$out" || bad "binaries or build output in the repo:$out"
 test -z "$(find apps tests engine -name build -type d 2> /dev/null)" || bad "build folders left in the repo"
+test -z "$(find . -name __pycache__ -not -path './.git/*' 2> /dev/null)" || bad "__pycache__ left in the repo"
 test -z "$(find apps tests engine \( -name '*.self' -o -name '*.elf' -o -name '*.pkg' -o -name '*.vpo' -o -name '*.fpo' \) 2> /dev/null)" \
   || bad "build outputs left in the repo folder"
 
