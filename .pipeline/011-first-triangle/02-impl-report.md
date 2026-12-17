@@ -1,5 +1,5 @@
 ---
-status: awaiting-owner
+status: done
 round: 1
 ---
 # Implementation report
@@ -67,18 +67,22 @@ ps3-homebrew-lanes bash -c '... source tools/ps3dev-env.sh; <command>'`).
    Vulkan). The Mac's screen was locked, so the picture was read back instead of photographed: a probe copy of the
    app (outside the repo) printed every 4th pixel of frame 120 to the TTY, with RPCS3's "Write Color Buffers" on.
    The 320x180 image shows the triangle upright, red top, green bottom-left, blue bottom-right, smoothly blended, on
-   dark blue, as in the reference. Booted as `triangle.self`; the package install was not tried yet.
+   dark blue, as in the reference. Then, with the screen unlocked: `triangle.pkg` installed (File > Install
+   Packages: "First Triangle (HBKR00011, HDD Game, v.01.00)") and "First Triangle" started from the game list with
+   the owner's normal settings; the window showed the same picture.
    Log or screenshot: the frame image was shown to the owner in the chat (not committed).
 2. **Screenshot check:** take an RPCS3 screenshot while it runs (Utilities, or the screenshot key), then run
    `python3 tools/triangle-reference.py check <screenshot.png>`. Report: its last line.
    Result: passed on the read-back frame: `triangle-reference: 9 passed, 0 failed`; every sample within 2 of the
-   expected value (centroid got (85,85,85), want (84,85,86)). Not yet run on a screenshot taken with RPCS3's key.
-   Log or screenshot: as above.
+   expected value. Then on RPCS3's own screenshot (F12, 1280x720, saved to
+   `screenshots/HBKR00011/`): `triangle-reference: 9 passed, 0 failed`, every sample exactly the expected value.
+   Log or screenshot: both images shown to the owner in the chat (not committed).
 3. **Exit:** press START (or the key mapped to Start). Expected: back to the game list. Report: ended or not.
-   Result: pending (needs the Mac's screen unlocked for a key press).
+   Result: passed. Return (Start on RPCS3's default keyboard pad) ended the program and RPCS3 went back to its game
+   list.
    Log or screenshot:
 4. **TTY:** the last line of `~/Library/Caches/rpcs3/TTY.log`. Expected: `triangle: done after <n> frames`.
-   Result: pending (with check 3). Frame lines every 60 frames were seen in the TTY on the Mac.
+   Result: passed. `triangle: done after 789 frames`, after `triangle: start` and frame lines every 60 frames.
    Log or screenshot:
 5. **Real PS3 (only if it runs HEN; otherwise "skipped: no HEN"):** install the package from USB, start it, compare
    the TV picture with the reference, exit with START and with PS button > Quit Game.
