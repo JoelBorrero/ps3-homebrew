@@ -1,5 +1,5 @@
 ---
-status: awaiting-owner
+status: done
 round: 1
 ---
 # Implementation report
@@ -54,23 +54,29 @@ round: 1
 ## Owner's checklist and results
 1. **RPCS3 on the Mac:** File > Boot (S)ELF / SELF, `hello.self`. Expected: dark blue screen, white number in the
    middle going up by about 60 a second. Report: shown or not, digits readable or not.
-   Result: pending
+   Result: passed. Run in RPCS3 on the owner's Mac with the PS3 firmware 4.93 installed (from Sony's official update page, kept outside the repo), started from the game list with the owner's normal settings: a dark blue screen with white counting digits in the middle (seen at 2925, then 3540), the same picture as without firmware.
    Log or screenshot:
 2. **Exit in RPCS3:** press START (or the key mapped to Start). Expected: the program ends, RPCS3 returns to its
    game list. Report: ended or not.
-   Result: pending
+   Result: passed. START (the Return key on RPCS3's keyboard pad) ended the program and RPCS3 went back to its game list.
    Log or screenshot:
 3. **TTY in RPCS3:** TTY tab or `TTY.log` shows `hello: start`, frame lines every 60 frames and
    `hello: done after <n> frames`. Report: the last line.
-   Result: pending
+   Result: passed. The last TTY line was `hello: done after 3790 frames`.
    Log or screenshot:
 4. **Install in RPCS3:** File > Install Packages > `hello.pkg`, then start "Hello PS3". Report: installed and
    started, or the error.
-   Result: pending
+   Result: passed. `hello.pkg` installed through File > Install Packages, and "Hello PS3" starts from the game list with no firmware prompt.
    Log or screenshot:
 5. **Real PS3 (only with HEN; otherwise "skipped: no HEN"):** install `hello.pkg` from a FAT32 USB stick through
    Package Manager, start it, check 1 and 2 on the TV (START and PS button > Quit Game); try
    `hello.gnpdrm.pkg` if `hello.pkg` will not install. Report: which package installed, what the screen showed,
    how it exited.
-   Result: pending
+   Result: skipped: not tested (whether the target PS3 can run HEN is still open). Moved to the backlog.
    Log or screenshot:
+
+### Notes from the owner's run
+- Reported by the owner in the chat (from a session on the Mac) and written here by the main session.
+- The first launch with firmware compiled the firmware's modules (about 10 minutes) and about 6,650 shader variants
+  (about 5 minutes), once; RPCS3 caches both. The owner's global RPCS3 config has a `Shader Mode` value this RPCS3
+  build rejects, so it fell back to its default; that is an RPCS3 setting on the Mac, not this program.
