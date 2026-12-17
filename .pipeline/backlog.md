@@ -20,6 +20,14 @@ Findings deferred at ticket close, and questions for later tickets. Add the tick
 - 001: `.gitignore` ignores `*.elf` and `*.nro`, which would also hide built test fixtures. Add an exception for
   the fixtures folder when 020 adds the first one.
 
+## From 011
+- `tools/triangle-reference.py`: `assert_samples` uses `assert`, so `check` on a tiny image with a sample near an edge
+  ends in a traceback; make it print `triangle-reference: <reason>` and exit 2.
+- 012: make one shared RSX video module from `apps/hello/source/video.c` and `apps/triangle/source/video.c`.
+- A Mac recipe in the repo: the Dockerfile and volume setup that run the agent lanes on the owner's Mac (x86-64
+  Ubuntu 24.04 under OrbStack, SDK host tools wrapped with `qemu-x86_64 -cpu max`), and a way to read a frame back
+  from RPCS3 (its "Write Color Buffers" setting plus a TTY pixel dump) so agents can check pictures without a screen.
+
 ## Decided
 - 001 (decided at 003's close): the owner gives check results in the chat; the main session writes them into the
   ticket's report on its branch (the pull request stays open, so the ticket stays In review), and the close copies

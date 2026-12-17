@@ -1,0 +1,7 @@
+triangle: start
+triangle: frame 60
+triangle: frame 120
+triangle: frame 180
+triangle: frame 240
+triangle: frame 300
+triangle: done after 300 frames
