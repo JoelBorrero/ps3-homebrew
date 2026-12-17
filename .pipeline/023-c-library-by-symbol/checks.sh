@@ -25,8 +25,8 @@ CFLAGS_A64="-std=c11 -O2 -ffreestanding -nostdlib -static -no-pie -fno-stack-pro
 # decision 7: the FP programs drop -mgeneral-regs-only and add -fno-math-errno; cvec is built at -O3
 CFLAGS_FP="-std=c11 -O2 -ffreestanding -nostdlib -static -no-pie -fno-stack-protector -fno-math-errno -mbranch-protection=none -fno-pic -Wl,--build-id=none"
 # 023 decision 8: statically linked glibc programs, with a linker map
-CFLAGS_LIBC="-std=c11 -O2 -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0 -fno-stack-protector -mbranch-protection=none -fno-pic"
-LIBNAMES="printf fprintf snprintf sprintf puts putchar fputs fputc fflush malloc calloc realloc free memcpy memmove memset
+CFLAGS_LIBC="-std=c11 -O2 -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0 -fno-stack-protector -mbranch-protection=none -fno-pic -fno-tree-vectorize"
+LIBNAMES="printf fprintf snprintf sprintf puts putchar fputs fputc fwrite fflush malloc calloc realloc free memcpy memmove memset
   memcmp memchr strlen strcmp strncmp strcpy strncpy strcat strchr strrchr strstr atoi strtol strtoul qsort exit
   __errno_location"
 L=$(mktemp -d /var/tmp/checks023.XXXXXX)
@@ -73,9 +73,12 @@ for p in $PROGS; do
 done
 python3 -c 'import py_compile, sys; py_compile.compile(sys.argv[1], cfile=sys.argv[2], doraise=True)' "$PY" "$L/r.pyc" \
   2> "$L/pyc.log" || bad "$PY does not compile (log: $L/pyc.log)"
-grep -hE '^[[:space:]]*#[[:space:]]*include' $RT/guest.h $RT/runtime.c \
-  | grep -vE '#[[:space:]]*include[[:space:]]*(<(stdint|stdio|stdlib|string|unistd)\.h>|"guest\.h")' \
-  | grep -q . && bad "the runtime includes headers other than stdint, stdio, stdlib, string, unistd and guest.h"
+grep -hE '^[[:space:]]*#[[:space:]]*include' $RT/*.c $RT/*.h \
+  | grep -vE '#[[:space:]]*include[[:space:]]*(<(stdint|stdio|stdlib|string|unistd)\.h>|"[a-z_]+\.[ch]")' \
+  | grep -q . && bad "the runtime includes headers other than stdint, stdio, stdlib, string, unistd and its own files"
+# 023 decision 4: no format literal the PS3's newlib printf lacks
+grep -nE '"[^"]*%[-+ #0-9.*]*(hh|z|t|j|L|[FpaA])[^"]*"' $RT/*.c $RT/*.h > "$L/fmtlit.txt" 2> /dev/null
+test -s "$L/fmtlit.txt" && bad "the runtime has format literals with hh, z, t, j, L, %F, %p or %a: $(cut -d: -f1,2 "$L/fmtlit.txt" | tr '\n' ' ')"
 python3 - translator tests/translator > "$L/ldbl.txt" << 'EOFLD'
 import os, re, sys
 for top in sys.argv[1:]:
@@ -376,9 +379,9 @@ fi
 # 4d. C library (023)
 printf '%s\n' $LIBNAMES | sort > "$L/lib.want"
 python3 "$PY" --lib-list > "$L/lib.got" 2> "$L/lib.err" || bad "recomp.py --lib-list failed"
-sort "$L/lib.got" | cmp -s - "$L/lib.want" || bad "recomp.py --lib-list is not the 33 names of decision 3"
+sort "$L/lib.got" | cmp -s - "$L/lib.want" || bad "recomp.py --lib-list is not the 34 names of decision 3"
 awk '/^<!-- lib-list -->$/ {on=1; next} /^<!-- \/lib-list -->$/ {on=0} on && !/^```/ && NF' docs/translator.md | sort > "$L/lib.docs"
-cmp -s "$L/lib.docs" "$L/lib.want" || bad "the docs' wrapper list is not the 33 names of decision 3"
+cmp -s "$L/lib.docs" "$L/lib.want" || bad "the docs' wrapper list is not the 34 names of decision 3"
 : > "$L/libcalls.all"
 for p in $LPROGS; do
   test -s "$L/$p.elf.map" || { bad "no map for $p"; continue; }
@@ -386,7 +389,17 @@ for p in $LPROGS; do
   python3 "$PY" --functions "$L/$p.elf" --map "$L/$p.elf.map" > "$L/fn-$p.txt" 2>&1 || bad "--functions failed on $p"
   cmp -s "$L/own-$p.txt" "$L/fn-$p.txt" || bad "--functions on $p is not exactly the program's own functions"
   python3 "$PY" --lib-calls "$L/$p.elf" --map "$L/$p.elf.map" >> "$L/libcalls.all" 2>&1 || bad "--lib-calls failed on $p"
-  test "$(wc -c < "$TT/generated/$p.c")" -lt 400000 || bad "$TT/generated/$p.c is 400 KB or more: library code was translated"
+  test "$(wc -c < "$TT/generated/$p.c")" -lt 1000000 || bad "$TT/generated/$p.c is 1 MB or more (decision 11)"
+  words=$(aarch64-linux-gnu-readelf -SW "$L/$p.elf.o" | python3 -c '
+import re, sys
+n = 0
+for l in sys.stdin:
+    m = re.match(r"\s*\[\s*\d+\]\s+(\S+)\s+(\S+)\s+\S+\s+\S+\s+([0-9a-f]+)\s+\S+\s+([A-Z]*)", l)
+    if m and m.group(2) == "PROGBITS" and "X" in m.group(4):
+        n += int(m.group(3), 16) // 4
+print(n)')
+  cases=$(grep -cE 'case UINT64_C\(0x[0-9a-f]+\):' "$TT/generated/$p.c")
+  test "$words" -gt 0 && test "$cases" = "$words" || bad "$TT/generated/$p.c has $cases case labels, not the $words code words of $p's own object"
   grep -qF "$L" "$TT/generated/$p.c" && bad "$TT/generated/$p.c contains a build path"
 done
 for n in $LIBNAMES; do grep -qx "$n" "$L/libcalls.all" || bad "no lane program calls $n"; done
@@ -457,7 +470,7 @@ else
 fi
 
   # the runtime itself: only rt_ names and the C library calls 020 and 021 already made
-  RTOK='^(rt_.*|write|exit|_exit|calloc|malloc|free|memcpy|memset|memmove|fprintf|printf|fputs|fflush|fwrite|snprintf|stderr|stdout|abort|_impure_ptr|__getreent|__fprintf_chk|__fwrite_chk|__stack_chk_.*|_GLOBAL_OFFSET_TABLE_|\.TOC\.)$'
+  RTOK='^(rt_.*|write|exit|_exit|calloc|malloc|free|memcpy|memset|memmove|memcmp|memchr|strlen|strcmp|strncmp|strcpy|strncpy|strcat|strchr|strrchr|strstr|fprintf|printf|fputs|fputc|fflush|fwrite|snprintf|stderr|stdout|abort|_impure_ptr|__getreent|__fprintf_chk|__fwrite_chk|__snprintf_chk|__memcpy_chk|__memmove_chk|__memset_chk|__strcpy_chk|__strncpy_chk|__strcat_chk|__stack_chk_.*|_GLOBAL_OFFSET_TABLE_|\.TOC\.)$'
   ( unset PS3DEV PSL1GHT; source tools/ps3dev-env.sh > /dev/null 2>&1; ppu-nm -u "$L/ppu-rt.o" ) 2> /dev/null \
     | awk '{print $NF}' | grep -vE "$RTOK" > "$L/ppu-und-rt.txt"
   test -s "$L/ppu-und-rt.txt" && bad "the ppu-gcc runtime object references: $(tr '\n' ' ' < "$L/ppu-und-rt.txt")"
