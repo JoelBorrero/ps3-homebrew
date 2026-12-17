@@ -23,19 +23,20 @@ lane builds it from `tests/ps3-emulator/hello_frames/Makefile`, which includes `
 notice a changed `HELLO_TEST_FRAMES`: run `make clean` before building with a different value.
 
 The code: `engine/src/segments.c` (portable C: which rectangles draw a number as seven-segment digits, tested on the
-host by `tests/host/segments_test.c`), `apps/hello/source/video.c` (RSX setup, double buffering, scissored
-clears; follows PSL1GHT's `rsxtest` sample) and `apps/hello/source/main.c` (the loop, pads, exit).
+host by `tests/host/segments_test.c`), `engine/ps3/video.c` (RSX setup, double buffering, scissored clears; follows
+PSL1GHT's `rsxtest` sample; shared with the other apps since 012, see [sprites-and-text.md](sprites-and-text.md))
+and `apps/hello/source/main.c` (the loop, pads, exit).
 
 ## What it shows
 
 A dark blue screen with the frame count in white seven-segment digits in the middle, each digit a tenth of the
 screen tall. The count goes up by one per flip, so about 60 a second at 60 Hz; the last digit changes too fast to
-read. The PS3 picks the first video mode the TV offers from 960x1080, 720p, 480 and 576 (as PSL1GHT's `rsxtest`
-does); in 960x1080 the picture is stretched sideways, so the digits look about twice as wide as tall. That is
-expected. It prints `hello: start`, `hello: frame <n>` every 60 frames and `hello: done after <n> frames` to the TTY.
+read. The PS3 picks the first video mode the TV offers from 720p, 960x1080, 480 and 576 (720p first since 012); in
+960x1080 the picture is stretched sideways, so the digits look about twice as wide as tall. That is expected. It prints `hello: start`, `hello: frame <n>` every 60 frames and `hello: done after <n> frames` to the TTY.
 
 It exits when START is pressed on any of up to 7 pads, or when Quit Game is chosen from the PS button menu. A START
-held at launch exits at once. CROSS does nothing (it is left for games). Nothing is drawn with shaders, text or
+held at launch exits at once. A setup failure prints `hello: error <what>` (for example
+`hello: error no usable video resolution`) and exits. CROSS does nothing (it is left for games). Nothing is drawn with shaders, text or
 assets; the screen is only rectangle clears.
 
 ## RPCS3 on the Mac

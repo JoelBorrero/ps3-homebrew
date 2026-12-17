@@ -1,3 +1,6 @@
+/* The PS3 video module shared by every app: RSX setup, double buffering, per-frame draw state and clears; see
+ * video.h. Follows PSL1GHT's rsxtest sample. Written for Hello PS3 (010), extended by First Triangle (011), moved here
+ * by 012. */
 #include "video.h"
 
 #include <malloc.h>
@@ -16,6 +19,7 @@
 #define LABEL_INDEX 255
 #define VIEWPORT_CLIPS 8
 
+static const char *program = "video";
 static gcmContextData *context;
 static int32_t screen_w, screen_h;
 static u32 color_pitch, depth_pitch, depth_offset;
@@ -32,7 +36,8 @@ static void wait_label(void) {
 }
 
 static int configure_video(void) {
-  static const u32 ids[] = {VIDEO_RESOLUTION_960x1080, VIDEO_RESOLUTION_720, VIDEO_RESOLUTION_480,
+  /* 1280x720 first, so an HDTV shows square pixels; 960x1080 is shown stretched 2:1 sideways. */
+  static const u32 ids[] = {VIDEO_RESOLUTION_720, VIDEO_RESOLUTION_960x1080, VIDEO_RESOLUTION_480,
                             VIDEO_RESOLUTION_576};
   videoResolution res;
   s32 id = 0, rc = -1;
@@ -43,13 +48,13 @@ static int configure_video(void) {
     if (rc == 0) break;
   }
   if (rc != 0) {
-    printf("triangle: error no usable video resolution\n");
+    printf("%s: error no usable video resolution\n", program);
     return -1;
   }
   videoConfiguration config = {(u8)id, VIDEO_BUFFER_FORMAT_XRGB, VIDEO_ASPECT_AUTO, {0, 0, 0, 0, 0, 0, 0, 0, 0},
                                (u32)res.width * 4};
   if (videoConfigure(VIDEO_PRIMARY, &config, NULL, 0) != 0) {
-    printf("triangle: error videoConfigure failed\n");
+    printf("%s: error videoConfigure failed\n", program);
     return -1;
   }
   screen_w = (int32_t)res.width;
@@ -82,14 +87,15 @@ static void set_render_target(u32 index) {
   rsxSetSurface(context, &sf);
 }
 
-int video_init(void) {
+int video_init(const char *name) {
+  if (name != NULL) program = name;
   void *host = memalign(HOST_ALIGNMENT, HOST_BUFFER_SIZE);
   if (host == NULL) {
-    printf("triangle: error out of memory for the RSX host buffer\n");
+    printf("%s: error out of memory for the RSX host buffer\n", program);
     return -1;
   }
   if (rsxInit(&context, COMMAND_BUFFER_SIZE, HOST_BUFFER_SIZE, host) != 0 || context == NULL) {
-    printf("triangle: error rsxInit failed\n");
+    printf("%s: error rsxInit failed\n", program);
     return -1;
   }
   if (configure_video() != 0) return -1;
@@ -106,7 +112,7 @@ int video_init(void) {
   for (u32 i = 0; i < BUFFER_COUNT; i++) {
     void *buf = rsxMemalign(64, (u32)screen_h * color_pitch);
     if (buf == NULL) {
-      printf("triangle: error out of RSX memory for a colour buffer\n");
+      printf("%s: error out of RSX memory for a colour buffer\n", program);
       return -1;
     }
     rsxAddressToOffset(buf, &color_offset[i]);
@@ -114,7 +120,7 @@ int video_init(void) {
   }
   void *depth = rsxMemalign(64, (u32)screen_h * depth_pitch);
   if (depth == NULL) {
-    printf("triangle: error out of RSX memory for the depth buffer\n");
+    printf("%s: error out of RSX memory for the depth buffer\n", program);
     return -1;
   }
   rsxAddressToOffset(depth, &depth_offset);
@@ -141,7 +147,7 @@ void video_begin_frame(void) {
   set_viewport();
   rsxSetColorMask(context, GCM_COLOR_MASK_R | GCM_COLOR_MASK_G | GCM_COLOR_MASK_B | GCM_COLOR_MASK_A);
   rsxSetShadeModel(context, GCM_SHADE_MODEL_SMOOTH);
-  /* Everything the triangle does not use is off explicitly: nothing ever clears the depth buffer. */
+  /* Fixed state, blending off: nothing ever clears the depth buffer. An app that blends turns it on after this. */
   rsxSetCullFaceEnable(context, GCM_FALSE);
   rsxSetDepthTestEnable(context, GCM_FALSE);
   rsxSetDepthWriteEnable(context, GCM_FALSE);
@@ -154,6 +160,19 @@ void video_clear_screen(uint32_t color) {
   rsxSetScissor(context, 0, 0, (u16)screen_w, (u16)screen_h);
   rsxSetClearColor(context, color);
   rsxClearSurface(context, CLEAR_COLOR);
+}
+
+void video_clear_rect(int32_t x, int32_t y, int32_t w, int32_t h, uint32_t color) {
+  int32_t x1 = x + w, y1 = y + h;
+  if (x < 0) x = 0;
+  if (y < 0) y = 0;
+  if (x1 > screen_w) x1 = screen_w;
+  if (y1 > screen_h) y1 = screen_h;
+  if (x1 <= x || y1 <= y) return;
+  rsxSetScissor(context, (u16)x, (u16)y, (u16)(x1 - x), (u16)(y1 - y));
+  rsxSetClearColor(context, color);
+  rsxClearSurface(context, CLEAR_COLOR);
+  rsxSetScissor(context, 0, 0, (u16)screen_w, (u16)screen_h);
 }
 
 void video_flip(void) {

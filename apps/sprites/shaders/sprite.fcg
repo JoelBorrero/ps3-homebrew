@@ -1,0 +1,8 @@
+// Sprites and Text fragment shader: the texel at the texture coordinates times the vertex colour (alpha included,
+// so the vertex alpha fades a sprite and a transparent texel leaves the pixel below).
+float4 main(float2 texcoord : TEXCOORD0,
+            float4 color : COLOR,
+            uniform sampler2D texture) : COLOR
+{
+  return tex2D(texture, texcoord) * color;
+}

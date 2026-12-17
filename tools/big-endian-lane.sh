@@ -5,7 +5,12 @@
 # A test is a .c file, or a folder whose .c files are linked together. <test>.expected, when present, must equal
 # the program's output. Environment: BE_TESTS_DIR, BE_CC, BE_QEMU, BE_CFLAGS (after the default flags), BE_LDLIBS
 # (after the sources), BE_TIMEOUT (seconds, default 60). See docs/cross-toolchains.md.
+# A test may include engine .c files (with #include) and finds engine headers through -I <repo>/engine/include, the
+# repo being the folder above this script's own, as in the host lane.
 set -u
+
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
+repo=$(cd "$here/.." && pwd -P)
 
 CC=${BE_CC:-powerpc64-linux-gnu-gcc}
 QEMU=${BE_QEMU:-qemu-ppc64}
@@ -53,8 +58,8 @@ run_test() { # <test> -> prints PASS or FAIL, sets reason
   if [ "${#srcs[@]}" = 0 ]; then echo "FAIL $1 (missing)"; return 1; fi
   # BE_CFLAGS and BE_LDLIBS are split on spaces on purpose.
   # shellcheck disable=SC2086
-  if ! "$CC" -std=c11 -O2 -mcpu=cell -Wall -Wextra -Werror -static ${BE_CFLAGS:-} "${srcs[@]}" ${BE_LDLIBS:-} \
-    -o "$W/prog" > "$W/build.log" 2>&1; then
+  if ! "$CC" -std=c11 -O2 -mcpu=cell -Wall -Wextra -Werror -static -I "$repo/engine/include" ${BE_CFLAGS:-} \
+    "${srcs[@]}" ${BE_LDLIBS:-} -o "$W/prog" > "$W/build.log" 2>&1; then
     echo "FAIL $1 (build)"
     sed 's/^/    /' "$W/build.log"
     return 1

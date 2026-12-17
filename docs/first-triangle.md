@@ -23,8 +23,8 @@ lane builds it from `tests/ps3-emulator/triangle_frames/Makefile`, which include
 `TRIANGLE_TEST_FRAMES` left in your environment also makes a test build: unset it for the real one, and run
 `make clean` before building with a different value.
 
-The code: `apps/triangle/source/video.c` (RSX setup and double buffering copied from Hello PS3, plus the viewport and
-the fixed draw state), `apps/triangle/source/main.c` (shaders, vertices, the loop, pads, exit) and the two shaders
+The code: `engine/ps3/video.c` (RSX setup and double buffering, the viewport and the fixed draw state; shared with the
+other apps since 012, see [sprites-and-text.md](sprites-and-text.md)), `apps/triangle/source/main.c` (shaders, vertices, the loop, pads, exit) and the two shaders
 in `apps/triangle/shaders/`. The shader calls follow PSL1GHT's `rsxtest` sample.
 
 ## What it shows
@@ -33,8 +33,8 @@ in `apps/triangle/shaders/`. The shader calls follow PSL1GHT's `rsxtest` sample.
 
 The triangle's corners are fixed in clip space: top `(0, 0.6)` red, bottom left `(-0.6, -0.6)` green, bottom right
 `(0.6, -0.6)` blue. The viewport maps clip space to the whole screen (`x_px = (x + 1) / 2 * W`,
-`y_px = (1 - y) / 2 * H`), so the triangle fills the middle of the screen the same way in every video mode; in
-960x1080 the picture is stretched sideways, which is expected. The background is `0xff102040`, as in Hello PS3.
+`y_px = (1 - y) / 2 * H`), so the triangle fills the middle of the screen the same way in every video mode; 720p
+is tried first (since 012), and in 960x1080 the picture is stretched sideways, which is expected. The background is `0xff102040`, as in Hello PS3.
 
 It prints `triangle: start`, `triangle: frame <n>` every 60 frames and `triangle: done after <n> frames` to the TTY.
 It exits when START is pressed on any of up to 7 pads, or when Quit Game is chosen from the PS button menu. A setup

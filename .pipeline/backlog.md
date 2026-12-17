@@ -28,6 +28,17 @@ Findings deferred at ticket close, and questions for later tickets. Add the tick
   Ubuntu 24.04 under OrbStack, SDK host tools wrapped with `qemu-x86_64 -cpu max`), and a way to read a frame back
   from RPCS3 (its "Write Color Buffers" setting plus a TTY pixel dump) so agents can check pictures without a screen.
 
+## From 012
+- `apps/sprites/source/scene.c` and `tools/sprites-reference.py` both describe the scene; generate both from one
+  description (014's asset converter is a natural place) or compare them in a check.
+- `tools/sprites-reference.py check` samples block centres, so a picture shifted by one pixel passes; add samples
+  next to sprite and glyph edges when a ticket needs exact placement.
+- The owner's Mac lanes image now also installs the cross compilers (`tools/cross-setup.sh`'s packages); include that
+  in the Mac recipe item from 011.
+- Real-PS3 check for Sprites and Text (`docs/sprites-and-text.md`, item 7) once HEN is answered.
+- RPCS3 on the owner's Mac ran Sprites and Text at about 40 frames per second (25 ms a frame) with 50 us of CPU
+  work; look at where the time goes when a ticket needs 60 fps there.
+
 ## Decided
 - 001 (decided at 003's close): the owner gives check results in the chat; the main session writes them into the
   ticket's report on its branch (the pull request stays open, so the ticket stays In review), and the close copies
