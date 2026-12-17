@@ -27,9 +27,9 @@ include $(PSL1GHT)/ppu_rules
 #---------------------------------------------------------------------------------
 TARGET		:=	$(notdir $(CURDIR))
 BUILD		:=	build
-SOURCES		:=	$(TRIANGLE_DIR)/source
+SOURCES		:=	$(TRIANGLE_DIR)/source $(TRIANGLE_DIR)/../../engine/ps3
 SHADERS		:=	$(TRIANGLE_DIR)/shaders
-INCLUDES	:=	$(TRIANGLE_DIR)/source
+INCLUDES	:=	$(TRIANGLE_DIR)/source $(TRIANGLE_DIR)/../../engine/ps3
 
 TITLE		:=	First Triangle
 APPID		:=	HBKR00011

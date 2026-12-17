@@ -1,0 +1,9 @@
+sprites: start
+sprites: frame 60
+sprites: frame 120
+sprites: frame time recorded over 120 frames
+sprites: frame 180
+sprites: frame 240
+sprites: frame time recorded over 120 frames
+sprites: frame 300
+sprites: done after 300 frames

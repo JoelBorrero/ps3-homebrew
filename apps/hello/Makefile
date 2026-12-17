@@ -26,9 +26,9 @@ include $(PSL1GHT)/ppu_rules
 #---------------------------------------------------------------------------------
 TARGET		:=	$(notdir $(CURDIR))
 BUILD		:=	build
-SOURCES		:=	$(HELLO_DIR)/source $(HELLO_DIR)/../../engine/src
+SOURCES		:=	$(HELLO_DIR)/source $(HELLO_DIR)/../../engine/src $(HELLO_DIR)/../../engine/ps3
 DATA		:=
-INCLUDES	:=	$(HELLO_DIR)/../../engine/include
+INCLUDES	:=	$(HELLO_DIR)/../../engine/include $(HELLO_DIR)/../../engine/ps3
 
 TITLE		:=	Hello PS3
 APPID		:=	HBKR00010

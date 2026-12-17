@@ -10,7 +10,7 @@
 #include <sysutil/sysutil.h>
 
 #include "engine/segments.h"
-#include "video.h"
+#include "video.h" /* engine/ps3/video.h */
 
 #define BACKGROUND 0xff102040u /* dark blue */
 #define DIGITS 0xffffffffu     /* white */
@@ -52,7 +52,7 @@ int main(void) {
 
   printf("hello: start\n");
   fflush(stdout);
-  if (video_init() != 0) {
+  if (video_init("hello") != 0) {
     fflush(stdout);
     sysProcessExit(1);
   }

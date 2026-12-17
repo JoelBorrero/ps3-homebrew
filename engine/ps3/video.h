@@ -1,15 +1,16 @@
-/* Video setup, double buffering and per-frame draw state for the First Triangle program. Starts as a copy of
- * apps/hello/source/video.c, extended for drawing (viewport, fixed render state); follows PSL1GHT's rsxtest sample.
+/* The PS3 video module shared by Hello PS3, First Triangle and Sprites and Text (PS3 only; portable engine code is in
+ * engine/src). Video setup, double buffering, per-frame draw state and clears; follows PSL1GHT's rsxtest sample.
  * Byte order: nothing here crosses machines; the PPU and the RSX are both big-endian. */
-#ifndef TRIANGLE_VIDEO_H
-#define TRIANGLE_VIDEO_H
+#ifndef ENGINE_PS3_VIDEO_H
+#define ENGINE_PS3_VIDEO_H
 
 #include <stdint.h>
 
 #include <rsx/rsx.h>
 
-/* Picks a resolution, sets up the RSX and two buffers. Returns 0, or -1 (after printing why) on failure. */
-int video_init(void);
+/* Picks the first available resolution of 1280x720, 960x1080, 720x480 and 720x576, sets up the RSX and two buffers.
+ * Returns 0, or -1 after printing "<name>: error <what>" on failure. */
+int video_init(const char *name);
 
 int32_t video_width(void);
 int32_t video_height(void);
@@ -24,6 +25,10 @@ void video_begin_frame(void);
 
 /* Clears the colour of the whole screen (not depth or stencil) to a 0xAARRGGBB colour. */
 void video_clear_screen(uint32_t color);
+
+/* Clears the colour of one rectangle, clipped to the screen, to a 0xAARRGGBB colour; the scissor is the whole
+ * screen again afterwards. */
+void video_clear_rect(int32_t x, int32_t y, int32_t w, int32_t h, uint32_t color);
 
 /* Shows the frame and waits for the previous flip. */
 void video_flip(void);

@@ -20,7 +20,7 @@
 #include "triangle_fpo.h"
 #include "triangle_vpo.h"
 
-#include "video.h"
+#include "video.h" /* engine/ps3/video.h */
 
 #define BACKGROUND 0xff102040u /* dark blue, as in Hello PS3 */
 #define PADS 7
@@ -130,7 +130,7 @@ int main(void) {
 
   printf("triangle: start\n");
   fflush(stdout);
-  if (video_init() != 0 || triangle_init() != 0) {
+  if (video_init("triangle") != 0 || triangle_init() != 0) {
     fflush(stdout);
     sysProcessExit(1);
   }
