@@ -1,0 +1,6 @@
+// Split-Screen fragment shader: the lit vertex colour. Every face is flat (its vertices share one colour), so the
+// interpolation cannot change it.
+float4 main(float4 color : COLOR) : COLOR
+{
+  return color;
+}

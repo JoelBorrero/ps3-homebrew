@@ -1,0 +1,8 @@
+split: start
+split: viewports 4
+split: frame 60
+split: frame 120
+split: frame 180
+split: frame 240
+split: frame 300
+split: done after 300 frames

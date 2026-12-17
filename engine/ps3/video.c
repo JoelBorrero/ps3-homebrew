@@ -1,6 +1,6 @@
 /* The PS3 video module shared by every app: RSX setup, double buffering, per-frame draw state and clears; see
  * video.h. Follows PSL1GHT's rsxtest sample. Written for Hello PS3 (010), extended by First Triangle (011), moved here
- * by 012. */
+ * by 012; per-viewport drawing for split-screen added by 016. */
 #include "video.h"
 
 #include <malloc.h>
@@ -139,6 +139,22 @@ static void set_viewport(void) {
   const f32 offset[4] = {w * 0.5f, h * 0.5f, 0.5f, 0.0f};
   rsxSetViewport(context, 0, 0, (u16)screen_w, (u16)screen_h, 0.0f, 1.0f, scale, offset);
   for (u8 i = 0; i < VIEWPORT_CLIPS; i++) rsxSetViewportClip(context, i, (u16)screen_w, (u16)screen_h);
+}
+
+void video_set_viewport(int32_t x, int32_t y, int32_t w, int32_t h) {
+  /* Clip space to the rectangle: x_px = x + (x_ndc + 1) / 2 * w, y_px = y + (1 - y_ndc) / 2 * h, y top-down like the
+   * scissor (not the bottom-up recipe in PSL1GHT's header, which would swap the top and bottom players). Only the
+   * viewport and the scissor change; the clips stay the whole screen (see video.h). */
+  const f32 fw = (f32)w, fh = (f32)h;
+  const f32 scale[4] = {fw * 0.5f, fh * -0.5f, 0.5f, 0.0f};
+  const f32 offset[4] = {(f32)x + fw * 0.5f, (f32)y + fh * 0.5f, 0.5f, 0.0f};
+  rsxSetViewport(context, (u16)x, (u16)y, (u16)w, (u16)h, 0.0f, 1.0f, scale, offset);
+  rsxSetScissor(context, (u16)x, (u16)y, (u16)w, (u16)h);
+}
+
+void video_reset_viewport(void) {
+  rsxSetScissor(context, 0, 0, (u16)screen_w, (u16)screen_h);
+  set_viewport();
 }
 
 void video_begin_frame(void) {
