@@ -501,7 +501,7 @@ L_40019c:
   /* 4001a0: 9a958280  csel x0, x20, x21, hi */
 L_4001a0:
   {
-    cpu->x[0] = (cpu->c && !cpu->z) ? cpu->x[20] : (cpu->x[21]);
+    cpu->x[0] = (cpu->cf && !cpu->zf) ? cpu->x[20] : (cpu->x[21]);
   }
   /* 4001a4: 940000cf  bl 0x4004e0 */
 L_4001a4:
@@ -517,7 +517,7 @@ L_4001a8:
   /* 4001ac: 54fffee1  b.ne 0x400188 */
 L_4001ac:
   {
-    if (!cpu->z)
+    if (!cpu->zf)
       goto L_400188;
   }
   /* 4001b0: 94000150  bl 0x4006f0 */
@@ -603,7 +603,7 @@ L_4001d0:
   /* 4001d4: 540000a8  b.hi 0x4001e8 */
 L_4001d4:
   {
-    if ((cpu->c && !cpu->z))
+    if ((cpu->cf && !cpu->zf))
       goto L_4001e8;
   }
   /* 4001d8: 90000001  adrp x1, 0x400000 */
@@ -931,7 +931,7 @@ L_400234:
   /* 400238: 54000149  b.ls 0x400260 */
 L_400238:
   {
-    if (!(cpu->c && !cpu->z))
+    if (!(cpu->cf && !cpu->zf))
       goto L_400260;
   }
   /* 40023c: 90000000  adrp x0, 0x400000 */
@@ -1946,16 +1946,16 @@ L_400518:
   /* 40051c: 7a4a1824  ccmp w1, #10, #4, ne */
 L_40051c:
   {
-    if (!cpu->z)
+    if (!cpu->zf)
       (void)g_adc32(cpu, (uint32_t)cpu->x[1], 0xfffffff5u, 1);
     else {
-      cpu->n = 0; cpu->z = 1; cpu->c = 0; cpu->v = 0;
+      cpu->nf = 0; cpu->zf = 1; cpu->cf = 0; cpu->vf = 0;
     }
   }
   /* 400520: 54fffee1  b.ne 0x4004fc */
 L_400520:
   {
-    if (!cpu->z)
+    if (!cpu->zf)
       goto L_4004fc;
   }
   /* 400524: b40001c2  cbz x2, 0x40055c */
@@ -1988,7 +1988,7 @@ L_400534:
   /* 400538: 54000129  b.ls 0x40055c */
 L_400538:
   {
-    if (!(cpu->c && !cpu->z))
+    if (!(cpu->cf && !cpu->zf))
       goto L_40055c;
   }
   /* 40053c: cb030042  sub x2, x2, x3, lsl #0 */
@@ -2029,7 +2029,7 @@ L_400554:
   /* 400558: 54fffecc  b.gt 0x400530 */
 L_400558:
   {
-    if ((!cpu->z && cpu->n == cpu->v))
+    if ((!cpu->zf && cpu->nf == cpu->vf))
       goto L_400530;
   }
   /* 40055c: 394000c1  ldrb w1, [x6] */
@@ -2213,7 +2213,7 @@ L_4005b0:
   /* 4005b4: 54fffe68  b.hi 0x400580 */
 L_4005b4:
   {
-    if ((cpu->c && !cpu->z))
+    if ((cpu->cf && !cpu->zf))
       goto L_400580;
   }
   /* 4005b8: f00000e4  adrp x4, 0x41f000 */
@@ -2298,16 +2298,16 @@ L_4005f0:
   /* 4005f4: 7a4a1804  ccmp w0, #10, #4, ne */
 L_4005f4:
   {
-    if (!cpu->z)
+    if (!cpu->zf)
       (void)g_adc32(cpu, (uint32_t)cpu->x[0], 0xfffffff5u, 1);
     else {
-      cpu->n = 0; cpu->z = 1; cpu->c = 0; cpu->v = 0;
+      cpu->nf = 0; cpu->zf = 1; cpu->cf = 0; cpu->vf = 0;
     }
   }
   /* 4005f8: 54fffea1  b.ne 0x4005cc */
 L_4005f8:
   {
-    if (!cpu->z)
+    if (!cpu->zf)
       goto L_4005cc;
   }
   /* 4005fc: b40001c2  cbz x2, 0x400634 */
@@ -2340,7 +2340,7 @@ L_40060c:
   /* 400610: 54000129  b.ls 0x400634 */
 L_400610:
   {
-    if (!(cpu->c && !cpu->z))
+    if (!(cpu->cf && !cpu->zf))
       goto L_400634;
   }
   /* 400614: cb030042  sub x2, x2, x3, lsl #0 */
@@ -2381,7 +2381,7 @@ L_40062c:
   /* 400630: 54fffecc  b.gt 0x400608 */
 L_400630:
   {
-    if ((!cpu->z && cpu->n == cpu->v))
+    if ((!cpu->zf && cpu->nf == cpu->vf))
       goto L_400608;
   }
   /* 400634: f900009f  str xzr, [x4] */
@@ -2520,7 +2520,7 @@ L_400674:
   /* 400678: 540003a0  b.eq 0x4006ec */
 L_400678:
   {
-    if (cpu->z)
+    if (cpu->zf)
       goto L_4006ec;
   }
   /* 40067c: f9400083  ldr x3, [x4] */
@@ -2568,16 +2568,16 @@ L_400698:
   /* 40069c: 7a4a1824  ccmp w1, #10, #4, ne */
 L_40069c:
   {
-    if (!cpu->z)
+    if (!cpu->zf)
       (void)g_adc32(cpu, (uint32_t)cpu->x[1], 0xfffffff5u, 1);
     else {
-      cpu->n = 0; cpu->z = 1; cpu->c = 0; cpu->v = 0;
+      cpu->nf = 0; cpu->zf = 1; cpu->cf = 0; cpu->vf = 0;
     }
   }
   /* 4006a0: 54fffe81  b.ne 0x400670 */
 L_4006a0:
   {
-    if (!cpu->z)
+    if (!cpu->zf)
       goto L_400670;
   }
   /* 4006a4: b40001c2  cbz x2, 0x4006dc */
@@ -2610,7 +2610,7 @@ L_4006b4:
   /* 4006b8: 54000129  b.ls 0x4006dc */
 L_4006b8:
   {
-    if (!(cpu->c && !cpu->z))
+    if (!(cpu->cf && !cpu->zf))
       goto L_4006dc;
   }
   /* 4006bc: cb030042  sub x2, x2, x3, lsl #0 */
@@ -2651,7 +2651,7 @@ L_4006d4:
   /* 4006d8: 54fffecc  b.gt 0x4006b0 */
 L_4006d8:
   {
-    if ((!cpu->z && cpu->n == cpu->v))
+    if ((!cpu->zf && cpu->nf == cpu->vf))
       goto L_4006b0;
   }
   /* 4006dc: 510010c6  sub w6, w6, #0x4 */
@@ -2673,7 +2673,7 @@ L_4006e4:
   /* 4006e8: 54fffca1  b.ne 0x40067c */
 L_4006e8:
   {
-    if (!cpu->z)
+    if (!cpu->zf)
       goto L_40067c;
   }
   /* 4006ec: d65f03c0  ret x30 */
@@ -2787,7 +2787,7 @@ L_400720:
   /* 400724: 54000129  b.ls 0x400748 */
 L_400724:
   {
-    if (!(cpu->c && !cpu->z))
+    if (!(cpu->cf && !cpu->zf))
       goto L_400748;
   }
   /* 400728: cb030042  sub x2, x2, x3, lsl #0 */
@@ -2828,7 +2828,7 @@ L_400740:
   /* 400744: 54fffecc  b.gt 0x40071c */
 L_400744:
   {
-    if ((!cpu->z && cpu->n == cpu->v))
+    if ((!cpu->zf && cpu->nf == cpu->vf))
       goto L_40071c;
   }
   /* 400748: f907f4df  str xzr, [x6, #4072] */
@@ -2937,7 +2937,7 @@ L_400778:
   /* 40077c: 54000129  b.ls 0x4007a0 */
 L_40077c:
   {
-    if (!(cpu->c && !cpu->z))
+    if (!(cpu->cf && !cpu->zf))
       goto L_4007a0;
   }
   /* 400780: cb030042  sub x2, x2, x3, lsl #0 */
@@ -2978,7 +2978,7 @@ L_400798:
   /* 40079c: 54fffecc  b.gt 0x400774 */
 L_40079c:
   {
-    if ((!cpu->z && cpu->n == cpu->v))
+    if ((!cpu->zf && cpu->nf == cpu->vf))
       goto L_400774;
   }
   /* 4007a0: f907f4df  str xzr, [x6, #4072] */
@@ -3050,7 +3050,7 @@ L_4007c4:
   /* 4007c8: 54ffff81  b.ne 0x4007b8 */
 L_4007c8:
   {
-    if (!cpu->z)
+    if (!cpu->zf)
       goto L_4007b8;
   }
   /* 4007cc: d65f03c0  ret x30 */
@@ -3096,7 +3096,7 @@ L_4007d0:
   /* 4007d4: 54000122  b.cs 0x4007f8 */
 L_4007d4:
   {
-    if (cpu->c)
+    if (cpu->cf)
       goto L_4007f8;
   }
   /* 4007d8: b40000e2  cbz x2, 0x4007f4 */
@@ -3133,7 +3133,7 @@ L_4007ec:
   /* 4007f0: 54ffff81  b.ne 0x4007e0 */
 L_4007f0:
   {
-    if (!cpu->z)
+    if (!cpu->zf)
       goto L_4007e0;
   }
   /* 4007f4: d65f03c0  ret x30 */
@@ -3146,7 +3146,7 @@ L_4007f4:
   /* 4007f8: 54ffffe9  b.ls 0x4007f4 */
 L_4007f8:
   {
-    if (!(cpu->c && !cpu->z))
+    if (!(cpu->cf && !cpu->zf))
       goto L_4007f4;
   }
   /* 4007fc: d1000443  sub x3, x2, #0x1 */
@@ -3186,7 +3186,7 @@ L_400814:
   /* 400818: 54ffff81  b.ne 0x400808 */
 L_400818:
   {
-    if (!cpu->z)
+    if (!cpu->zf)
       goto L_400808;
   }
   /* 40081c: d65f03c0  ret x30 */
@@ -3248,7 +3248,7 @@ L_400834:
   /* 400838: 54ffffc1  b.ne 0x400830 */
 L_400838:
   {
-    if (!cpu->z)
+    if (!cpu->zf)
       goto L_400830;
   }
   /* 40083c: d65f03c0  ret x30 */
@@ -3305,7 +3305,7 @@ L_40084c:
   /* 400850: 54000120  b.eq 0x400874 */
 L_400850:
   {
-    if (cpu->z)
+    if (cpu->zf)
       goto L_400874;
   }
   /* 400854: 38636805  ldrb w5, [x0, x3, lsl] */
@@ -3331,7 +3331,7 @@ L_400860:
   /* 400864: 54ffff40  b.eq 0x40084c */
 L_400864:
   {
-    if (cpu->z)
+    if (cpu->zf)
       goto L_40084c;
   }
   /* 400868: 12800000  movn w0, #0x0, lsl #0 */
@@ -3342,7 +3342,7 @@ L_400868:
   /* 40086c: 1a9f3400  csinc w0, w0, wzr, cc */
 L_40086c:
   {
-    cpu->x[0] = (uint32_t)(!cpu->c ? (uint32_t)cpu->x[0] : (0u + 1));
+    cpu->x[0] = (uint32_t)(!cpu->cf ? (uint32_t)cpu->x[0] : (0u + 1));
   }
   /* 400870: d65f03c0  ret x30 */
 L_400870:

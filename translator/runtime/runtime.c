@@ -147,3 +147,652 @@ _Noreturn void rt_bad_address(uint64_t addr, uint64_t pc)
           (unsigned long long)pc);
   rt_fatal();
 }
+
+/* ---------------------------------------------------------------------------------------------------------------
+ * Floating point (docs/translator.md, "Floating point and vectors"). FPCR = 0: round to nearest even, no
+ * flush-to-zero, no default-NaN mode; exception flags are not kept. Values are bits. Every helper takes the format
+ * as dbl (0 single, 1 double) and works on uint64_t; the exported rt_* functions are thin wrappers. NaN inputs are
+ * handled on the bits as the Arm pseudocode does; only non-NaN values reach host float or double arithmetic, whose
+ * IEEE round-to-nearest-even results are the Arm results, and a NaN it makes (an invalid operation) becomes the
+ * default NaN. No C maths library is used: square root is guarded on the value (so GCC needs no errno path), the
+ * FRINT family and the integer conversions work on the bits, and fused multiply-add is __builtin_fma only where the
+ * compiler has it as an instruction (__FP_FAST_FMA), otherwise an exact integer version below. */
+
+#define F_FB(dbl) ((dbl) ? 52u : 23u)                                         /* fraction bits */
+#define F_SIGN(dbl) ((dbl) ? UINT64_C(0x8000000000000000) : UINT64_C(0x80000000))
+#define F_INF(dbl) ((dbl) ? UINT64_C(0x7ff0000000000000) : UINT64_C(0x7f800000))
+#define F_QBIT(dbl) ((dbl) ? UINT64_C(0x0008000000000000) : UINT64_C(0x00400000))
+#define F_DNAN(dbl) ((dbl) ? UINT64_C(0x7ff8000000000000) : UINT64_C(0x7fc00000))
+#define F_EMAX(dbl) ((dbl) ? 2047u : 255u)                                    /* all-ones exponent field */
+#define F_BIAS(dbl) ((dbl) ? 1023 : 127)
+#define F_QMIN(dbl) ((dbl) ? -1074 : -149)                                    /* exponent of the smallest subnormal */
+
+static int f_isnan(uint64_t x, int dbl)
+{
+  return (x & ~F_SIGN(dbl)) > F_INF(dbl);
+}
+
+static int f_issnan(uint64_t x, int dbl)
+{
+  return f_isnan(x, dbl) && !(x & F_QBIT(dbl));
+}
+
+static int f_isinf(uint64_t x, int dbl)
+{
+  return (x & ~F_SIGN(dbl)) == F_INF(dbl);
+}
+
+static int f_iszero(uint64_t x, int dbl)
+{
+  return (x & ~F_SIGN(dbl)) == 0;
+}
+
+/* FPProcessNaNs: a signalling NaN first (op1, then op2), quieted; then a quiet NaN (op1, then op2). */
+static int f_nan2(uint64_t a, uint64_t b, int dbl, uint64_t *r)
+{
+  if (f_issnan(a, dbl))
+    *r = a | F_QBIT(dbl);
+  else if (f_issnan(b, dbl))
+    *r = b | F_QBIT(dbl);
+  else if (f_isnan(a, dbl))
+    *r = a;
+  else if (f_isnan(b, dbl))
+    *r = b;
+  else
+    return 0;
+  return 1;
+}
+
+/* FPProcessNaNs3, in the operand order the caller gives. */
+static int f_nan3(uint64_t a, uint64_t b, uint64_t c, int dbl, uint64_t *r)
+{
+  if (f_issnan(a, dbl))
+    *r = a | F_QBIT(dbl);
+  else if (f_issnan(b, dbl))
+    *r = b | F_QBIT(dbl);
+  else if (f_issnan(c, dbl))
+    *r = c | F_QBIT(dbl);
+  else if (f_isnan(a, dbl))
+    *r = a;
+  else if (f_isnan(b, dbl))
+    *r = b;
+  else if (f_isnan(c, dbl))
+    *r = c;
+  else
+    return 0;
+  return 1;
+}
+
+static double h_d(uint64_t x)
+{
+  double d;
+  memcpy(&d, &x, 8);
+  return d;
+}
+
+static uint64_t h_bd(double d)
+{
+  uint64_t x;
+  memcpy(&x, &d, 8);
+  return x;
+}
+
+static float h_f(uint64_t x)
+{
+  uint32_t u = (uint32_t)x;
+  float f;
+  memcpy(&f, &u, 4);
+  return f;
+}
+
+static uint64_t h_bf(float f)
+{
+  uint32_t u;
+  memcpy(&u, &f, 4);
+  return u;
+}
+
+/* A host result that is a NaN came from an invalid operation on non-NaN inputs: the default NaN. */
+static uint64_t f_fix(uint64_t r, int dbl)
+{
+  return f_isnan(r, dbl) ? F_DNAN(dbl) : r;
+}
+
+enum { F_ADD, F_SUB, F_MUL, F_DIV };
+
+static uint64_t f_arith(int op, uint64_t a, uint64_t b, int dbl)
+{
+  uint64_t r;
+  if (f_nan2(a, b, dbl, &r))
+    return r;
+  if (dbl) {
+    double x = h_d(a), y = h_d(b);
+    r = h_bd(op == F_ADD ? x + y : op == F_SUB ? x - y : op == F_MUL ? x * y : x / y);
+  } else {
+    float x = h_f(a), y = h_f(b);
+    r = h_bf(op == F_ADD ? x + y : op == F_SUB ? x - y : op == F_MUL ? x * y : x / y);
+  }
+  return f_fix(r, dbl);
+}
+
+/* An unsigned key that orders non-NaN values as numbers (the two zeros are compared separately). */
+static uint64_t f_key(uint64_t x, int dbl)
+{
+  return (x & F_SIGN(dbl)) ? ~x & ((F_SIGN(dbl) << 1) - 1) : x | F_SIGN(dbl);
+}
+
+/* -1, 0 or 1 for non-NaN a <, ==, > b (-0 == +0). */
+static int f_cmp(uint64_t a, uint64_t b, int dbl)
+{
+  uint64_t ka, kb;
+  if (f_iszero(a, dbl) && f_iszero(b, dbl))
+    return 0;
+  ka = f_key(a, dbl);
+  kb = f_key(b, dbl);
+  return ka < kb ? -1 : ka > kb;
+}
+
+/* FPMax and FPMin: NaNs processed; the zeros ordered -0 < +0. */
+static uint64_t f_max(uint64_t a, uint64_t b, int dbl, int ismin)
+{
+  uint64_t r;
+  int c;
+  if (f_nan2(a, b, dbl, &r))
+    return r;
+  if (f_iszero(a, dbl) && f_iszero(b, dbl))
+    return ismin ? (a | b) : (a & b);
+  c = f_cmp(a, b, dbl);
+  if (ismin)
+    return c < 0 ? a : b;
+  return c > 0 ? a : b;
+}
+
+/* FPMaxNum and FPMinNum: one quiet NaN against a number is replaced by the infinity that loses. */
+static uint64_t f_maxnm(uint64_t a, uint64_t b, int dbl, int ismin)
+{
+  int qa = f_isnan(a, dbl) && !f_issnan(a, dbl), qb = f_isnan(b, dbl) && !f_issnan(b, dbl);
+  uint64_t loser = ismin ? F_INF(dbl) : (F_INF(dbl) | F_SIGN(dbl));
+  if (qa && !qb)
+    a = loser;
+  else if (!qa && qb)
+    b = loser;
+  return f_max(a, b, dbl, ismin);
+}
+
+/* ---- Exact arithmetic on unsigned 128-bit values (hi, lo), for rounding and the integer fused multiply-add. */
+typedef struct {
+  uint64_t hi, lo;
+} u128;
+
+static unsigned bitlen64(uint64_t x)
+{
+  unsigned n = 0;
+  while (x) {
+    x >>= 1;
+    n++;
+  }
+  return n;
+}
+
+static unsigned bitlen128(u128 x)
+{
+  return x.hi ? 64 + bitlen64(x.hi) : bitlen64(x.lo);
+}
+
+static u128 shr128(u128 x, unsigned s)
+{
+  u128 r;
+  if (s == 0)
+    return x;
+  if (s >= 128) {
+    r.hi = r.lo = 0;
+  } else if (s >= 64) {
+    r.hi = 0;
+    r.lo = x.hi >> (s - 64);
+  } else {
+    r.hi = x.hi >> s;
+    r.lo = (x.lo >> s) | (x.hi << (64 - s));
+  }
+  return r;
+}
+
+static u128 shl128(u128 x, unsigned s)
+{
+  u128 r;
+  if (s == 0)
+    return x;
+  if (s >= 128) {
+    r.hi = r.lo = 0;
+  } else if (s >= 64) {
+    r.lo = 0;
+    r.hi = x.lo << (s - 64);
+  } else {
+    r.lo = x.lo << s;
+    r.hi = (x.hi << s) | (x.lo >> (64 - s));
+  }
+  return r;
+}
+
+/* Whether any of bits [0, k) of x is set. */
+static int lowbits128(u128 x, unsigned k)
+{
+  if (k == 0)
+    return 0;
+  if (k >= 128)
+    return (x.hi | x.lo) != 0;
+  if (k >= 64)
+    return x.lo != 0 || (k > 64 && (x.hi << (128 - k)) != 0);
+  return (x.lo << (64 - k)) != 0;
+}
+
+/* Rounds sign * m * 2^e (m > 0) to nearest even in the format: subnormals and overflow to infinity included. */
+static uint64_t f_round(int sign, u128 m, int e, int dbl)
+{
+  unsigned fb = F_FB(dbl), len = bitlen128(m);
+  int t = e + (int)len - 1, qe = t - (int)fb, sh;
+  uint64_t q, ef, bits, s = sign ? F_SIGN(dbl) : 0;
+  if (qe < F_QMIN(dbl))
+    qe = F_QMIN(dbl);
+  sh = qe - e;
+  if (sh <= 0) {
+    q = shl128(m, (unsigned)-sh).lo; /* exact: at most fb + 1 bits */
+  } else {
+    unsigned u = (unsigned)sh;
+    int half = !lowbits128(shr128(m, u - 1), 1) ? 0 : 1, sticky = lowbits128(m, u - 1);
+    q = shr128(m, u).lo;
+    if (half && (sticky || (q & 1)))
+      q++;
+  }
+  ef = (uint64_t)(qe - F_QMIN(dbl));
+  if (ef >= F_EMAX(dbl))
+    return F_INF(dbl) | s;
+  bits = (ef << fb) + q;
+  if (bits >= F_INF(dbl))
+    return F_INF(dbl) | s;
+  return bits | s;
+}
+
+/* A finite nonzero value as m * 2^e with m normalised to 53 bits (bit 52 set). */
+static void f_unpack(uint64_t x, int dbl, uint64_t *m, int *e)
+{
+  unsigned fb = F_FB(dbl);
+  uint64_t frac = x & ((UINT64_C(1) << fb) - 1), ex = (x & ~F_SIGN(dbl)) >> fb;
+  uint64_t mm;
+  int ee;
+  if (ex == 0) {
+    mm = frac;
+    ee = 1 - F_BIAS(dbl) - (int)fb;
+  } else {
+    mm = frac | (UINT64_C(1) << fb);
+    ee = (int)ex - F_BIAS(dbl) - (int)fb;
+  }
+  while (!(mm >> 52)) {
+    mm <<= 1;
+    ee--;
+  }
+  *m = mm;
+  *e = ee;
+}
+
+#if !(defined(__FP_FAST_FMA) && defined(__FP_FAST_FMAF))
+/* Shift right with the lost bits ORed into bit 0 (sticky). */
+static u128 shr128_sticky(u128 x, unsigned s)
+{
+  int lost = lowbits128(x, s);
+  x = shr128(x, s);
+  x.lo |= (uint64_t)lost;
+  return x;
+}
+
+/* The 128-bit product of two 64-bit values, from 32-bit halves. */
+static u128 mul64x64(uint64_t a, uint64_t b)
+{
+  uint64_t al = a & 0xffffffffu, ah = a >> 32, bl = b & 0xffffffffu, bh = b >> 32;
+  uint64_t ll = al * bl, lh = al * bh, hl = ah * bl, hh = ah * bh;
+  uint64_t mid = (ll >> 32) + (lh & 0xffffffffu) + (hl & 0xffffffffu);
+  u128 r;
+  r.lo = (mid << 32) | (ll & 0xffffffffu);
+  r.hi = hh + (lh >> 32) + (hl >> 32) + (mid >> 32);
+  return r;
+}
+
+/* a + n * m rounded once, for finite nonzero a, n and m, on integers: the product (106 bits) and the addend are
+ * placed at bits 124 and up of 128-bit values, the one with the smaller exponent is shifted right with a sticky
+ * bit, and the exact sum or difference is rounded by f_round. The sticky bit keeps the result odd when bits were
+ * lost, so it can never look like a halfway case. */
+static uint64_t f_fma_int(uint64_t a, uint64_t n, uint64_t m, int dbl)
+{
+  uint64_t mn, mm, ma;
+  int en, em, ea, ep, ec, sp, sc, sx, sy, ex;
+  unsigned dsh;
+  u128 p, c, x, y, r;
+  f_unpack(n, dbl, &mn, &en);
+  f_unpack(m, dbl, &mm, &em);
+  f_unpack(a, dbl, &ma, &ea);
+  p = shl128(mul64x64(mn, mm), 20); /* [2^124, 2^126) */
+  ep = en + em - 20;
+  c.hi = ma << 8; /* ma << 72: [2^124, 2^125) */
+  c.lo = 0;
+  ec = ea - 72;
+  sp = ((n ^ m) & F_SIGN(dbl)) != 0;
+  sc = (a & F_SIGN(dbl)) != 0;
+  if (ep >= ec) {
+    x = p, sx = sp, y = c, sy = sc, ex = ep, dsh = (unsigned)(ep - ec);
+  } else {
+    x = c, sx = sc, y = p, sy = sp, ex = ec, dsh = (unsigned)(ec - ep);
+  }
+  y = shr128_sticky(y, dsh);
+  if (sx == sy) {
+    r.lo = x.lo + y.lo;
+    r.hi = x.hi + y.hi + (r.lo < x.lo);
+  } else {
+    if (y.hi > x.hi || (y.hi == x.hi && y.lo > x.lo)) {
+      u128 t = x;
+      x = y;
+      y = t;
+      sx = sy;
+    }
+    r.lo = x.lo - y.lo;
+    r.hi = x.hi - y.hi - (x.lo < y.lo);
+    if (r.hi == 0 && r.lo == 0)
+      return 0; /* an exact zero sum is +0 when rounding to nearest */
+  }
+  return f_round(sx, r, ex, dbl);
+}
+#endif
+
+/* FPMulAdd(addend, op1, op2). */
+static uint64_t f_muladd(uint64_t a, uint64_t n, uint64_t m, int dbl)
+{
+  uint64_t r;
+  int done = f_nan3(a, n, m, dbl, &r);
+  int infzero = (f_isinf(n, dbl) && f_iszero(m, dbl)) || (f_iszero(n, dbl) && f_isinf(m, dbl));
+  if (f_isnan(a, dbl) && !f_issnan(a, dbl) && infzero)
+    return F_DNAN(dbl);
+  if (done)
+    return r;
+  if (infzero)
+    return F_DNAN(dbl);
+#if !(defined(__FP_FAST_FMA) && defined(__FP_FAST_FMAF))
+  /* An infinite or zero product is exact, so one host addition rounds once. An infinite addend with a finite
+   * product is the result. A zero addend with a finite nonzero product: the product rounded once, with its sign. */
+  if (!(f_isinf(n, dbl) || f_isinf(m, dbl) || f_iszero(n, dbl) || f_iszero(m, dbl))) {
+    if (f_isinf(a, dbl))
+      return a;
+    if (f_iszero(a, dbl))
+      return f_fix(dbl ? h_bd(h_d(n) * h_d(m)) : h_bf(h_f(n) * h_f(m)), dbl);
+    return f_fma_int(a, n, m, dbl);
+  }
+  if (dbl)
+    return f_fix(h_bd(h_d(n) * h_d(m) + h_d(a)), dbl);
+  return f_fix(h_bf(h_f(n) * h_f(m) + h_f(a)), dbl);
+#else
+  if (dbl)
+    return f_fix(h_bd(__builtin_fma(h_d(n), h_d(m), h_d(a))), dbl);
+  return f_fix(h_bf(__builtin_fmaf(h_f(n), h_f(m), h_f(a))), dbl);
+#endif
+}
+
+/* noinline: inlined into a chunk with a single FSQRT, GCC keeps a call to libm's sqrt behind the guard (022 code
+ * review); out of line, the guard is enough on all three compilers and no maths library is needed. */
+__attribute__((noinline)) static uint64_t f_sqrt(uint64_t a, int dbl)
+{
+  if (f_isnan(a, dbl))
+    return f_issnan(a, dbl) ? a | F_QBIT(dbl) : a;
+  if (dbl) {
+    double x = h_d(a);
+    if (!(x >= 0)) /* below zero (-0 passes and gives -0) */
+      return F_DNAN(dbl);
+    return h_bd(__builtin_sqrt(x));
+  } else {
+    float x = h_f(a);
+    if (!(x >= 0))
+      return F_DNAN(dbl);
+    return h_bf(__builtin_sqrtf(x));
+  }
+}
+
+/* Whether to round the magnitude up by one unit: rbit is the first dropped bit, sticky any bit below it. */
+static int f_roundup(unsigned mode, int sign, uint64_t lsb, int rbit, int sticky)
+{
+  switch (mode) {
+  case 0: return rbit && (sticky || lsb);
+  case 1: return !sign && (rbit || sticky);
+  case 2: return sign && (rbit || sticky);
+  case 4: return rbit;
+  default: return 0;
+  }
+}
+
+/* FPRoundInt on the bits: the fraction bits below the binary point are cleared, and the magnitude rounded up by
+ * one unit of the integer part when the mode says so (a carry into the exponent is right). Keeps the sign. */
+static uint64_t f_rint(uint64_t a, unsigned mode, int dbl)
+{
+  unsigned fb = F_FB(dbl);
+  uint64_t s = a & F_SIGN(dbl), mag = a & ~F_SIGN(dbl);
+  int ex;
+  if (f_isnan(a, dbl))
+    return f_issnan(a, dbl) ? a | F_QBIT(dbl) : a;
+  if (mag == 0 || mag == F_INF(dbl))
+    return a;
+  ex = (int)(mag >> fb) - F_BIAS(dbl);
+  if (ex >= (int)fb)
+    return a;
+  if (ex < 0) { /* |a| < 1: 0 or 1 */
+    int rbit = ex == -1, sticky = ex < -1 || (mag & ((UINT64_C(1) << fb) - 1)) != 0;
+    if (f_roundup(mode, s != 0, 0, rbit, sticky))
+      return s | ((uint64_t)F_BIAS(dbl) << fb);
+    return s;
+  } else {
+    unsigned k = fb - (unsigned)ex; /* fraction bits, 1 to fb */
+    uint64_t unit = UINT64_C(1) << k, fmask = unit - 1;
+    int rbit = (int)((mag >> (k - 1)) & 1), sticky = (mag & (fmask >> 1)) != 0;
+    uint64_t r = mag & ~fmask;
+    if (f_roundup(mode, s != 0, (mag >> k) & 1, rbit, sticky))
+      r += unit;
+    return s | r;
+  }
+}
+
+/* FPToFixed. */
+static uint64_t f_toint(uint64_t a, unsigned fbits, unsigned mode, unsigned flags, int dbl)
+{
+  int sign = (a & F_SIGN(dbl)) != 0, uns = flags & 1, is64 = (flags & 2) != 0, big = 0;
+  uint64_t m, v, lim;
+  int e;
+  if (f_isnan(a, dbl) || f_iszero(a, dbl))
+    return 0;
+  if (f_isinf(a, dbl)) {
+    big = 1;
+    v = 0;
+  } else {
+    f_unpack(a, dbl, &m, &e);
+    e += (int)fbits;
+    if (e >= 12) {
+      big = 1; /* at least 2^64 */
+      v = 0;
+    } else if (e >= 0) {
+      v = m << e;
+    } else {
+      unsigned s = (unsigned)-e;
+      int rbit = s - 1 < 64 ? (int)((m >> (s - 1)) & 1) : 0;
+      int sticky = s - 1 >= 64 ? 1 : (s - 1 > 0 && (m << (64 - (s - 1))) != 0);
+      v = s < 64 ? m >> s : 0;
+      if (f_roundup(mode, sign, v & 1, rbit, sticky))
+        v++;
+    }
+  }
+  if (uns) {
+    lim = is64 ? UINT64_MAX : UINT64_C(0xffffffff);
+    if (sign)
+      return 0;
+    return big || v > lim ? lim : v;
+  }
+  lim = is64 ? UINT64_C(0x8000000000000000) : UINT64_C(0x80000000); /* magnitude of the most negative value */
+  if (sign)
+    v = big || v > lim ? lim : v;
+  else
+    v = big || v >= lim ? lim - 1 : v;
+  v = sign ? UINT64_C(0) - v : v;
+  return is64 ? v : v & 0xffffffffu;
+}
+
+/* FixedToFP. */
+static uint64_t f_fromint(uint64_t v, unsigned fbits, unsigned flags, int dbl)
+{
+  int uns = flags & 1, is64 = (flags & 2) != 0, sign = 0;
+  u128 m;
+  if (!is64)
+    v &= 0xffffffffu;
+  if (!uns && (v >> (is64 ? 63 : 31))) {
+    sign = 1;
+    v = (is64 ? UINT64_C(0) - v : (UINT64_C(0x100000000) - v));
+  }
+  if (v == 0)
+    return 0;
+  m.hi = 0;
+  m.lo = v;
+  return f_round(sign, m, -(int)fbits, dbl);
+}
+
+uint32_t rt_fadd_s(uint32_t a, uint32_t b) { return (uint32_t)f_arith(F_ADD, a, b, 0); }
+uint64_t rt_fadd_d(uint64_t a, uint64_t b) { return f_arith(F_ADD, a, b, 1); }
+uint32_t rt_fsub_s(uint32_t a, uint32_t b) { return (uint32_t)f_arith(F_SUB, a, b, 0); }
+uint64_t rt_fsub_d(uint64_t a, uint64_t b) { return f_arith(F_SUB, a, b, 1); }
+uint32_t rt_fmul_s(uint32_t a, uint32_t b) { return (uint32_t)f_arith(F_MUL, a, b, 0); }
+uint64_t rt_fmul_d(uint64_t a, uint64_t b) { return f_arith(F_MUL, a, b, 1); }
+uint32_t rt_fdiv_s(uint32_t a, uint32_t b) { return (uint32_t)f_arith(F_DIV, a, b, 0); }
+uint64_t rt_fdiv_d(uint64_t a, uint64_t b) { return f_arith(F_DIV, a, b, 1); }
+uint32_t rt_fmax_s(uint32_t a, uint32_t b) { return (uint32_t)f_max(a, b, 0, 0); }
+uint64_t rt_fmax_d(uint64_t a, uint64_t b) { return f_max(a, b, 1, 0); }
+uint32_t rt_fmin_s(uint32_t a, uint32_t b) { return (uint32_t)f_max(a, b, 0, 1); }
+uint64_t rt_fmin_d(uint64_t a, uint64_t b) { return f_max(a, b, 1, 1); }
+uint32_t rt_fmaxnm_s(uint32_t a, uint32_t b) { return (uint32_t)f_maxnm(a, b, 0, 0); }
+uint64_t rt_fmaxnm_d(uint64_t a, uint64_t b) { return f_maxnm(a, b, 1, 0); }
+uint32_t rt_fminnm_s(uint32_t a, uint32_t b) { return (uint32_t)f_maxnm(a, b, 0, 1); }
+uint64_t rt_fminnm_d(uint64_t a, uint64_t b) { return f_maxnm(a, b, 1, 1); }
+uint32_t rt_fmuladd_s(uint32_t a, uint32_t n, uint32_t m) { return (uint32_t)f_muladd(a, n, m, 0); }
+uint64_t rt_fmuladd_d(uint64_t a, uint64_t n, uint64_t m) { return f_muladd(a, n, m, 1); }
+uint32_t rt_fsqrt_s(uint32_t a) { return (uint32_t)f_sqrt(a, 0); }
+uint64_t rt_fsqrt_d(uint64_t a) { return f_sqrt(a, 1); }
+uint32_t rt_frint_s(uint32_t a, unsigned mode) { return (uint32_t)f_rint(a, mode, 0); }
+uint64_t rt_frint_d(uint64_t a, unsigned mode) { return f_rint(a, mode, 1); }
+
+uint64_t rt_fcvt_sd(uint32_t a)
+{
+  if (f_isnan(a, 0)) /* FPConvertNaN: quiet, the payload moved to the top of the fraction */
+    return ((uint64_t)(a >> 31) << 63) | UINT64_C(0x7ff8000000000000) | ((uint64_t)(a & 0x3fffffu) << 29);
+  return h_bd((double)h_f(a));
+}
+
+uint32_t rt_fcvt_ds(uint64_t a)
+{
+  if (f_isnan(a, 1))
+    return (uint32_t)((a >> 63) << 31) | 0x7fc00000u | (uint32_t)((a >> 29) & 0x3fffffu);
+  return (uint32_t)h_bf((float)h_d(a));
+}
+
+static uint32_t f_fcmp(uint64_t a, uint64_t b, int dbl)
+{
+  int c;
+  if (f_isnan(a, dbl) || f_isnan(b, dbl))
+    return 3;
+  c = f_cmp(a, b, dbl);
+  return c == 0 ? 6 : c < 0 ? 8 : 2;
+}
+
+uint32_t rt_fcmp_s(uint32_t a, uint32_t b) { return f_fcmp(a, b, 0); }
+uint32_t rt_fcmp_d(uint64_t a, uint64_t b) { return f_fcmp(a, b, 1); }
+uint64_t rt_fcvti_s(uint32_t a, unsigned fbits, unsigned mode, unsigned flags) { return f_toint(a, fbits, mode, flags, 0); }
+uint64_t rt_fcvti_d(uint64_t a, unsigned fbits, unsigned mode, unsigned flags) { return f_toint(a, fbits, mode, flags, 1); }
+uint32_t rt_icvtf_s(uint64_t v, unsigned fbits, unsigned flags) { return (uint32_t)f_fromint(v, fbits, flags, 0); }
+uint64_t rt_icvtf_d(uint64_t v, unsigned fbits, unsigned flags) { return f_fromint(v, fbits, flags, 1); }
+
+/* ---- The vector list's per-element operations. Element i of e bits is bits [i*e, i*e+e) of the 128-bit value:
+ * w[0] holds elements 0 to 64/e-1, w[1] the rest. */
+static uint64_t v_get(const uint64_t *w, unsigned i, unsigned e)
+{
+  unsigned per = 64 / e, sh = (i % per) * e;
+  uint64_t mask = e == 64 ? UINT64_MAX : (UINT64_C(1) << e) - 1;
+  return (w[i / per] >> sh) & mask;
+}
+
+static void v_set(uint64_t *w, unsigned i, unsigned e, uint64_t x)
+{
+  unsigned per = 64 / e, sh = (i % per) * e;
+  uint64_t mask = e == 64 ? UINT64_MAX : (UINT64_C(1) << e) - 1;
+  w[i / per] = (w[i / per] & ~(mask << sh)) | ((x & mask) << sh);
+}
+
+enum { V_ADD, V_SUB, V_MUL, V_CMGT, V_UMAX, V_FADD, V_FMUL };
+
+static void v_op3(int op, unsigned e, uint64_t *d, const uint64_t *n, const uint64_t *m)
+{
+  uint64_t r[2] = {0, 0};
+  unsigned i;
+  for (i = 0; i < 128 / e; i++) {
+    uint64_t a = v_get(n, i, e), b = v_get(m, i, e), x;
+    switch (op) {
+    case V_ADD: x = a + b; break;
+    case V_SUB: x = a - b; break;
+    case V_MUL: x = a * b; break;
+    case V_CMGT: x = (a ^ (UINT64_C(1) << (e - 1))) > (b ^ (UINT64_C(1) << (e - 1))) ? UINT64_MAX : 0; break;
+    case V_UMAX: x = a > b ? a : b; break;
+    case V_FADD: x = f_arith(F_ADD, a, b, 0); break;
+    default: x = f_arith(F_MUL, a, b, 0); break;
+    }
+    v_set(r, i, e, x);
+  }
+  d[0] = r[0];
+  d[1] = r[1];
+}
+
+void rt_v_add_16b(uint64_t *d, const uint64_t *n, const uint64_t *m) { v_op3(V_ADD, 8, d, n, m); }
+void rt_v_add_4s(uint64_t *d, const uint64_t *n, const uint64_t *m) { v_op3(V_ADD, 32, d, n, m); }
+void rt_v_sub_4s(uint64_t *d, const uint64_t *n, const uint64_t *m) { v_op3(V_SUB, 32, d, n, m); }
+void rt_v_mul_4s(uint64_t *d, const uint64_t *n, const uint64_t *m) { v_op3(V_MUL, 32, d, n, m); }
+void rt_v_cmgt_4s(uint64_t *d, const uint64_t *n, const uint64_t *m) { v_op3(V_CMGT, 32, d, n, m); }
+void rt_v_umax_16b(uint64_t *d, const uint64_t *n, const uint64_t *m) { v_op3(V_UMAX, 8, d, n, m); }
+void rt_v_fadd_4s(uint64_t *d, const uint64_t *n, const uint64_t *m) { v_op3(V_FADD, 32, d, n, m); }
+void rt_v_fmul_4s(uint64_t *d, const uint64_t *n, const uint64_t *m) { v_op3(V_FMUL, 32, d, n, m); }
+
+/* SHL: shift 0 to 31. */
+void rt_v_shl_4s(uint64_t *d, const uint64_t *n, unsigned shift)
+{
+  uint64_t r[2] = {0, 0};
+  unsigned i;
+  for (i = 0; i < 4; i++)
+    v_set(r, i, 32, v_get(n, i, 32) << shift);
+  d[0] = r[0];
+  d[1] = r[1];
+}
+
+/* SSHR: shift 1 to 32; 32 gives the sign in every bit. */
+void rt_v_sshr_4s(uint64_t *d, const uint64_t *n, unsigned shift)
+{
+  uint64_t r[2] = {0, 0};
+  unsigned i;
+  for (i = 0; i < 4; i++)
+    v_set(r, i, 32, g_asr32((uint32_t)v_get(n, i, 32), shift > 31 ? 31 : shift));
+  d[0] = r[0];
+  d[1] = r[1];
+}
+
+/* ADDV: the sum of the four elements, written to the S register (the rest zeroed). */
+void rt_v_addv_4s(uint64_t *d, const uint64_t *n)
+{
+  uint64_t s = v_get(n, 0, 32) + v_get(n, 1, 32) + v_get(n, 2, 32) + v_get(n, 3, 32);
+  d[0] = s & 0xffffffffu;
+  d[1] = 0;
+}
+
+/* FMUL (by element): each element of n times element index of m. */
+void rt_v_fmul_elem_4s(uint64_t *d, const uint64_t *n, const uint64_t *m, unsigned index)
+{
+  uint64_t r[2] = {0, 0}, b = v_get(m, index & 3, 32);
+  unsigned i;
+  for (i = 0; i < 4; i++)
+    v_set(r, i, 32, f_arith(F_MUL, v_get(n, i, 32), b, 0));
+  d[0] = r[0];
+  d[1] = r[1];
+}

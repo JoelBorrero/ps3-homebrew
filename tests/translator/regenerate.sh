@@ -13,11 +13,15 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
 repo=$(cd "$here/../.." && pwd -P)
 cd "$repo"
 
-ASM="arith logic muldiv branch loops memory calls"
-CPROGS="cfuncs cswitch cmem"
+ASM="arith logic muldiv branch loops memory calls fp simd"
+CPROGS="cfuncs cswitch cmem cfloat cvec"
 PROGS="$ASM $CPROGS"
-# The C test programs: freestanding, no C library, no FP or SIMD registers (docs/translator.md)
+# The C test programs: freestanding, no C library, no FP or SIMD registers (docs/translator.md). tiny.c and 021's
+# programs keep these flags.
 CFLAGS_A64="-std=c11 -O2 -ffreestanding -nostdlib -static -no-pie -fno-stack-protector -mgeneral-regs-only -mbranch-protection=none -fno-pic -Wl,--build-id=none"
+# The FP programs (ticket 022): FP and SIMD registers allowed, and -fno-math-errno so the maths builtins are single
+# instructions; cvec is built at -O3, which vectorises its loops.
+CFLAGS_FP="-std=c11 -O2 -ffreestanding -nostdlib -static -no-pie -fno-stack-protector -fno-math-errno -mbranch-protection=none -fno-pic -Wl,--build-id=none"
 for tool in aarch64-linux-gnu-gcc qemu-aarch64 python3; do
   command -v "$tool" > /dev/null 2>&1 || { echo "regenerate: $tool not found; run: bash tools/cross-setup.sh" >&2; exit 2; }
 done
@@ -33,8 +37,13 @@ for p in $PROGS; do
       # shellcheck disable=SC2086
       aarch64-linux-gnu-gcc $CFLAGS_A64 -I tests/translator/csrc -c -fno-builtin -fno-tree-loop-distribute-patterns \
         -o "$W/tiny.o" tests/translator/csrc/tiny.c
+      case "$p" in
+        cfloat) fl=$CFLAGS_FP ;;
+        cvec) fl="$CFLAGS_FP -O3" ;;
+        *) fl=$CFLAGS_A64 ;;
+      esac
       # shellcheck disable=SC2086
-      aarch64-linux-gnu-gcc $CFLAGS_A64 -I tests/translator/csrc -o "$W/$p.elf" "tests/translator/csrc/$p.c" "$W/tiny.o"
+      aarch64-linux-gnu-gcc $fl -I tests/translator/csrc -o "$W/$p.elf" "tests/translator/csrc/$p.c" "$W/tiny.o"
       ;;
     *)
       aarch64-linux-gnu-gcc -nostdlib -static -no-pie -Wl,--build-id=none -I tests/translator -o "$W/$p.elf" \

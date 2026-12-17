@@ -3,6 +3,7 @@
 
   recomp.py <in.elf> <out.c>             translate a static, non-PIE ARM64 ELF executable into C
   recomp.py --stats <in.elf>             list the supported instruction kinds it uses, then 'unsupported: <n>'
+  recomp.py --vector-list                print the vector list: the Advanced SIMD entries supported, as --stats names them
   recomp.py --raw <in.bin> <hex base> <out.c>
                                          (tests) translate a file of little-endian words as code at that address
 
@@ -203,9 +204,9 @@ def wr(sf, d, expr, sp=False, side=False):
 
 
 COND_NAMES = ['eq', 'ne', 'cs', 'cc', 'mi', 'pl', 'vs', 'vc', 'hi', 'ls', 'ge', 'lt', 'gt', 'le', 'al', 'nv']
-COND_C = ['cpu->z', '!cpu->z', 'cpu->c', '!cpu->c', 'cpu->n', '!cpu->n', 'cpu->v', '!cpu->v',
-          '(cpu->c && !cpu->z)', '!(cpu->c && !cpu->z)', '(cpu->n == cpu->v)', '(cpu->n != cpu->v)',
-          '(!cpu->z && cpu->n == cpu->v)', '!(!cpu->z && cpu->n == cpu->v)', '1', '1']
+COND_C = ['cpu->zf', '!cpu->zf', 'cpu->cf', '!cpu->cf', 'cpu->nf', '!cpu->nf', 'cpu->vf', '!cpu->vf',
+          '(cpu->cf && !cpu->zf)', '!(cpu->cf && !cpu->zf)', '(cpu->nf == cpu->vf)', '(cpu->nf != cpu->vf)',
+          '(!cpu->zf && cpu->nf == cpu->vf)', '!(!cpu->zf && cpu->nf == cpu->vf)', '1', '1']
 SHIFT_NAMES = ['lsl', 'lsr', 'asr', 'ror']
 EXT_NAMES = ['uxtb', 'uxth', 'uxtw', 'uxtx', 'sxtb', 'sxth', 'sxtw', 'sxtx']
 
@@ -318,9 +319,9 @@ def decode(w, pc):
         if op:
             b = '~%s' % b if sf else '(uint32_t)~%s' % b
         if s:
-            code = wr(sf, rd, '%s(cpu, %s, %s, cpu->c)' % (adc, a, b), side=True)
+            code = wr(sf, rd, '%s(cpu, %s, %s, cpu->cf)' % (adc, a, b), side=True)
         else:
-            code = wr(sf, rd, '%s + %s + cpu->c' % (a, b))
+            code = wr(sf, rd, '%s + %s + cpu->cf' % (a, b))
         text = '%s %s, %s, %s' % (name.lower(), rname(sf, rd), rname(sf, rn), rname(sf, rm))
         return Insn(name, W_(sf), 'reg', text, [code])
 
@@ -498,7 +499,7 @@ def decode(w, pc):
         if op:
             b = cst(sf, ~rm) if isimm else ('~%s' % b if sf else '(uint32_t)~%s' % b)
         code = ['if (%s)' % COND_C[cond], '  (void)%s(cpu, %s, %s, %d);' % (adc, rd_(sf, rn), b, op), 'else {',
-                '  cpu->n = %d; cpu->z = %d; cpu->c = %d; cpu->v = %d;' % (nzcv >> 3, (nzcv >> 2) & 1,
+                '  cpu->nf = %d; cpu->zf = %d; cpu->cf = %d; cpu->vf = %d;' % (nzcv >> 3, (nzcv >> 2) & 1,
                                                                         (nzcv >> 1) & 1, nzcv & 1), '}']
         text = '%s %s, %s, #%d, %s' % (name.lower(), rname(sf, rn), ('#%d' % rm) if isimm else rname(sf, rm), nzcv,
                                        COND_NAMES[cond])
@@ -570,7 +571,13 @@ def decode(w, pc):
             return None
         return Insn('SVC', '-', 'imm', 'svc #0', ['rt_syscall(cpu, %s);' % cst(1, pc)])
 
-    # Loads and stores (general-purpose registers only; bit 26 set is FP/SIMD, ticket 022)
+    # Scalar floating point (bit 30 clear, bits 28 to 25 1111) and Advanced SIMD (bit 31 clear, bits 28 to 25 0111)
+    if w & 0x5e000000 == 0x1e000000:
+        return decode_fp(w, pc)
+    if w & 0x9e000000 == 0x0e000000:
+        return decode_simd(w, pc)
+
+    # Loads and stores (bit 26 set: the FP and SIMD registers)
     if w & 0x0a000000 == 0x08000000:
         return decode_ldst(w, pc)
 
@@ -637,7 +644,7 @@ def mem_insn(name, width, form, rt_text, rn, off, pc, body, wb):
 def decode_ldst(w, pc):
     size, v, rn, rt = w >> 30, (w >> 26) & 1, (w >> 5) & 0x1f, w & 0x1f
     if v:
-        return None
+        return decode_ldst_fp(w, pc)
 
     # Load/store ordered: LDAR and STLR (o2 = 1, o1 = 0, o0 = 1; Rs and Rt2 should be ones). One thread, so they
     # are plain loads and stores. Exclusives, LDLAR/STLLR and compare-and-swap are unsupported.
@@ -737,6 +744,435 @@ def decode_ldst(w, pc):
         return Insn(name, width, 'reg-%s%s' % (REG_EXT[option], '-s' if s else ''), text,
                     [access(spec, rt, '%s + %s' % (rd_(1, rn, sp=True), offs), pc)])
     return mem_insn(name, width, form, rt_text, rn, off, pc, lambda a: [access(spec, rt, a, pc)], wb)
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Floating point and SIMD (ticket 022; docs/translator.md, "Floating point and vectors")
+
+# The vector list: every Advanced SIMD instruction outside the scalar FP set and the FP loads and stores is supported
+# only if its '--stats' line is here. Each entry is implemented per element as the pseudocode says.
+VECTOR_LIST = ['ADD 16B vec', 'ADD 4S vec', 'ADDV 4S across', 'AND 16B vec', 'BIT 16B vec', 'BSL 16B vec',
+               'CMGT 4S vec', 'EOR 16B vec', 'FADD 4S vec', 'FMUL 4S elem', 'FMUL 4S vec', 'MOVI 1D imm',
+               'MOVI 2S imm', 'MOVI 4S imm', 'MUL 4S vec', 'ORN 16B vec', 'SHL 4S imm', 'SSHR 4S imm', 'SUB 4S vec',
+               'UMAX 16B vec']
+VECTOR_SET = frozenset(VECTOR_LIST)
+
+FSIGN = {'S': 0x80000000, 'D': 0x8000000000000000}
+FMASK = {'S': MASK32, 'D': MASK64}
+
+
+def fcst(sz, v):
+    return cst(sz == 'D', v)
+
+
+def vrd(sz, n):
+    """C expression reading scalar FP register n (S or D) as bits."""
+    return '(uint32_t)cpu->v[%d][0]' % n if sz == 'S' else 'cpu->v[%d][0]' % n
+
+
+def vwr(sz, d, e):
+    """C statements writing bits e to scalar FP register d (S or D) and zeroing the rest of its 128 bits."""
+    return ['cpu->v[%d][0] = %s;' % (d, e if sz == 'D' else '(uint32_t)(%s)' % e), 'cpu->v[%d][1] = 0;' % d]
+
+
+def vname(sz, n):
+    return '%s%d' % (sz.lower(), n)
+
+
+def vfp_expand_imm(imm8, sz):
+    """VFPExpandImm."""
+    n, e = (32, 8) if sz == 'S' else (64, 11)
+    f = n - e - 1
+    b6 = (imm8 >> 6) & 1
+    exp = ((b6 ^ 1) << (e - 1)) | ((((1 << (e - 3)) - 1) if b6 else 0) << 2) | ((imm8 >> 4) & 3)
+    return ((imm8 >> 7) << (n - 1)) | (exp << f) | ((imm8 & 0xf) << (f - 4))
+
+
+FP2 = {0: 'FMUL', 1: 'FDIV', 2: 'FADD', 3: 'FSUB', 4: 'FMAX', 5: 'FMIN', 6: 'FMAXNM', 7: 'FMINNM', 8: 'FNMUL'}
+FRINT = {8: ('FRINTN', 0), 9: ('FRINTP', 1), 10: ('FRINTM', 2), 11: ('FRINTZ', 3), 12: ('FRINTA', 4),
+         14: ('FRINTX', 0), 15: ('FRINTI', 0)}
+
+
+def decode_fp(w, pc):
+    """Scalar floating point (single and double precision): data processing, compares, selects, immediates and the
+    conversions to and from integers. Returns an Insn or None."""
+    rd, rn, rm = w & 0x1f, (w >> 5) & 0x1f, (w >> 16) & 0x1f
+    ftype = (w >> 22) & 3
+    sz = {0: 'S', 1: 'D'}.get(ftype)
+    sfx = sz.lower() if sz else None
+
+    # Data-processing (3 source): FPMulAdd with operands negated first (ARM DDI 0487: opa_neg, op1_neg)
+    if w & 0xff000000 == 0x1f000000:
+        if sz is None:
+            return None
+        ra, o1, o0 = (w >> 10) & 0x1f, (w >> 21) & 1, (w >> 15) & 1
+        name = [['FMADD', 'FMSUB'], ['FNMADD', 'FNMSUB']][o1][o0]
+        neg = fcst(sz, FSIGN[sz])
+        a, n, m = vrd(sz, ra), vrd(sz, rn), vrd(sz, rm)
+        if o1:
+            a = '(%s ^ %s)' % (a, neg)
+        if o0 != o1:
+            n = '(%s ^ %s)' % (n, neg)
+        text = '%s %s, %s, %s, %s' % (name.lower(), vname(sz, rd), vname(sz, rn), vname(sz, rm), vname(sz, ra))
+        return Insn(name, sz, 'reg', text, vwr(sz, rd, 'rt_fmuladd_%s(%s, %s, %s)' % (sfx, a, n, m)))
+
+    # Conversion between floating point and fixed point
+    if w & 0x7f200000 == 0x1e000000:
+        sf, rmode, opcode, scale = w >> 31, (w >> 19) & 3, (w >> 16) & 7, (w >> 10) & 0x3f
+        if sz is None or (not sf and scale < 32):
+            return None
+        fbits = 64 - scale
+        form = ('x' if sf else 'w') + '-fix'
+        if rmode == 3 and opcode in (0, 1):
+            name = 'FCVTZU' if opcode else 'FCVTZS'
+            e = 'rt_fcvti_%s(%s, %du, 3u, %du)' % (sfx, vrd(sz, rn), fbits, opcode | (2 if sf else 0))
+            text = '%s %s, %s, #%d' % (name.lower(), rname(sf, rd), vname(sz, rn), fbits)
+            return Insn(name, sz, form, text, [wr(sf, rd, e)])
+        if rmode == 0 and opcode in (2, 3):
+            name = 'UCVTF' if opcode & 1 else 'SCVTF'
+            e = 'rt_icvtf_%s(%s, %du, %du)' % (sfx, rd_(1, rn), fbits, (opcode & 1) | (2 if sf else 0))
+            text = '%s %s, %s, #%d' % (name.lower(), vname(sz, rd), rname(sf, rn), fbits)
+            return Insn(name, sz, form, text, vwr(sz, rd, e))
+        return None
+
+    if w & 0x7f200000 != 0x1e200000:
+        return None
+    sf = w >> 31
+
+    # Conversion between floating point and integer, and FMOV to and from a general register
+    if (w >> 10) & 0x3f == 0:
+        rmode, opcode = (w >> 19) & 3, (w >> 16) & 7
+        if opcode in (6, 7):
+            kind = {(0, 0, 0): ('S', 'w'), (1, 1, 0): ('D', 'x'), (1, 2, 1): ('D1', 'x')}.get((sf, ftype, rmode))
+            if kind is None:
+                return None
+            fw, gp = kind
+            vtext = 'v%d.d[1]' % (rd if opcode == 7 else rn) if fw == 'D1' else None
+            if opcode == 6:  # to the general register
+                e = {'S': '(uint32_t)cpu->v[%d][0]', 'D': 'cpu->v[%d][0]', 'D1': 'cpu->v[%d][1]'}[fw] % rn
+                text = 'fmov %s, %s' % (rname(sf, rd), vtext or vname(fw, rn))
+                return Insn('FMOV', fw, 'to-' + gp, text, [wr(sf, rd, e)])
+            if fw == 'D1':
+                code = ['cpu->v[%d][1] = %s;' % (rd, rd_(1, rn))]
+            else:
+                code = vwr(fw, rd, rd_(sf, rn))
+            text = 'fmov %s, %s' % (vtext or vname(fw, rd), rname(sf, rn))
+            return Insn('FMOV', fw, 'from-' + gp, text, code)
+        if sz is None or (w >> 29) & 1:
+            return None
+        form = 'x' if sf else 'w'
+        if opcode in (0, 1) or (rmode == 0 and opcode in (4, 5)):
+            mode = rmode if opcode < 4 else 4
+            name = ('FCVT' + 'NPMZ'[rmode] if opcode < 4 else 'FCVTA') + 'SU'[opcode & 1]
+            e = 'rt_fcvti_%s(%s, 0u, %du, %du)' % (sfx, vrd(sz, rn), mode, (opcode & 1) | (2 if sf else 0))
+            text = '%s %s, %s' % (name.lower(), rname(sf, rd), vname(sz, rn))
+            return Insn(name, sz, form, text, [wr(sf, rd, e)])
+        if rmode == 0 and opcode in (2, 3):
+            name = 'UCVTF' if opcode & 1 else 'SCVTF'
+            e = 'rt_icvtf_%s(%s, 0u, %du)' % (sfx, rd_(1, rn), (opcode & 1) | (2 if sf else 0))
+            text = '%s %s, %s' % (name.lower(), vname(sz, rd), rname(sf, rn))
+            return Insn(name, sz, form, text, vwr(sz, rd, e))
+        return None
+
+    if sf or (w >> 29) & 1 or sz is None:  # M and S are 0; half precision is unsupported
+        return None
+    op2 = (w >> 10) & 3
+    n = vrd(sz, rn)
+    sign = fcst(sz, FSIGN[sz])
+    if op2 == 0:
+        if (w >> 10) & 0x1f == 0x10:  # data-processing (1 source)
+            opcode = (w >> 15) & 0x3f
+            text = '%s, %s' % (vname(sz, rd), vname(sz, rn))
+            if opcode in (4, 5):
+                dst = 'S' if opcode == 4 else 'D'
+                if dst == sz:
+                    return None
+                e = 'rt_fcvt_%s%s(%s)' % (sfx, dst.lower(), n)
+                return Insn('FCVT', sz, dst.lower(), 'fcvt %s, %s' % (vname(dst, rd), vname(sz, rn)), vwr(dst, rd, e))
+            if opcode in FRINT:
+                name, mode = FRINT[opcode]
+                e = 'rt_frint_%s(%s, %du)' % (sfx, n, mode)
+            elif opcode <= 3:
+                name = ['FMOV', 'FABS', 'FNEG', 'FSQRT'][opcode]
+                e = [n, '(%s & %s)' % (n, fcst(sz, FMASK[sz] ^ FSIGN[sz])), '(%s ^ %s)' % (n, sign),
+                     'rt_fsqrt_%s(%s)' % (sfx, n)][opcode]
+            else:
+                return None
+            return Insn(name, sz, 'reg', '%s %s' % (name.lower(), text), vwr(sz, rd, e))
+        if (w >> 10) & 0xf == 0x8:  # compare
+            if (w >> 14) & 3 or w & 7:
+                return None
+            zero, sig = (w >> 3) & 1, (w >> 4) & 1
+            if zero and rm:
+                return None
+            name = 'FCMPE' if sig else 'FCMP'
+            m = fcst(sz, 0) if zero else vrd(sz, rm)
+            text = '%s %s, %s' % (name.lower(), vname(sz, rn), '#0.0' if zero else vname(sz, rm))
+            return Insn(name, sz, 'zero' if zero else 'reg', text, ['g_setnzcv(cpu, rt_fcmp_%s(%s, %s));' % (sfx, n, m)])
+        if (w >> 10) & 7 == 4:  # immediate
+            if (w >> 5) & 0x1f:
+                return None
+            v = vfp_expand_imm((w >> 13) & 0xff, sz)
+            return Insn('FMOV', sz, 'imm', 'fmov %s, #0x%x' % (vname(sz, rd), v), vwr(sz, rd, fcst(sz, v)))
+        return None
+    cond = (w >> 12) & 0xf
+    if op2 == 1:  # conditional compare
+        name = 'FCCMPE' if (w >> 4) & 1 else 'FCCMP'
+        nzcv = w & 0xf
+        code = ['if (%s)' % COND_C[cond], '  g_setnzcv(cpu, rt_fcmp_%s(%s, %s));' % (sfx, n, vrd(sz, rm)), 'else',
+                '  g_setnzcv(cpu, %du);' % nzcv]
+        text = '%s %s, %s, #%d, %s' % (name.lower(), vname(sz, rn), vname(sz, rm), nzcv, COND_NAMES[cond])
+        return Insn(name, sz, 'reg', text, code)
+    if op2 == 2:  # data-processing (2 source)
+        name = FP2.get((w >> 12) & 0xf)
+        if name is None:
+            return None
+        e = 'rt_%s_%s(%s, %s)' % ('fmul' if name == 'FNMUL' else name.lower(), sfx, n, vrd(sz, rm))
+        if name == 'FNMUL':  # FPNeg of the product, so a NaN result changes sign too
+            e = '(%s ^ %s)' % (e, sign)
+        text = '%s %s, %s, %s' % (name.lower(), vname(sz, rd), vname(sz, rn), vname(sz, rm))
+        return Insn(name, sz, 'reg', text, vwr(sz, rd, e))
+    text = 'fcsel %s, %s, %s, %s' % (vname(sz, rd), vname(sz, rn), vname(sz, rm), COND_NAMES[cond])
+    return Insn('FCSEL', sz, 'reg', text, vwr(sz, rd, '%s ? %s : %s' % (COND_C[cond], n, vrd(sz, rm))))
+
+
+def int_arr(size, q):
+    return ['8B', '16B', '4H', '8H', '2S', '4S', '1D', '2D'][size * 2 + q]
+
+
+def adv_simd_expand_imm(op, cmode, imm8):
+    """AdvSIMDExpandImm; None for the FP forms (cmode 1111)."""
+    c = cmode >> 1
+    if c == 0:
+        return replicate(imm8, 32, 64)
+    if c == 1:
+        return replicate(imm8 << 8, 32, 64)
+    if c == 2:
+        return replicate(imm8 << 16, 32, 64)
+    if c == 3:
+        return replicate(imm8 << 24, 32, 64)
+    if c == 4:
+        return replicate(imm8, 16, 64)
+    if c == 5:
+        return replicate(imm8 << 8, 16, 64)
+    if c == 6:
+        return replicate((imm8 << 16) | 0xffff if cmode & 1 else (imm8 << 8) | 0xff, 32, 64)
+    if cmode & 1:
+        return None
+    if op == 0:
+        return replicate(imm8, 8, 64)
+    return sum(0xff << (8 * i) for i in range(8) if (imm8 >> i) & 1)
+
+
+def vreg(n, arr):
+    return 'v%d.%s' % (n, arr.lower())
+
+
+def decode_simd(w, pc):
+    """Advanced SIMD: only the entries of VECTOR_LIST. Returns an Insn or None."""
+    rd, rn, rm = w & 0x1f, (w >> 5) & 0x1f, (w >> 16) & 0x1f
+    q, u, size = (w >> 30) & 1, (w >> 29) & 1, (w >> 22) & 3
+    d, n, m = 'cpu->v[%d]' % rd, 'cpu->v[%d]' % rn, 'cpu->v[%d]' % rm
+
+    def listed(name, arr, form):
+        return '%s %s %s' % (name, arr, form) in VECTOR_SET
+
+    # Three registers of the same type
+    if w & 0x9f200400 == 0x0e200400:
+        opcode = (w >> 11) & 0x1f
+        arr = int_arr(size, q)
+        if opcode == 3:
+            name, arr = [['AND', 'BIC', 'ORR', 'ORN'], ['EOR', 'BSL', 'BIT', 'BIF']][u][size], int_arr(0, q)
+        elif opcode == 0x10:
+            name = 'SUB' if u else 'ADD'
+        elif opcode == 0x13 and not u:
+            name = 'MUL'
+        elif opcode == 6:
+            name = 'CMHI' if u else 'CMGT'
+        elif opcode == 0xc:
+            name = 'UMAX' if u else 'SMAX'
+        elif opcode in (0x1a, 0x1b) and u == opcode - 0x1a and not size & 2:
+            name, arr = 'FMUL' if u else 'FADD', ['2S', '4S', '1D', '2D'][(size & 1) * 2 + q]
+        else:
+            return None
+        if not listed(name, arr, 'vec'):
+            return None
+        text = '%s %s, %s, %s' % (name.lower(), vreg(rd, arr), vreg(rn, arr), vreg(rm, arr))
+        if name in ('AND', 'EOR', 'ORN', 'BIT', 'BSL'):
+            e = {'AND': '%(n)s & %(m)s', 'EOR': '%(n)s ^ %(m)s', 'ORN': '%(n)s | ~%(m)s',
+                 'BIT': '%(d)s ^ ((%(d)s ^ %(n)s) & %(m)s)', 'BSL': '%(m)s ^ ((%(m)s ^ %(n)s) & %(d)s)'}[name]
+            code = ['uint64_t r%d = %s;' % (i, e % {'d': '%s[%d]' % (d, i), 'n': '%s[%d]' % (n, i),
+                                                     'm': '%s[%d]' % (m, i)}) for i in (0, 1)]
+            code += ['%s[0] = r0;' % d, '%s[1] = r1;' % d]
+        else:
+            code = ['rt_v_%s_%s(%s, %s, %s);' % (name.lower(), arr.lower(), d, n, m)]
+        return Insn(name, arr, 'vec', text, code)
+
+    # Modified immediate (immh = 0)
+    if w & 0x9ff80400 == 0x0f000400:
+        op, cmode, o2 = u, (w >> 12) & 0xf, (w >> 11) & 1
+        imm8 = (((w >> 16) & 7) << 5) | ((w >> 5) & 0x1f)
+        if o2 or cmode == 0xf:
+            return None
+        if cmode == 0xe:
+            name, arr = 'MOVI', ('2D' if q else '1D') if op else int_arr(0, q)
+        elif cmode & 0x9 == 0 or cmode & 0xe == 0xc:
+            name, arr = 'MVNI' if op else 'MOVI', int_arr(2, q)
+        elif cmode & 0xd == 0x8:
+            name, arr = 'MVNI' if op else 'MOVI', int_arr(1, q)
+        else:
+            return None  # ORR and BIC (vector, immediate)
+        if not listed(name, arr, 'imm'):
+            return None
+        imm = adv_simd_expand_imm(op, cmode, imm8)
+        if name == 'MVNI':
+            imm = ~imm & MASK64
+        text = 'movi %s, #0x%x' % ('d%d' % rd if arr == '1D' else vreg(rd, arr), imm)
+        return Insn(name, arr, 'imm', text, ['%s[0] = %s;' % (d, cst(1, imm)),
+                                             '%s[1] = %s;' % (d, cst(1, imm) if q else 'UINT64_C(0)')])
+
+    # Shift by immediate
+    if w & 0x9f800400 == 0x0f000400:
+        immh, immhb, opcode = (w >> 19) & 0xf, (w >> 16) & 0x7f, (w >> 11) & 0x1f
+        lg = immh.bit_length() - 1
+        esize = 8 << lg
+        if lg == 3 and not q:
+            return None
+        arr = int_arr(lg, q)
+        if opcode == 0:
+            name, shift = 'USHR' if u else 'SSHR', 2 * esize - immhb
+        elif opcode == 0xa and not u:
+            name, shift = 'SHL', immhb - esize
+        else:
+            return None
+        if not listed(name, arr, 'imm'):
+            return None
+        text = '%s %s, %s, #%d' % (name.lower(), vreg(rd, arr), vreg(rn, arr), shift)
+        return Insn(name, arr, 'imm', text, ['rt_v_%s_%s(%s, %s, %du);' % (name.lower(), arr.lower(), d, n, shift)])
+
+    # Across lanes
+    if w & 0x9f3e0c00 == 0x0e300800:
+        if (w >> 12) & 0x1f != 0x1b or u:
+            return None
+        arr = int_arr(size, q)
+        if not listed('ADDV', arr, 'across'):
+            return None
+        text = 'addv %s%d, %s' % ('bhsd'[size], rd, vreg(rn, arr))
+        return Insn('ADDV', arr, 'across', text, ['rt_v_addv_%s(%s, %s);' % (arr.lower(), d, n)])
+
+    # Vector x indexed element
+    if w & 0x9f000400 == 0x0f000000:
+        opcode, h, l, mm = (w >> 12) & 0xf, (w >> 11) & 1, (w >> 21) & 1, (w >> 20) & 1
+        if u or opcode != 9 or not size & 2 or size & 1:
+            return None
+        arr, idx, rmf = int_arr(2, q), (h << 1) | l, (mm << 4) | (rm & 0xf)
+        if not listed('FMUL', arr, 'elem'):
+            return None
+        text = 'fmul %s, %s, v%d.s[%d]' % (vreg(rd, arr), vreg(rn, arr), rmf, idx)
+        return Insn('FMUL', arr, 'elem', text,
+                    ['rt_v_fmul_elem_%s(%s, %s, cpu->v[%d], %du);' % (arr.lower(), d, n, rmf, idx)])
+    return None
+
+
+FP_LDST_BITS = {'B': 8, 'H': 16, 'S': 32, 'D': 64, 'Q': 128}
+
+
+def vload(sz, t, a, pc, tag):
+    """(declarations, assignments) loading FP register t (size sz) from the C address a."""
+    if sz == 'Q':
+        return (['uint64_t %s0 = g_ld64(%s, %s);' % (tag, a, cst(1, pc)),
+                 'uint64_t %s1 = g_ld64(%s + 8, %s);' % (tag, a, cst(1, pc))],
+                ['cpu->v[%d][0] = %s0;' % (t, tag), 'cpu->v[%d][1] = %s1;' % (t, tag)])
+    bits = FP_LDST_BITS[sz]
+    return (['uint64_t %s0 = %s(%s, %s);' % (tag, LD[bits], a, cst(1, pc))],
+            ['cpu->v[%d][0] = %s0;' % (t, tag), 'cpu->v[%d][1] = 0;' % t])
+
+
+def vstore(sz, t, a, pc):
+    if sz == 'Q':
+        return ['g_st64(%s, cpu->v[%d][0], %s);' % (a, t, cst(1, pc)),
+                'g_st64(%s + 8, cpu->v[%d][1], %s);' % (a, t, cst(1, pc))]
+    return ['%s(%s, cpu->v[%d][0], %s);' % (ST[FP_LDST_BITS[sz]], a, t, cst(1, pc))]
+
+
+def decode_ldst_fp(w, pc):
+    """Loads and stores of the FP and SIMD registers (B, H, S, D, Q). Rt and Rt2 are V registers, so writeback with
+    Rt numbered like Rn is valid; only a load pair with Rt == Rt2 is unpredictable (unsupported). The structure
+    loads and stores (LD1 to LD4, ST1 to ST4) are not in this class and stay unsupported."""
+    size, rn, rt = w >> 30, (w >> 5) & 0x1f, w & 0x1f
+
+    # Load register (literal)
+    if w & 0x3b000000 == 0x18000000:
+        sz = {0: 'S', 1: 'D', 2: 'Q'}.get(size)
+        if sz is None:
+            return None
+        addr = (pc + sext((w >> 5) & 0x7ffff, 19) * 4) & MASK64
+        decl, assign = vload(sz, rt, cst(1, addr), pc, 'v')
+        return Insn('LDR', sz, 'lit', 'ldr %s, 0x%x' % (vname(sz, rt), addr), decl + assign)
+
+    # Load/store pair: no-allocate (offset), post-index, signed offset, pre-index
+    if w & 0x3a000000 == 0x28000000:
+        idx, ld, rt2 = (w >> 23) & 3, (w >> 22) & 1, (w >> 10) & 0x1f
+        sz = {0: 'S', 1: 'D', 2: 'Q'}.get(size)
+        if sz is None or (ld and rt == rt2):  # opc = 11 is unallocated; Rt == Rt2 CONSTRAINED UNPREDICTABLE
+            return None
+        name = ('LDNP' if ld else 'STNP') if idx == 0 else ('LDP' if ld else 'STP')
+        wb = {0: None, 1: 'post', 2: None, 3: 'pre'}[idx]
+        step = FP_LDST_BITS[sz] // 8
+        off = sext((w >> 15) & 0x7f, 7) * step
+
+        def body(a):
+            a2 = '%s + %s' % (a, cst(1, step))
+            if ld:
+                d1, s1 = vload(sz, rt, a, pc, 'p')
+                d2, s2 = vload(sz, rt2, a2, pc, 'r')
+                return d1 + d2 + s1 + s2
+            return vstore(sz, rt, a, pc) + vstore(sz, rt2, a2, pc)
+        return mem_insn(name, sz, wb or 'off', '%s, %s' % (vname(sz, rt), vname(sz, rt2)), rn, off, pc, body, wb)
+
+    # Single register: unsigned offset (0x3d), and in 0x3c unscaled, post-index, pre-index and register offset
+    opc = (w >> 22) & 3
+    if opc & 2:
+        if size:
+            return None
+        sz = 'Q'
+    else:
+        sz = 'BHSD'[size]
+    load = opc & 1
+    lg = {'B': 0, 'H': 1, 'S': 2, 'D': 3, 'Q': 4}[sz]
+    if w & 0x3b000000 == 0x39000000:
+        form, wb, off = 'uoff', None, ((w >> 10) & 0xfff) << lg
+    elif w & 0x3b000000 == 0x38000000:
+        op4 = (w >> 10) & 3
+        off = sext((w >> 12) & 0x1ff, 9)
+        if (w >> 21) & 1:
+            if op4 != 2:
+                return None
+            form, wb = 'reg', None
+        else:
+            if op4 == 2:  # no unprivileged FP forms
+                return None
+            form, wb = {0: ('unsc', None), 1: ('post', 'post'), 3: ('pre', 'pre')}[op4]
+    else:
+        return None
+    name = 'LDR' if load else 'STR'
+
+    def body(a):
+        if load:
+            decl, assign = vload(sz, rt, a, pc, 'v')
+            return decl + assign
+        return vstore(sz, rt, a, pc)
+    if form == 'reg':
+        option, s, rm = (w >> 13) & 7, (w >> 12) & 1, (w >> 16) & 0x1f
+        if not option & 2:
+            return None
+        shift = lg if s else 0
+        offs = extend_c(1, rd_(1, rm), option, shift)
+        ext = '%s, %s%s' % (rname(option & 1, rm), REG_EXT[option], (' #%d' % shift) if s else '')
+        text = '%s %s, %s' % (name.lower(), vname(sz, rt), addr_text(rn, 'reg', 0, ext))
+        return Insn(name, sz, 'reg-%s%s' % (REG_EXT[option], '-s' if s else ''), text,
+                    ['uint64_t a = %s + %s;' % (rd_(1, rn, sp=True), offs)] + body('a'))
+    return mem_insn(name, sz, form, vname(sz, rt), rn, off, pc, body, wb)
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -878,11 +1314,13 @@ def read_file(path):
         return f.read()
 
 
-USAGE = 'usage: recomp.py <in.elf> <out.c> | --stats <in.elf> | --raw <in.bin> <hex base> <out.c>'
+USAGE = 'usage: recomp.py <in.elf> <out.c> | --stats <in.elf> | --vector-list | --raw <in.bin> <hex base> <out.c>'
 
 
 def run(argv):
-    if len(argv) == 3 and argv[1] == '--stats':
+    if len(argv) == 2 and argv[1] == '--vector-list':
+        sys.stdout.write(''.join(e + '\n' for e in VECTOR_LIST))
+    elif len(argv) == 3 and argv[1] == '--stats':
         sys.stdout.write(stats(read_elf(read_file(argv[2]))))
     elif len(argv) == 5 and argv[1] == '--raw':
         try:

@@ -61,8 +61,16 @@ Findings deferred at ticket close, and questions for later tickets. Add the tick
 
 ## From 021
 - Chunk dispatch costs 2.4–2.9x on the big-endian lane and a binary search on every call and return; before 025,
-  try labels only for words that can be entered indirectly and a one-entry dispatch cache.
+  try labels only for words that can be entered indirectly and a one-entry dispatch cache. Also measure the FP and vector
+  helpers' cost on the Cell (022: a float loop ran about 6 s in the big-endian lane against 1.1 s under QEMU) and
+  consider an inline fast path for non-NaN operands.
 - `checks.sh`'s jump-table check finds a `br` anywhere in `cswitch`; check the interpreter function itself.
+
+## From 022
+- Wider vector coverage (16- and 64-bit integer and double vectors, widening and narrowing, `LD1`-style structure
+  loads) when a test or game program needs it; each new entry gets its own test as in 022.
+- `--stats` would print `MVNI` as `movi` if an `MVNI` entry is added; name it before then.
+- The vector list was measured with GCC 13.3; another GCC version may vectorise `cvec` differently.
 
 ## Decided
 - 001 (decided at 003's close): the owner gives check results in the chat; the main session writes them into the
