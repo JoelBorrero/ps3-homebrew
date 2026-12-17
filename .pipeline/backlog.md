@@ -45,6 +45,13 @@ Findings deferred at ticket close, and questions for later tickets. Add the tick
   and data after `IEND`.
 - `engine/src/asset.c`: reject a NaN or inverted bounding box (015 uses it).
 
+## From 015
+- `apps/basics3d`: the aspect is frame width / height, so the 960x1080 mode and 480/576 on a 16:9 TV look stretched;
+  take display aspect from the video module when 016 adds viewports.
+- `tools/basics3d-reference.py`: an unlit pyramid face is within the tolerance of the background; `make` should
+  assert every sampled face differs from the background by more than the tolerance when the scene changes.
+- Real-PS3 check of 3D Basics waits for HEN.
+
 ## Decided
 - 001 (decided at 003's close): the owner gives check results in the chat; the main session writes them into the
   ticket's report on its branch (the pull request stays open, so the ticket stays In review), and the close copies
