@@ -63,19 +63,24 @@ ps3-homebrew-lanes bash -c '... source tools/ps3dev-env.sh; <command>'`).
 1. **Picture in RPCS3 on the Mac:** install `triangle.pkg` (File > Install Packages) and start "First Triangle" from
    the game list. Expected: the reference image, a triangle with red top, green bottom-left and blue bottom-right
    corners, blended smoothly, on dark blue. Report: matches or not.
-   Result:
-   Log or screenshot:
+   Result: passed, checked by the main session on the owner's Mac (RPCS3 0.0.44-20772-5a561078, firmware 4.93,
+   Vulkan). The Mac's screen was locked, so the picture was read back instead of photographed: a probe copy of the
+   app (outside the repo) printed every 4th pixel of frame 120 to the TTY, with RPCS3's "Write Color Buffers" on.
+   The 320x180 image shows the triangle upright, red top, green bottom-left, blue bottom-right, smoothly blended, on
+   dark blue, as in the reference. Booted as `triangle.self`; the package install was not tried yet.
+   Log or screenshot: the frame image was shown to the owner in the chat (not committed).
 2. **Screenshot check:** take an RPCS3 screenshot while it runs (Utilities, or the screenshot key), then run
    `python3 tools/triangle-reference.py check <screenshot.png>`. Report: its last line.
-   Result:
-   Log or screenshot:
+   Result: passed on the read-back frame: `triangle-reference: 9 passed, 0 failed`; every sample within 2 of the
+   expected value (centroid got (85,85,85), want (84,85,86)). Not yet run on a screenshot taken with RPCS3's key.
+   Log or screenshot: as above.
 3. **Exit:** press START (or the key mapped to Start). Expected: back to the game list. Report: ended or not.
-   Result:
+   Result: pending (needs the Mac's screen unlocked for a key press).
    Log or screenshot:
 4. **TTY:** the last line of `~/Library/Caches/rpcs3/TTY.log`. Expected: `triangle: done after <n> frames`.
-   Result:
+   Result: pending (with check 3). Frame lines every 60 frames were seen in the TTY on the Mac.
    Log or screenshot:
 5. **Real PS3 (only if it runs HEN; otherwise "skipped: no HEN"):** install the package from USB, start it, compare
    the TV picture with the reference, exit with START and with PS button > Quit Game.
-   Result:
+   Result: skipped, not tested (HEN on the target PS3 is still an open question).
    Log or screenshot:
