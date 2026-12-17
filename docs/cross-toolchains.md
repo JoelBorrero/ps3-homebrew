@@ -103,6 +103,9 @@ qemu-aarch64 ./hello-a64
 Static linking avoids needing `qemu-aarch64 -L /usr/aarch64-linux-gnu`. ARM64 is little-endian, so data crossing to
 the PS3 (big-endian) needs explicit byte order.
 
+The translator's test programs are ARM64 assembly with no C library, built with `-nostdlib -static -no-pie`. They are
+translated into C, and `qemu-aarch64` is the oracle for their output: see [translator.md](translator.md).
+
 ## Switch homebrew toolchain
 
 devkitA64 and libnx are not installed here. devkitPro's servers answer 403 to this cloud machine and its Docker image
