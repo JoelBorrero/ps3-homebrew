@@ -4,16 +4,22 @@
 
 `translator/recomp.py` is Track B's static recompiler. It reads a small ARM64 Linux program written for this project
 and writes C that does the same thing. GCC then builds that C for the host, for the big-endian lane, or for the PS3
-with `ppu-gcc`. Ticket 020 added integer and branch instructions; ticket 021 added loads and stores, the stack,
-calls, returns and indirect branches; ticket 022 added floating point and a committed list of vector instructions
-(see "Floating point and vectors"). It handles only the `write` and `exit` system calls. N64Recomp and XenonRecomp
-are the models (decision D7 in `docs/plan.md`). The tool uses only Python 3's standard library, so nothing is
-vendored and `docs/third-party.md` has no row for it.
+with `ppu-gcc`. Ticket 020 added integer and branch instructions; ticket 021 added loads and stores, the stack, calls,
+returns and indirect branches; ticket 022 added floating point and a committed list of vector instructions (see
+"Floating point and vectors"); ticket 023 added statically linked C library programs, whose library calls go to
+wrappers in the runtime (see "C library"). It handles only the `write` and `exit` system calls. N64Recomp and
+XenonRecomp are the models (decision D7 in `docs/plan.md`). The tool uses only Python 3's standard library, so nothing
+is vendored and `docs/third-party.md` has no row for it.
 
 ```sh
 python3 translator/recomp.py <in.elf> <out.c>          # translate
 python3 translator/recomp.py --stats <in.elf>          # list the instruction kinds used
 python3 translator/recomp.py --vector-list             # print the vector list (see "Floating point and vectors")
+python3 translator/recomp.py <in.elf> <out.c> --map <map>  # a C library program: its own code only (see "C library")
+python3 translator/recomp.py --stats <in.elf> --map <map>  # the same listing, for the program's own code
+python3 translator/recomp.py --functions <in.elf> --map <map>  # the functions translated, sorted
+python3 translator/recomp.py --lib-calls <in.elf> --map <map>  # the replaced library functions it calls, sorted
+python3 translator/recomp.py --lib-list                # print the wrapper list (see "C library")
 python3 translator/recomp.py --raw <in.bin> <hex base> <out.c>   # tests: raw little-endian words as code
 gcc -std=c11 -O2 -include translator/runtime/guest.h -o prog out.c translator/runtime/runtime.c
 ```
@@ -52,16 +58,17 @@ aarch64-linux-gnu-gcc $F -I tests/translator/csrc -o prog.elf tests/translator/c
 `-mgeneral-regs-only` keeps floating-point and SIMD registers out of the compiled code. The floating-point programs
 `cfloat` and `cvec` (ticket 022) drop it and add `-fno-math-errno`, so `__builtin_sqrt` and friends are single
 instructions; `cvec` is built at `-O3`, which vectorises its loops. `tiny.c` is always built with the flags above.
+The C library programs of ticket 023 are built differently, against glibc with a linker map (see "C library").
 `-mbranch-protection=none` keeps out the pointer-authentication and BTI hints. `tiny.c` is compiled alone with
 `-fno-builtin -fno-tree-loop-distribute-patterns`, so its `memcpy`, `memmove`, `memset` and `memcmp` never become
 calls to themselves.
 
-Every `PT_LOAD` segment is copied into the generated C as a byte array with its guest address, memory size and
-flags. Code is decoded only from the `SHF_EXECINSTR` sections (`.text` here). With this build line, the one
+Without `--map`, every `PT_LOAD` segment is copied into the generated C as a byte array with its guest address, memory
+size and flags. Code is decoded only from the `SHF_EXECINSTR` sections (`.text` here). With this build line, the one
 executable segment also holds the ELF header, the program headers and `.rodata`, which are not code. An ELF without
 section headers, or with no executable section, is an error. A segment with no file bytes (`.bss` only) may have any
-file offset. The `STT_FUNC` symbols of the symbol table, when there is one, mark where functions start (see "Calls
-and indirect branches"); a stripped program still translates.
+file offset. The `STT_FUNC` symbols of the symbol table, when there is one, mark where functions start (see "Calls and
+indirect branches"); a stripped program still translates.
 
 The translator exits 2 with `recomp: <file>: <reason>`, writes no output file and prints no traceback when the input
 has any of these faults: wrong class, endianness, machine or type; a `PT_INTERP` or `PT_DYNAMIC` segment; a truncated
@@ -346,6 +353,178 @@ UMAX 16B vec
 Wider coverage (16- and 64-bit integer and double-precision vectors, widening and narrowing, the structure loads)
 is for a later ticket.
 
+## C library
+
+Ticket 023 translates statically linked ARM64 Linux programs that use the C library (`printf`, `malloc`, the string
+functions). Only the program's own code is translated. Each call into the library is found by symbol and goes to a
+small wrapper in the runtime (`translator/runtime/libc.c`, included at the end of `runtime.c`), which does the work
+with the platform's C library, or, for memory allocation, with an allocator over guest memory. None of the library's
+code is decoded or translated: a static glibc program of this kind is about 84,000 instruction words, of which the
+program's own are a few hundred.
+
+**Building.** The test programs are compiled to an object and then linked, with a map:
+
+```sh
+F="-std=c11 -O2 -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0 -fno-stack-protector -mbranch-protection=none -fno-pic -fno-tree-vectorize"
+aarch64-linux-gnu-gcc $F -c -o prog.o prog.c
+aarch64-linux-gnu-gcc -static -no-pie -Wl,--build-id=none -Wl,-Map=prog.map -o prog.elf prog.o
+python3 translator/recomp.py prog.elf prog-out.c --map prog.map
+```
+
+Ubuntu's cross GCC turns on `_FORTIFY_SOURCE` (so `printf` becomes `__printf_chk`), the stack protector and branch
+protection by default; the flags turn all three off. `-fno-tree-vectorize` keeps GCC 13's `-O2` vectoriser out, so the
+022 vector list is enough (`-mgeneral-regs-only` is not an option: `printf` takes `double` arguments in FP
+registers). An inline `memset` of a non-zero constant byte still becomes vector stores (`MOVI 16B` or `DUP`, not on
+the list), so the tests give such a `memset` a size that is not a constant, which makes it a call. The map is a build
+file: it is never committed, and no path from it reaches the generated C.
+
+**The map.** `--map` reads the part after `Linker script and memory map` (not "Discarded input sections"). Each input
+section line gives a section name, address, size and input file; a name of 14 or more characters sits alone on its
+line with the rest on the next, and `*fill*` and size-0 entries are skipped. The program's own objects are the input
+files that are not archive members (`.../libc.a(printf.o)`, `libgcc.a(...)`) and not `crt` objects (`crt1.o`,
+`crti.o`, `crtn.o`, `crtbegin*.o`, `crtend*.o`), and whose name ends in `.o`. Their input sections that lie in an
+executable ELF section are the code that is translated (`.text.startup` holds `main` at `-O2`, `.text` the rest); the
+function symbols there start the chunks. `--functions` lists those symbols' names, which are the object file's own
+functions. Without `--map` the translator works as in 022.
+
+**Start and exit.** `_start`, `__libc_start_main` and the library's start-up code are not translated. The generated
+`main` calls `rt_start`, which builds the arena (the segments, then a 32 MiB heap from the highest segment end rounded
+up to 64 KiB, then the 64 KiB gap and the 1 MiB stack, all inside the 192 MiB limit) and calls the program's `main`
+with `argc` = 1 and `argv` = `{"prog", NULL}` in guest memory, SP 16-byte aligned and x30 set to `RT_RET_MAIN`, an
+address no code has. Reaching it ends the dispatch loop, and `main`'s result goes to `exit`: host `stdout` and
+`stderr` are flushed and the process exits with the low 8 bits. A nested run of the loop (a `qsort` comparator)
+returns at another such address, `RT_RET_NESTED`. Constructors, destructors, `atexit` and thread-local storage are
+not supported.
+
+**Data.** The segments go into the generated C as runs of non-zero bytes over a zeroed arena (`rt_bytes`; runs closer
+than 8 zero bytes are joined). Bytes the program cannot need are left out (zero): every executable section's bytes
+other than the program's own code, and the library objects' (and `crt` objects') `.rodata*`, `.eh_frame*` and
+`.gcc_except_table`. The merged sections `.rodata.str*` and `.rodata.cst*` stay whoever the map credits them to,
+because the linker merges the program's own strings and constants into them and credits the result to the first
+object that had one. Library `.data`, `.got` and `.bss` stay: the program reads `stdout` and `stderr` there. A test
+program's generated file is about 0.45 MB.
+
+**Symbol resolution.** A direct `BL` or `B` (or a conditional branch) from the program's code to an address outside
+it is resolved to every function symbol (`STT_FUNC` or `STT_GNU_IFUNC`) at that address, because calls go to aliases:
+`main` calls `__libc_malloc`, `_IO_printf`, `__snprintf`, `_IO_puts`, `__free`. `strlen`, `memcpy`, `memmove`,
+`memset`, `memchr` and the other IFUNCs are called through a `.plt` (`.iplt`) stub, `adrp x16` / `ldr x17, [x16, #off]`
+/ `add x16` / `br x17`: the translator decodes the stub's `.got` slot, finds the `R_AARCH64_IRELATIVE` relocation of
+that slot in `.rela.plt` and takes the names of its resolver, whose symbols are the function's names (`strlen`). If
+any name is on the wrapper list, the call goes to that wrapper: the generated C calls `rt_c_<name>(cpu, <call
+address>)` and goes on at the return address (for `B`, a tail call, at x30). Otherwise translation stops with exit 2
+and `recomp: library function <name> called at 0x<addr> is not replaced`, where `<name>` is the shortest of the
+names that does not start with `_` (else the shortest; ties alphabetical): `fopen`, not `_IO_fopen`. The dispatch
+table also maps each replaced function's address and its `.plt` stub's to a small function that calls the wrapper
+with the function's address and returns to x30, so `free` or `strlen` called through a function pointer works.
+`--lib-calls` lists the replaced names the program calls directly.
+
+**GCC's rewrites.** GCC and glibc's headers change which library function a call reaches, so the program calls names
+other than the ones in its source:
+- `printf` of a string ending in a newline becomes `puts`; of one character, `putchar`; `printf("%s\n", s)` becomes
+  `puts`;
+- `fputs` of a constant string, and `fprintf` of a format with no conversion, become `fwrite`; `fprintf(f, "%s", s)`
+  becomes `fputs` (`fwrite` when `s` is a constant);
+- `malloc` followed by a `memset` to zero becomes `calloc`; `sprintf(d, "%s", s)` becomes `strcpy`; `strcpy` and
+  `strcat` of constants are inlined;
+- at `-O2` glibc's `<stdio.h>` makes `putchar` an inline call of `putc`, and `<stdlib.h>` makes `atoi` an inline call
+  of `strtol` (`putc` is not on the list; `cstr.c` reaches `atoi` itself through a declaration with
+  `__asm__("atoi")`, as a newlib program would call it).
+
+**The wrapper list.** These functions are replaced. `python3 translator/recomp.py --lib-list` prints the list from
+`recomp.py`; it must equal the lines below. The names that belong to one C library (glibc's stream objects
+`_IO_2_1_stdout_` and `_IO_2_1_stderr_`, and `__errno_location`) sit in one per-library table in `recomp.py`, so
+newlib's (`_impure_ptr`, `__getreent`, `__errno`) can be added there.
+
+<!-- lib-list -->
+```
+printf
+fprintf
+snprintf
+sprintf
+puts
+putchar
+fputs
+fputc
+fwrite
+fflush
+malloc
+calloc
+realloc
+free
+memcpy
+memmove
+memset
+memcmp
+memchr
+strlen
+strcmp
+strncmp
+strcpy
+strncpy
+strcat
+strchr
+strrchr
+strstr
+atoi
+strtol
+strtoul
+qsort
+exit
+__errno_location
+```
+<!-- /lib-list -->
+
+**Arguments and results.** A wrapper follows AAPCS64: arguments in x0 to x7 (and v0 to v7 for FP), the rest on the
+stack in 8-byte slots from SP; the result in x0. It returns to x30, like a `RET`, and changes no guest register but x0
+(`qsort` restores every register after its comparator calls). `int` arguments are read from the low 32 bits (the
+upper bits are not trusted); `char` and `short` arrive widened to 32 bits. Every guest pointer is checked against the
+arena: a buffer over its whole length, a string up to its NUL, a bounded string (`strncmp`, `strncpy`, `memchr`,
+`%.Ns`) only up to its length. A bad one stops with `recomp: bad guest address 0x<addr> at 0x<call address>` and
+exit 3. `strcmp`, `strncmp` and `memcmp` return the difference of the first differing bytes, computed in the runtime
+so every host gives the same value; glibc on ARM64 gives that for `memcmp`, and other values of the same sign for
+`strcmp` and `strncmp`, so the tests print the sign. The host functions the runtime calls are only `write`, `exit`,
+`calloc`, the memory and string functions, `snprintf`, `fwrite`, `fputs`, `fputc`, `fflush`, `fprintf`, `stdout` and
+`stderr`.
+
+**stdio.** `stdout` and `stderr` are the only streams: a `FILE *` argument is compared with the guest addresses of
+`_IO_2_1_stdout_` and `_IO_2_1_stderr_`, which the generated C holds, and any other stream stops with
+`recomp: unsupported stream`. Output goes to the host's `stdout` and `stderr`, flushed by `fflush` and at exit. The
+`printf` family parses the format in the runtime and takes each argument as AAPCS64 passes variadic arguments on
+Linux: integers and pointers from the next general register, `double` (and `float`, promoted) from the next FP
+register, and either kind from the next stack slot once its registers are used up. Supported: flags `-+ #0`, width
+and precision (also `*`, a negative width meaning `-`), lengths `hh h l ll z t j`, conversions
+`d i u o x X c s p % f F e E g G`. The runtime handles every length itself (it narrows or widens the value), writes
+`%p` as glibc does (`(nil)` for NULL, else `0x` and lowercase hex), infinities and NaNs as glibc spells them (`inf`,
+`-inf`, `nan`, `-nan` for a NaN with the sign bit, upper case for `F`, `E` and `G`; space-padded), `%c`, `%s` (`(null)`
+for NULL) and `%%`, and pads. Only the digits of an integer (with `ll`, from `%llu`, `%llo`, `%llx`, `%llX`) and of a
+finite `%f`, `%e` or `%g` (`%F` as `%f`) come from the host's `snprintf`, because the PS3's newlib 1.20 lacks the C99
+lengths and `%F`; no format string literal in the runtime has `hh`, `z`, `t`, `j`, `L`, `%F`, `%p` or `%a`. Anything
+else (`%n`, `%a`, `%ls`, `L`, positional `%1$d`, a float result over 4,095 characters) stops with
+`recomp: unsupported printf format at 0x<call address>`, exit 3. `snprintf` truncates and returns the full length;
+`sprintf` checks that the whole output and its NUL fit the arena. `puts`, `fputs`, `fputc`, `fwrite` and `fflush`
+return what glibc returns.
+
+**Memory allocation.** Guest pointers must be guest addresses, so `malloc`, `calloc`, `realloc` and `free` are a small
+deterministic allocator over the 32 MiB heap. Blocks are 16-byte aligned with sizes of 16 bytes times a power of two;
+freed blocks go on one list per size, linked through their first 8 bytes, and a host-side byte per 16-byte granule
+records where live and free blocks start. `malloc(0)` returns a unique non-NULL pointer as glibc does; `free(NULL)`
+does nothing; `realloc` keeps the block when it is big enough and otherwise copies (`realloc(p, 0)` with `p` not NULL
+frees `p` and returns NULL, as glibc 2.39 does); `calloc` checks `n * size` for overflow and zeroes. A request that does
+not fit returns NULL and sets the guest `errno` to `ENOMEM` (12). A `free` of a pointer the allocator did not return
+(or of a freed one) stops with `recomp: bad free of 0x<addr> at 0x<call address>`, a `realloc` of one with
+`recomp: bad realloc`. Addresses differ from glibc's; the tests never print them.
+
+**Numbers, errno and sorting.** `atoi`, `strtol` and `strtoul` are written in the runtime (C locale, bases 0 and 2 to
+36, as glibc 2.39 does them for C11 programs: no `0b` prefix; `"0x"` with no hex digit converts the `0` and leaves
+`*endptr` at the `x`). `strtol` and `strtoul` write `*endptr` as a little-endian guest pointer and set the guest
+`errno` to `ERANGE` (34) on overflow, or `EINVAL` (22) for a bad base; `atoi` is `(int) strtol(s, NULL, 10)` as in
+glibc. `__errno_location` returns the address of one guest word at the start of the heap. `qsort` is the runtime's
+own merge sort that follows glibc 2.39's `msort`: top-down, `n1 = n / 2`, the left element taken when the comparator
+returns <= 0, the merged run copied back through a temporary heap block. So equal keys keep glibc's order and the
+comparator is called with the same pairs in the same order (newlib's quicksort would differ). Each comparison is a
+nested run of the dispatch loop from the guest's state with x0 and x1 the elements' addresses and x30 =
+`RT_RET_NESTED`; the comparator may call wrappers itself. Elements move as bytes.
+
 ## System calls
 
 `SVC #0` at address `addr` calls `rt_syscall(cpu, addr)`. The number is in `x8`:
@@ -418,8 +597,9 @@ is for a later ticket.
     multiply-subtract, shift-xor, compare-select and bit operations, 8-bit add and unsigned maximum, float `k*a+b`
     and multiply, a 32-bit sum reduction, a struct copy and zeroing. The inputs come from a seeded generator in a
     `noinline` function.
-- Together the fourteen programs use every instruction above in each width and form it has (loads and stores in each
-  addressing form). `--stats` reports `unsupported: 0` for each. The ticket's `checks.sh` holds the required list.
+- Together the seventeen programs (the C library ones counted with `--stats --map`) use every instruction above in
+  each width and form it has (loads and stores in each addressing form). `--stats` reports `unsupported: 0` for each.
+  The ticket's `checks.sh` holds the required list.
 - `bash tests/translator/regenerate.sh` must run in the lanes container, because it needs the cross tools. It builds
   each program in a temporary folder and runs it under `qemu-aarch64`, which must exit 0. Then it writes:
   - `tests/translator/expected/<name>.txt`, the original's output;
@@ -428,7 +608,28 @@ is for a later ticket.
     generated file;
   - `xlat_<name>.expected`.
 
-  The `.elf` and `.o` files are never kept.
+  The `.elf`, `.o` and `.map` files are never kept.
+- `tests/translator/libsrc/*.c` are the C library programs of ticket 023, written for this project and built as in
+  "C library". They print no heap or stack address, and their values come through `volatile` objects and `noinline`
+  functions, so GCC folds no call away.
+  - `clib`: `printf` with every supported conversion, flag, width and precision (with `*`), every length, 64-bit
+    extremes, `double` values with many digits, both zeros, infinities and NaNs, eleven integer and eleven `double`
+    arguments and a mix of twenty (so some come from the stack), `%p` of NULL and of static data; `snprintf`
+    truncation, size 0 and size 1, `sprintf`, `puts`, `putchar` (through `printf("%c")`), `fputs`, `fputc`,
+    `fwrite` (through `fputs` of a constant), `fprintf` and `fflush` on `stdout`.
+  - `cheap`: a 1,000-node linked list, an array grown to 5,000 elements by `realloc`, a hash table with `calloc`'d
+    buckets, blocks of many sizes freed and allocated again, `calloc` over a dirty freed block, `malloc(0)`,
+    `free(NULL)`, `realloc(NULL, n)`, `realloc(p, 0)`, and requests above `PTRDIFF_MAX` (NULL and `ENOMEM`). It
+    prints checksums.
+  - `cstr`: every string and memory function with edge cases (empty strings, not found, overlapping `memmove` both
+    ways, `strncpy` padding, zero sizes), `atoi`, `strtol` and `strtoul` with bases, signs, `endptr`, overflow and bad
+    bases, `qsort` of ints, of 8-byte records with equal keys, of 48-byte records (glibc sorts those indirectly) and of
+    strings with a comparator that calls `strcmp`, printing the order and the number of comparator calls; `strlen`,
+    `strcmp` and `free` through function pointers; `exit(0)` from a nested function.
+  - `cexit` (checks only): stdout, `fflush`, two lines on `stderr` (one through `fwrite`), `exit(3)` from a nested
+    function; its stdout, stderr and status must match `qemu-aarch64`'s. `err_lib` calls `fopen` (translation stops
+    with exit 2), `err_fmt` prints with `%a` and `err_free` frees a pointer into a block (both stop with exit 3).
+  - Together the three lane programs call every name on the wrapper list.
 - The host and big-endian lanes build and run the `xlat_*` tests, so the translation runs on a little-endian and a
   big-endian 64-bit CPU. Each generated file also compiles with `ppu-gcc`. Running on the PS3 starts at ticket 025.
 - `python3 tests/translator/fpgen.py <seed> <out.S>` writes a random differential test: for every scalar FP
@@ -444,15 +645,21 @@ is for a later ticket.
 ## Limits
 
 - Floating point only in single and double precision with FPCR = 0 and no exception flags; vectors only on the
-  list (see "Floating point and vectors"). No C library (023), no threads, signals, exclusives or atomics, no memory
-  permissions and no self-modifying code.
+  list (see "Floating point and vectors"). No threads, signals, exclusives or atomics, no memory permissions and no
+  self-modifying code.
+- C library programs (see "C library"): static, glibc, only the 34 functions on the wrapper list, only `stdout` and
+  `stderr`; no `vprintf` or other `va_list` functions, `scanf`, files, locale, threads, TLS, signals, constructors or
+  `atexit`. 128-bit floating point is done by `libgcc` functions, which are library calls not on the list.
+  `qsort` needs a heap block as big as the array. The heap is 32 MiB and its addresses are not glibc's. Matching the
+  PS3's newlib `printf` output (`%g`, NaN spelling) is ticket 025's to check.
 - Every word is a `switch` case and a label, so GCC cannot keep values in registers across instructions, and the
   compile time of one function grows faster than linearly with its number of cases (measured for 021's plan review:
   20,000 words in one function took about 57 s with host `gcc -O2`, and 200,000 did not finish). Chunks of at most
   1,024 words keep the total roughly linear in the program size; ticket 021's implementation report
   (`.pipeline/021-memory-and-calls/02-impl-report.md`) records the size and compile time of each generated test with
-  host `gcc`, `powerpc64-linux-gnu-gcc` and `ppu-gcc`. 023's statically linked C library programs, tens of thousands
-  of words, will take minutes to compile per compiler; that is a known risk.
+  host `gcc`, `powerpc64-linux-gnu-gcc` and `ppu-gcc`. 023's C library programs translate only their own code (about
+  0.45 MB of C each, mostly data) and compile in about 1 s with host `gcc`, 2 s with `powerpc64-linux-gnu-gcc` and
+  6 s with `ppu-gcc` (023's implementation report).
 - Every transfer out of a chunk (each call and return) costs a binary search and an indirect call.
 - The arena holds only what the segments say: bytes between segments, or after a segment's end in the same 4 KiB
   page, read as zeros. Linux maps whole pages from the file, so there a program reading past a segment's end sees
