@@ -1,0 +1,95 @@
+adds_x_m1_1 0000000000000000 nzcv=0110
+adds_x_max_1 8000000000000000 nzcv=1001
+adds_x_min_m1 7fffffffffffffff nzcv=0011
+adds_x_min_min 0000000000000000 nzcv=0111
+adds_w_max_1 0000000080000000 nzcv=1001
+adds_w_ffffffff_1 0000000000000000 nzcv=0110
+adds_w_0_0 0000000000000000 nzcv=0100
+adds_w_min_min 0000000000000000 nzcv=0111
+subs_x_0_1 ffffffffffffffff nzcv=1000
+subs_x_min_1 7fffffffffffffff nzcv=0011
+subs_x_max_m1 8000000000000000 nzcv=1001
+subs_x_same 0000000000000000 nzcv=0110
+subs_w_min_1 000000007fffffff nzcv=0011
+subs_w_0_ffffffff 0000000000000001 nzcv=0000
+subs_w_max_min 00000000ffffffff nzcv=1001
+cmp_x_max_min 0000000000000000 nzcv=1001
+cmn_w_ffffffff_1 0000000000000000 nzcv=0110
+add_x_imm 123456789abceeef
+add_x_imm_lsl12 123456789abceef0
+add_w_imm 0000000000000001
+adds_x_imm 0000000000000000 nzcv=0110
+adds_w_imm_lsl12 0000000000000fff nzcv=0010
+adds_w_imm_ovf 0000000080000000 nzcv=1001
+sub_x_imm ffffffffffffffff
+sub_w_imm 00000000ffffffff
+subs_w_imm 000000007ffff000 nzcv=0010
+subs_x_imm_lsl12 7ffffffffffff000 nzcv=0011
+subs_x_imm_0 0000000000000000 nzcv=0110
+cmn_x_imm 0000000000000000 nzcv=0110
+add_x_lsl4 123456789abcdee0
+add_x_lsl63 123456789abcdef0
+add_w_lsr3 00000000babcdeef
+add_w_lsl31 000000009abcdef0
+sub_x_asr63 123456789abcdef1
+sub_x_lsr0 0000000000000000
+sub_w_asr31 000000009abcdef1
+sub_w_lsr31 0000000000000000
+adds_x_sreg 8000000000000000 nzcv=1001
+adds_w_sreg 000000007ffffffd nzcv=0010
+subs_x_sreg 091a2b3c4d5e6f78 nzcv=0010
+subs_w_sreg 0000000007ffffff nzcv=0010
+neg_x_min 8000000000000000
+negs_w_min 0000000080000000 nzcv=1001
+add_x_uxtb2 123456789abce2ec
+add_x_sxtb 123456789abcdeef
+add_x_sxth4 123456789abcdee0
+add_x_uxth3 123456789ac4dee8
+add_x_sxtw 123456781abcdef0
+add_x_uxtw1 123456799abcdef0
+add_x_sxtx3 123456789abcdee8
+add_x_uxtx4 123456789abcdef0
+add_x_xzr 123456789abcdef0
+add_w_uxth 000000009abddeef
+add_w_sxtw4 000000009abcdef0
+sub_x_sxtw2 123456789abcdef4
+sub_w_sxtb 000000009abcdef0
+sub_w_sxth1 000000009abcdef2
+adds_x_uxtw 8000000000000000 nzcv=1001
+adds_w_uxtb 0000000080000000 nzcv=1001
+subs_x_sxth 0000000000000001 nzcv=0000
+subs_w_uxtw4 000000000000000f nzcv=0010
+adc_x_c1 123456789abcdef2
+adc_w_c0 0000000000000000
+adc_w_c1 0000000000000001
+adcs_x_m1_0_c1 0000000000000000 nzcv=0110
+adcs_x_max_0_c1 8000000000000000 nzcv=1001
+adcs_x_max_0_c0 7fffffffffffffff nzcv=0000
+adcs_w_max_0_c1 0000000080000000 nzcv=1001
+adcs_w_ff_ff_c1 00000000ffffffff nzcv=1010
+sbc_x_c0 fffffffffffffffe
+sbc_x_c1 ffffffffffffffff
+sbc_w_c0 00000000fffffffe
+sbcs_w_min_1_c1 000000007fffffff nzcv=0011
+sbcs_w_0_0_c0 00000000ffffffff nzcv=1000
+sbcs_x_min_0_c0 7fffffffffffffff nzcv=0011
+sbcs_x_0_0_c1 0000000000000000 nzcv=0110
+ngcs_x_m1_c1 0000000000000001 nzcv=0000
+sp_add_imm 0000007ffff00020
+sp_sub_imm 0000007fffeffff0
+sp_and_imm 123456789abcdef0
+sp_orr_imm 0000000000000ff1
+sp_eor_imm 123456789abc21f0
+sp_cmp_imm 0000000000000000 nzcv=0010
+sp_adds_imm 123456789abc21f1 nzcv=0000
+sp_add_ext 123456f89aac2200
+sp_add_uxtw2 1234567c9abc21ec
+sp_sub_ext 123456789abc21e0
+sp_cmp_ext 0000000000000000 nzcv=0010
+sp_subs_ext 123456789abc21df nzcv=0010
+sp_adds_w 000000009abc21e1 nzcv=1000
+sp_add_w 0000000000000004
+sp_sub_w_ext 0000000000000003
+adr_fwd 0000000000403978
+adr_back 0000000000400078
+adrp 0000000000403000

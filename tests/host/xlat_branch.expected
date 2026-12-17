@@ -1,0 +1,80 @@
+nzcv0000 ntntntntnttntntt
+nzcv0001 ntntnttnntntnttt
+nzcv0010 nttnntnttntntntt
+nzcv0011 nttnnttntnntnttt
+nzcv0100 tnntntntnttnnttt
+nzcv0101 tnntnttnntntnttt
+nzcv0110 tntnntntnttnnttt
+nzcv0111 tntnnttnntntnttt
+nzcv1000 ntnttnntntntnttt
+nzcv1001 ntnttntnnttntntt
+nzcv1010 nttntnnttnntnttt
+nzcv1011 nttntntntntntntt
+nzcv1100 tnnttnntntntnttt
+nzcv1101 tnnttntnnttnnttt
+nzcv1110 tntntnntntntnttt
+nzcv1111 tntntntnnttnnttt
+cmp_1_0 nttnntnttntntntt
+cmp_0_1 ntnttnntntntnttt
+cmp_m1_m1 tntnntntnttnnttt
+cmp_min_1 nttnnttntnntnttt
+cmp_max_m1 ntnttntnnttntntt
+cmp_w_min_1 nttnnttntnntnttt
+cmn_w_m1_1 tntnntntnttnnttt
+cbz_x_0 t
+cbz_x_1 n
+cbz_w_hi t
+cbz_x_hi n
+cbnz_x_0 n
+cbnz_x_hi t
+cbnz_w_hi n
+cbnz_w_m1 t
+cbz_xzr t
+tbz_0_x27 t
+tbnz_0_x20 t
+tbz_31_x25 n
+tbnz_31_x27 t
+tbz_32_x28 n
+tbnz_32_x27 n
+tbz_63_x22 n
+tbnz_63_x22 t
+tbnz_63_x23 n
+csel_x_gt_true 123456789abcdef0
+csel_x_lt_false ffffffffffffffff
+csel_w_ne_true 000000009abcdef0
+csel_w_eq_false 00000000ffffffff
+csinc_x_hi_true 123456789abcdef0
+csinc_x_ls_false 0000000000000000
+csinc_w_ls_false 0000000000000000
+csinc_w_cs_true 000000009abcdef0
+cset_w_ne 0000000000000001
+cinc_x_cs 8000000000000000
+csinv_x_mi_false ffffffffffffffff
+csinv_x_pl_true 123456789abcdef0
+csinv_w_vs_false 00000000ffffffff
+csinv_w_vc_true 000000009abcdef0
+csetm_x_vc ffffffffffffffff
+csneg_x_ge_true 123456789abcdef0
+csneg_x_le_false 8000000000000000
+csneg_w_al 000000009abcdef0
+csneg_w_cc_false 0000000080000000
+csneg_w_nv 000000009abcdef0
+cneg_w_cs 00000000ffffffff
+ccmp_x_reg_hold 0000000000000000 nzcv=0110
+ccmp_x_reg_fail 0000000000000000 nzcv=1101
+ccmp_x_imm_hold 0000000000000000 nzcv=0011
+ccmp_x_imm_fail 0000000000000000 nzcv=0110
+ccmp_w_reg_hold 0000000000000000 nzcv=0011
+ccmp_w_reg_fail 0000000000000000 nzcv=1010
+ccmp_w_imm_hold 0000000000000000 nzcv=1000
+ccmp_w_imm_fail 0000000000000000 nzcv=1001
+ccmn_x_reg_hold 0000000000000000 nzcv=1001
+ccmn_x_reg_fail 0000000000000000 nzcv=0010
+ccmn_x_imm_hold 0000000000000000 nzcv=0110
+ccmn_x_imm_nv 0000000000000000 nzcv=0110
+ccmn_x_imm_fail 0000000000000000 nzcv=0100
+ccmn_w_reg_hold 0000000000000000 nzcv=0111
+ccmn_w_reg_fail 0000000000000000 nzcv=1000
+ccmn_w_imm_hold 0000000000000000 nzcv=0010
+ccmn_w_imm_fail 0000000000000000 nzcv=0011
+b_fwd_back 0000000000000011
