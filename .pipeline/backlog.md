@@ -79,6 +79,13 @@ Findings deferred at ticket close, and questions for later tickets. Add the tick
 - `printf("%*d", INT_MIN, 1)` writes 2 GiB of spaces; glibc fails with `EOVERFLOW`.
 - The PS3's newlib `printf` digits for `%f`, `%e` and `%g` were not compared with glibc's; check in 025.
 
+## From 016
+- `tools/split-reference.py` never samples the dividers or the 3-player empty quadrant, so `check --viewports 3`
+  passes on a 4-viewport picture; add samples there expecting the divider grey.
+- RPCS3's keyboard pad sometimes misses key taps shorter than a frame (held presses always register); if later
+  checks drive the D-pad by keyboard, hold each key about 0.3 s.
+- The real-PS3 30 fps check with 4 viewports (68 draws and two program switches per frame) waits for HEN.
+
 ## Decided
 - 001 (decided at 003's close): the owner gives check results in the chat; the main session writes them into the
   ticket's report on its branch (the pull request stays open, so the ticket stays In review), and the close copies
