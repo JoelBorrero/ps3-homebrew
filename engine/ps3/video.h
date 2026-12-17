@@ -1,4 +1,4 @@
-/* The PS3 video module shared by Hello PS3, First Triangle and Sprites and Text (PS3 only; portable engine code is in
+/* The PS3 video module shared by every app (PS3 only; portable engine code is in
  * engine/src). Video setup, double buffering, per-frame draw state and clears; follows PSL1GHT's rsxtest sample.
  * Byte order: nothing here crosses machines; the PPU and the RSX are both big-endian. */
 #ifndef ENGINE_PS3_VIDEO_H
@@ -33,6 +33,19 @@ void video_clear_depth(void);
 /* Clears the colour of one rectangle, clipped to the screen, to a 0xAARRGGBB colour; the scissor is the whole
  * screen again afterwards. */
 void video_clear_rect(int32_t x, int32_t y, int32_t w, int32_t h, uint32_t color);
+
+/* Draws what follows into one rectangle of the screen, for split-screen (016): x, y, w, h in pixels, y counted down
+ * from the top of the screen as in video_clear_rect, the rectangle on the screen (engine/src/viewport.c makes
+ * such rectangles). Sets only the viewport (clip space to that rectangle, y flipped as in video_begin_frame) and the
+ * scissor (that rectangle, so nothing lands outside it). The viewport clips stay the whole screen, as
+ * video_begin_frame sets them: PSL1GHT's clip call takes no x or y, so a clip per rectangle would hide every
+ * rectangle not at the top-left corner. Call video_reset_viewport before clearing: video_clear_screen,
+ * video_clear_depth and video_clear_rect set their own scissor (and leave the whole screen as scissor) but do not
+ * reset the viewport this sets. */
+void video_set_viewport(int32_t x, int32_t y, int32_t w, int32_t h);
+
+/* Back to the whole screen as viewport and scissor, exactly as video_begin_frame sets them. */
+void video_reset_viewport(void);
 
 /* Shows the frame and waits for the previous flip. */
 void video_flip(void);
