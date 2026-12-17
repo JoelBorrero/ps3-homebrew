@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 ticket: 012
 base_sha: 9fa4a7c
 lanes: host, big-endian, ps3-emulator, real-ps3
@@ -29,8 +29,13 @@ RPCS3 screenshot against it, now at every font pixel and every sprite texel, so 
   param, const f32 *value)`, as `rsxtest` sets its matrices.
 - **Timer:** `__gettime()` in `<ppu-asm.h>` reads the time base (`mftb`); `sysGetTimebaseFrequency()` in
   `<sys/systime.h>` gives its ticks per second.
-- **Resolutions:** the apps pick the first available of 960x1080, 1280x720, 720x480, 720x576. The smallest width is
-  720 and the smallest height 480.
+- **Resolutions:** the apps today pick the first available of 960x1080, 1280x720, 720x480, 720x576. The smallest
+  width is 720 and the smallest height 480. 960x1080 is shown stretched 2:1 sideways on a 1080p TV, so a pixel scene
+  drawn there would not look like the reference (decision 2 changes the order).
+- **Lane timing on the Mac:** `bash tools/ps3-emulator-lane.sh tests/ps3-emulator/triangle_frames` (300 frames, build
+  included) took 23 s in the container; the lane's limit is `PS3_TIMEOUT=60` per run.
+- **The big-endian lane has no `-I engine/include`** (`tools/big-endian-lane.sh`, the compile line), unlike the host
+  lane, so a test that includes engine sources cannot build there yet.
 - **Engine code today:** `engine/src/segments.c` is portable C11 (no platform headers), tested by
   `tests/host/segments_test.c`; `apps/hello/Makefile` compiles `engine/src` into Hello PS3. Host lane tests `#include`
   the engine `.c` files they test.
@@ -44,11 +49,16 @@ RPCS3 screenshot against it, now at every font pixel and every sprite texel, so 
 2. **One shared PS3 video module, `engine/ps3/video.c` and `engine/ps3/video.h`** (PS3 only; `engine/src` stays
    portable). It is `apps/triangle/source/video.c` plus Hello PS3's `video_clear_rect`, and `video_init(const char
    *name)` takes the program name for its error lines (`<name>: error <what>`). `video_begin_frame` keeps the state
-   First Triangle sets (blending off). `apps/hello` and `apps/triangle` switch to it and their own `video.c` and
+   First Triangle sets (blending off). The resolution order becomes 1280x720, 960x1080, 720x480, 720x576 for all
+   three apps, so an HDTV gets square pixels; Hello PS3 and First Triangle draw from the screen's size and are
+   unaffected. `apps/hello` and `apps/triangle` switch to it and their own `video.c` and
    `video.h` are deleted; their behaviour and their lane tests' expected files do not change. Hello PS3's failure
    lines gain the word `error` (`hello: error no usable video resolution`); docs that quote them are updated.
 3. **Portable engine code in `engine/src`, tested in the host and big-endian lanes:**
    - `font8x8.c` / `engine/include/engine/font8x8.h`: `extern const uint8_t font8x8[95][8]` for ASCII 32 to 126.
+     Its format is fixed so a script can read it: exactly 95 lines of the form `  {0xNN, 0xNN, 0xNN, 0xNN, 0xNN,
+     0xNN, 0xNN, 0xNN}, /* <character> */` in order (two hex digits each, `/* */` comments only, no `0x` anywhere
+     else in the file; the comment for `*` and `/` names them in words).
      Row 0 is the top; bit 7 of a row byte is the leftmost pixel. Space (32) is all zero; every other glyph has at
      least one pixel set. The glyphs are drawn for this project: uppercase, lowercase, digits and punctuation, each
      within columns 0 to 6 and rows 0 to 6 where it fits (descenders may use row 7), so neighbours never touch. Not
@@ -70,6 +80,8 @@ RPCS3 screenshot against it, now at every font pixel and every sprite texel, so 
        pen to `x` and moves down `10 * scale`; any other byte outside 32 to 126 is drawn as `'?'`. Returns the
        number of vertices written, or -1 writing nothing when `out` or `s` is NULL, `scale < 1` or the text needs
        more than `max` vertices.
+   - Portable files include only `<stdint.h>`, `<stddef.h>`, `<string.h>` and `"engine/..."` headers. Hello PS3
+     also compiles them (it builds all of `engine/src`); unused, harmless.
    - Byte order: texels are `uint32_t` values `0xAARRGGBB` and vertices are `float`s, written by the PPU in its own
      big-endian order, which is the RSX's: nothing is swapped. The big-endian lane test checks the bytes in memory.
 4. **Shaders, written for this project.** `sprite.vcg`: inputs `float2 position : POSITION`, `float2 texcoord :
@@ -82,7 +94,8 @@ RPCS3 screenshot against it, now at every font pixel and every sprite texel, so 
 5. **Textures, made in code at start into RSX memory** (no image files; 014 brings the asset converter): the font
    atlas (`font_atlas_fill`) and a 16x16 tile, `A8R8G8B8 | LIN`, pitch `w * 4`, `rsxtest`'s remap and control,
    `GCM_TEXTURE_NEAREST` for min and mag with `GCM_TEXTURE_CONVOLUTION_QUINCUNX`, `GCM_TEXTURE_CLAMP_TO_EDGE` for
-   s, t and r. Texture cache invalidated after the texels are written. The tile (texel `(tx, ty)`, opaque): the
+   s, t and r. Filter bias 0; wrap mode's `unsignedRemap` `GCM_TEXTURE_UNSIGNED_REMAP_NORMAL`, `zfunc`
+   `GCM_TEXTURE_ZFUNC_NEVER` and `gamma` 0 (a gamma bit would change every colour). Texture cache invalidated after the texels are written. The tile (texel `(tx, ty)`, opaque): the
    border ring (`tx` or `ty` is 0 or 15) white `(255, 255, 255)`; else the middle square (`tx` and `ty` in 6 to 9)
    `(16, 16, 16)`; else by quadrant, top-left `(255, 64, 64)`, top-right `(64, 200, 64)`, bottom-left
    `(64, 96, 255)`, bottom-right `(255, 210, 40)` (left is `tx < 8`, top is `ty < 8`).
@@ -111,19 +124,26 @@ RPCS3 screenshot against it, now at every font pixel and every sprite texel, so 
    the start of a frame (before `video_begin_frame`) to just before `video_flip`. After each frame's flip and count,
    every 60 frames `sprites: frame <n>`; every 600 frames
    `sprites: frame time avg <f> us, cpu avg <c> us over 600 frames` (whole microseconds, averages over the last 600
-   frames; the first frame's interval is measured from the end of setup). A test build prints
-   `sprites: frame time recorded over 600 frames` instead (no numbers, so the lane output is fixed). Recorded in the
+   frames; the first frame's interval is measured from the end of setup). The window is
+   `SPRITES_TIME_WINDOW` frames (a compile-time define, default 600; the line says the real number). A test build
+   (`SPRITES_TEST_FRAMES` set) prints `sprites: frame time recorded over <window> frames` instead (no numbers, so the
+   lane output is fixed). The emulator test uses a window of 120 and 300 frames, which stays well inside the lane's
+   60 s limit (decision from the plan review; 600 frames had not been timed). Recorded in the
    report from the owner's RPCS3; never a pass or fail.
 9. **The reference** `docs/images/sprites-reference.png` (1280x720) is made by `tools/sprites-reference.py`
    (standard library only), which reads the glyphs from `engine/src/font8x8.c` (the 760 hex bytes of the array, in
    order; anything else is an error) and repeats decisions 5 to 7 in Python: an opaque item replaces the pixel with
    `round(texel * colour)`; the half-transparent tile gives `round(0.5 * texel + 0.5 * background)`; text pixels
    are the text colour times 255, rounded, where the glyph bit is set, otherwise the pixel below is kept.
-   `check <png>` takes the screenshot's size as W and H and samples one pixel per glyph pixel of every drawn
-   character and per texel of every tile: the pixel at `(left + s / 2, top + s / 2)` of the `s` by `s` block (integer
+   `check <png>` takes the screenshot's size as W and H (it must be the frame at 1:1, RPCS3's resolution scale
+   100%; below 640x400 it exits 2) and samples, for every character position of every text line, spaces included,
+   all 64 pixels of its 8x8 cell (set or not), and every texel of every tile: the pixel at `(left + s / 2, top + s / 2)` of the `s` by `s` block (integer
    division), plus 4 background points near the screen's corners. A sample passes when R, G and B are each within 24.
    It prints `FAIL <item> ...` for at most the first 20 failures, then `sprites-reference: N passed, M failed`, and
-   exits 0 only when M is 0. The sample count is the same at every resolution.
+   exits 0 only when M is 0. The total is 8644 at every resolution: 119 character positions times 64, 4 tiles times
+   256 texels, and 4 background points. The script finds `engine/src/font8x8.c` from its own location
+   (`../engine/src/font8x8.c`), reads only the 95 array lines of the fixed format (decision 3) and exits 2 if there
+   are not exactly 95.
 10. **Same TTY and exit as First Triangle**, with `sprites:` lines, START on up to 7 pads or Quit from the PS
     button menu, `sprites: done after <n> frames` and `sysProcessExit(0)`.
 
@@ -160,9 +180,13 @@ Numbers in brackets are the checks in `checks.sh`.
     `screen` uniform, the tiles with the tile texture, the text with the atlas, `video_flip`; timing, TTY and exit as
     decisions 8 and 10.
 - [ ] **`tests/ps3-emulator/sprites_frames/Makefile`** (a clear `$(error ...)` without `PS3_REPO`, exports
-      `SPRITES_TEST_FRAMES := 600`, includes `$(PS3_REPO)/apps/sprites/Makefile`) and **`sprites_frames.expected`**:
-      `sprites: start`, `sprites: frame 60` to `sprites: frame 600` (10 lines), `sprites: frame time recorded over
-      600 frames`, `sprites: done after 600 frames`. [3]
+      `SPRITES_TEST_FRAMES := 300` and `SPRITES_TIME_WINDOW := 120`, includes `$(PS3_REPO)/apps/sprites/Makefile`,
+      which turns `SPRITES_TIME_WINDOW` into `-DSPRITES_TIME_WINDOW=<n>` when set) and **`sprites_frames.expected`**:
+      `sprites: start`, `sprites: frame 60`, `sprites: frame 120`, `sprites: frame time recorded over 120 frames`,
+      `sprites: frame 180`, `sprites: frame 240`, `sprites: frame time recorded over 120 frames`,
+      `sprites: frame 300`, `sprites: done after 300 frames`. [3]
+- [ ] **`tools/big-endian-lane.sh`** compiles with `-I <repo>/engine/include` (the repo found from the script's own
+      folder, as the host lane does); its header comment says so. [3]
 - [ ] **`tools/sprites-reference.py`**, standard library only: `make <out.png> [<w> <h>]` (default 1280x720, same
       pixels every run) and `check <png>` as decision 9; unreadable or unsupported PNG (anything but 8-bit RGB or
       RGBA, non-interlaced) prints `sprites-reference: <reason>` and exits 2. [2]
@@ -183,7 +207,7 @@ Numbers in brackets are the checks in `checks.sh`.
   `tests/big-endian/sprite_bytes.c`, `tests/ps3-emulator/sprites_frames/Makefile`,
   `tests/ps3-emulator/sprites_frames.expected`, `tools/sprites-reference.py`, `docs/images/sprites-reference.png`,
   `docs/sprites-and-text.md`
-- Changed: `apps/hello/Makefile`, `apps/hello/source/main.c`, `apps/triangle/Makefile`, `apps/triangle/source/main.c`,
+- Changed: `tools/big-endian-lane.sh`, `apps/hello/Makefile`, `apps/hello/source/main.c`, `apps/triangle/Makefile`, `apps/triangle/source/main.c`,
   `docs/hello-ps3.md`, `docs/first-triangle.md`, `docs/third-party.md`
 - Deleted: `apps/hello/source/video.c`, `apps/hello/source/video.h`, `apps/triangle/source/video.c`,
   `apps/triangle/source/video.h`
@@ -196,8 +220,9 @@ Numbers in brackets are the checks in `checks.sh`.
 4. `apps/sprites`, its emulator test (lane 4 of 4) and a normal-build run with
    `bash tools/rpcs3-run.sh apps/sprites/sprites.self 20` (frame lines, `rpcs3: timeout`, no `sprites: error`). Then
    `make clean` in every app.
-5. Docs; `checks.sh` until `ALL CHECKS PASSED`; the report, with the build sizes and anything that differed from
-   the plan.
+5. Docs; `checks.sh` until `ALL CHECKS PASSED`; the report, with the build sizes, how the glyphs were designed
+   (drawn cell by cell for this project; no font file, image or other font's data was looked at or converted), and
+   anything that differed from the plan.
 
 ## Edge cases
 - Byte order: texels `0xAARRGGBB` and big-endian floats, checked in the big-endian lane; a texel order mistake shows
@@ -216,9 +241,10 @@ The implementer runs `checks.sh` (with `PRIVATE_WORDS` set) and the adversary ru
 `ALL CHECKS PASSED`. Its checks:
 1. The new files exist and are not empty; the old app `video.*` files are gone; the Python script compiles.
 2. Reference: `make` twice gives the committed pixels; `check` passes on it and on one made at 960x1080 and at
-   720x480; fails (exit 1) on an all-background image, on one with red and blue swapped and on one with a single
-   glyph pixel changed; exits 2 on a non-PNG file.
-3. Lanes: host `host lane: 2 passed, 0 failed`; big-endian `big-endian lane: 2 passed, 0 failed`; emulator
+   720x480, each with 8644 samples; fails (exit 1) on an all-background image, on one with red and blue swapped and
+   on one with a single glyph pixel changed; exits 2 on a non-PNG file and on a 320x200 image; a copy of the script
+   beside a `font8x8.c` with one glyph changed makes different pixels.
+3. Lanes (the lanes image now has the cross compilers): host `host lane: 2 passed, 0 failed`; big-endian `big-endian lane: 2 passed, 0 failed`; emulator
    `ps3-emulator lane: 4 passed, 0 failed`, with `sprites_frames.expected` as planned.
 4. The app: `make` and `make pkg` in a copy give `sprites.self`, `sprites.pkg` and `sprites.gnpdrm.pkg` with both
    shaders compiled; the normal build runs until the timeout with `sprites: start` and `sprites: frame 60` and no
@@ -245,3 +271,13 @@ owner the screenshot. Results go into the report.
    same picture as before, START exits.
 7. **Real PS3 (only if it runs HEN; otherwise "skipped: no HEN"):** install the package from USB, compare the TV
    picture with the reference, exit with START and with PS button > Quit Game.
+
+## Plan review triage
+The review (`00-plan-review.md`) gave PLAN_CHANGES: 1 high, 3 medium, 4 low. All accepted and folded in; approved by
+the main session, as the owner asked (approve plans and continue).
+- High: the big-endian lane gets `-I engine/include` and is in scope.
+- Medium: the emulator test measures over 120 frames and stops at 300 (23 s measured for 300 triangle frames);
+  1280x720 is tried first, and `check` needs a 1:1 frame and exits 2 below 640x400; every cell pixel is sampled,
+  set or not, 8644 samples in all.
+- Low: a fixed, parseable font format and a check that the script really reads it; the report records how the glyphs
+  were drawn; wrap, gamma and bias arguments written in; portable files' includes listed.

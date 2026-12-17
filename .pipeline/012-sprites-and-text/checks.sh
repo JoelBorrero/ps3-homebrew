@@ -35,8 +35,12 @@ for f in apps/hello/source/video.c apps/hello/source/video.h apps/triangle/sourc
 done
 python3 -c 'import py_compile, sys; py_compile.compile(sys.argv[1], cfile=sys.argv[2], doraise=True)' "$PY" "$L/ref.pyc" \
   2> "$L/pyc.log" || bad "$PY does not compile (log: $L/pyc.log)"
-grep -qE '#include <(rsx|sys|ppu|io|sysutil)' engine/src/font8x8.c engine/src/sprite.c engine/include/engine/font8x8.h \
-  engine/include/engine/sprite.h && bad "portable engine files include PS3 headers"
+grep -hE '^[[:space:]]*#[[:space:]]*include' engine/src/font8x8.c engine/src/sprite.c engine/include/engine/font8x8.h \
+  engine/include/engine/sprite.h | grep -vE '#[[:space:]]*include[[:space:]]*(<(stdint|stddef|string)\.h>|"engine/[a-z0-9_]+\.h")' \
+  | grep -q . && bad "portable engine files include headers other than stdint, stddef, string and engine/"
+test "$(grep -cE '^  \{(0x[0-9A-Fa-f]{2}, ){7}0x[0-9A-Fa-f]{2}\}, /\* .* \*/$' engine/src/font8x8.c)" = 95 \
+  || bad "engine/src/font8x8.c does not have the 95 glyph lines of the planned format"
+test "$(grep -o '0x' engine/src/font8x8.c | wc -l | tr -d ' ')" = 760 || bad "engine/src/font8x8.c has 0x outside the glyph lines"
 
 # 2. Reference image and check
 python3 "$PY" make "$L/ref1.png" > /dev/null 2>&1 || bad "'$PY make' failed"
@@ -91,7 +95,7 @@ sum() { python3 "$L/png.py" sum "$1" 2> /dev/null; }
 test -n "$(sum "$REF")" && test "$(sum "$L/ref1.png")" = "$(sum "$REF")" || bad "$REF does not hold the pixels '$PY make' writes"
 test "$(sum "$L/ref1.png")" = "$(sum "$L/ref2.png")" || bad "'$PY make' does not write the same pixels twice"
 python3 "$PY" check "$REF" > "$L/c1.log" 2>&1 || bad "check fails on the committed reference (log: $L/c1.log)"
-tail -n 1 "$L/c1.log" | grep -qE '^sprites-reference: [1-9][0-9]* passed, 0 failed$' || bad "check on the reference does not end 'N passed, 0 failed'"
+tail -n 1 "$L/c1.log" | grep -qx 'sprites-reference: 8644 passed, 0 failed' || bad "check on the reference does not end '8644 passed, 0 failed'"
 n1=$(tail -n 1 "$L/c1.log" | awk '{print $2}')
 for size in '960 1080' '720 480'; do
   set -- $size
@@ -111,6 +115,29 @@ printf 'not a png\n' > "$L/text.png"
 python3 "$PY" check "$L/text.png" > "$L/c-text.log" 2>&1
 test "$?" = 2 || bad "check on a non-PNG file does not exit 2"
 grep -q '^sprites-reference: ' "$L/c-text.log" || bad "check on a non-PNG file does not say why"
+python3 - "$L/small.png" << 'EOF2'
+import struct, sys, zlib
+w, h = 320, 200
+raw = b''.join(b'\x00' + bytes([16, 32, 64]) * w for _ in range(h))
+def chunk(t, d): return struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t + d) & 0xffffffff)
+open(sys.argv[1], 'wb').write(b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 2, 0, 0, 0))
+                             + chunk(b'IDAT', zlib.compress(raw)) + chunk(b'IEND', b''))
+EOF2
+python3 "$PY" check "$L/small.png" > "$L/c-small.log" 2>&1
+test "$?" = 2 || bad "check on a 320x200 image does not exit 2"
+# The script must read the glyphs from engine/src/font8x8.c: change the first line of 'A' in a copy.
+mkdir -p "$L/fontcopy/tools" "$L/fontcopy/engine/src"
+cp "$PY" "$L/fontcopy/tools/"
+python3 -c 'import sys
+lines = open(sys.argv[1]).read().split("\n"); out = []; n = 0
+for ln in lines:
+    if ln.startswith("  {0x"):
+        if n == 33: ln = "  {0x" + ("%02x" % (int(ln[5:7], 16) ^ 0xFF)) + ln[7:]
+        n += 1
+    out.append(ln)
+open(sys.argv[2], "w").write("\n".join(out))' engine/src/font8x8.c "$L/fontcopy/engine/src/font8x8.c"
+python3 "$L/fontcopy/tools/$(basename "$PY")" make "$L/fontref.png" > /dev/null 2>&1 || bad "the script copy beside a changed font8x8.c failed"
+test "$(sum "$L/fontref.png")" != "$(sum "$REF")" || bad "a changed font8x8.c does not change the reference: the script does not read it"
 
 # 3. Lanes
 lane() { # <script> <log> <expected last line>
@@ -126,8 +153,7 @@ lane ps3-emulator-lane.sh emu.log 'ps3-emulator lane: 4 passed, 0 failed'
 for t in hello_frames triangle_frames sprites_frames; do
   grep -qE "^PASS .*$t\$" "$L/emu.log" || bad "the emulator lane did not pass $t"
 done
-{ echo 'sprites: start'; for i in 60 120 180 240 300 360 420 480 540 600; do echo "sprites: frame $i"; done
-  echo 'sprites: frame time recorded over 600 frames'; echo 'sprites: done after 600 frames'; } \
+printf 'sprites: start\nsprites: frame 60\nsprites: frame 120\nsprites: frame time recorded over 120 frames\nsprites: frame 180\nsprites: frame 240\nsprites: frame time recorded over 120 frames\nsprites: frame 300\nsprites: done after 300 frames\n' \
   | cmp -s - tests/ps3-emulator/sprites_frames.expected || bad "tests/ps3-emulator/sprites_frames.expected is not the planned output"
 git diff --quiet "$BASE" -- tests/ps3-emulator/hello_frames.expected tests/ps3-emulator/triangle_frames.expected \
   || bad "hello or triangle expected files changed"
@@ -137,7 +163,7 @@ mkdir -p "$L/copy"
 cp -r apps engine "$L/copy/"
 find "$L/copy" -name build -type d -prune -exec rm -rf {} +
 for app in hello triangle sprites; do
-  if ( unset PS3DEV PSL1GHT HELLO_TEST_FRAMES TRIANGLE_TEST_FRAMES SPRITES_TEST_FRAMES; source tools/ps3dev-env.sh \
+  if ( unset PS3DEV PSL1GHT HELLO_TEST_FRAMES TRIANGLE_TEST_FRAMES SPRITES_TEST_FRAMES SPRITES_TIME_WINDOW; source tools/ps3dev-env.sh \
     && make -C "$L/copy/apps/$app" && make -C "$L/copy/apps/$app" pkg ) > "$L/app-$app.log" 2>&1; then
     for f in "$app.self" "$app.pkg" "$app.gnpdrm.pkg"; do test -s "$L/copy/apps/$app/$f" || bad "the $app build made no $f"; done
   else
@@ -206,7 +232,7 @@ test -z "$(find apps tests engine \( -name '*.self' -o -name '*.elf' -o -name '*
   || bad "build outputs left in the repo folder"
 
 # 7. Only files in scope changed since base_sha (this ticket's folder excluded)
-allowed='^(engine/ps3/video\.[ch]|engine/src/(font8x8|sprite)\.c|engine/include/engine/(font8x8|sprite)\.h|apps/sprites/(Makefile|source/(main|scene)\.c|source/scene\.h|shaders/sprite\.(vcg|fcg))|apps/(hello|triangle)/(Makefile|source/main\.c|source/video\.[ch])|tests/host/sprite_test\.c|tests/big-endian/sprite_bytes\.c|tests/ps3-emulator/(sprites_frames/Makefile|sprites_frames\.expected)|tools/sprites-reference\.py|docs/images/sprites-reference\.png|docs/(sprites-and-text|hello-ps3|first-triangle|third-party)\.md)$'
+allowed='^(tools/big-endian-lane\.sh|engine/ps3/video\.[ch]|engine/src/(font8x8|sprite)\.c|engine/include/engine/(font8x8|sprite)\.h|apps/sprites/(Makefile|source/(main|scene)\.c|source/scene\.h|shaders/sprite\.(vcg|fcg))|apps/(hello|triangle)/(Makefile|source/main\.c|source/video\.[ch])|tests/host/sprite_test\.c|tests/big-endian/sprite_bytes\.c|tests/ps3-emulator/(sprites_frames/Makefile|sprites_frames\.expected)|tools/sprites-reference\.py|docs/images/sprites-reference\.png|docs/(sprites-and-text|hello-ps3|first-triangle|third-party)\.md)$'
 if test -n "$BASE" && git rev-parse -q --verify "$BASE^{commit}" > /dev/null; then
   changed=$( { git diff --name-only "$BASE" -- . ":(exclude)$T"; git ls-files --others --exclude-standard -- . ":(exclude)$T"; } | sort -u)
   out=$(printf '%s\n' "$changed" | grep -vE "$allowed" | tr '\n' ' ' | sed 's/ *$//')
