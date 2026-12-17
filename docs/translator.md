@@ -4,9 +4,10 @@
 
 `translator/recomp.py` is Track B's static recompiler. It reads a small ARM64 Linux program written for this project
 and writes C that does the same thing. GCC then builds that C for the host, for the big-endian lane, or for the PS3
-with `ppu-gcc`. Ticket 020 handles integer and branch instructions. It handles only the `write` and `exit` system
-calls. N64Recomp and XenonRecomp are the models (decision D7 in `docs/plan.md`). The tool uses only Python 3's standard
-library, so nothing is vendored and `docs/third-party.md` has no row for it.
+with `ppu-gcc`. Ticket 020 added integer and branch instructions; ticket 021 added loads and stores, the stack,
+calls, returns and indirect branches. It handles only the `write` and `exit` system calls. N64Recomp and XenonRecomp
+are the models (decision D7 in `docs/plan.md`). The tool uses only Python 3's standard library, so nothing is
+vendored and `docs/third-party.md` has no row for it.
 
 ```sh
 python3 translator/recomp.py <in.elf> <out.c>          # translate
@@ -17,25 +18,45 @@ gcc -std=c11 -O2 -include translator/runtime/guest.h -o prog out.c translator/ru
 
 `--stats` prints one line `<NAME> <W|X|-> <form>` for each supported instruction kind the code uses, sorted and
 unique. `NAME` is the canonical name, before any alias (`CMP` counts as `SUBS`, `LSL` immediate as `UBFM`). The width
-is `-` for instructions with one form. The form is one of `imm`, `sreg` (shifted register), `ereg` (extended
-register), `reg` or `none`. The last line is `unsupported: <n>`: the number of decoded words that are not supported.
+is `-` for instructions with one form, and for the byte and halfword loads and stores that only write a `W`
+register. The form is one of `imm`, `sreg` (shifted register), `ereg` (extended register), `reg` or `none`; for loads
+and stores it is the addressing form: `uoff` (unsigned scaled offset), `pre`, `post`, `unsc` (unscaled, the
+`LDUR`/`STUR` family, reported under the `LDR`/`STR` name), `lit` (PC-relative literal), `off` (pair signed offset),
+`base` (`LDAR`/`STLR`), or `reg-lsl`, `reg-uxtw`, `reg-sxtw`, `reg-sxtx` for a register offset, with `-s` appended
+when the `S` bit (scale) is set. The last line is `unsupported: <n>`: the number of decoded words that are not
+supported.
 
 Instruction meanings follow the Arm architecture's pseudocode in ARM DDI 0487: `AddWithCarry`, `DecodeBitMasks`,
 `ShiftReg`, `ExtendReg`, `ConditionHolds` and the bitfield moves. `qemu-aarch64` is the oracle for every tested value.
 
 ## Input
 
-The input is a static, non-PIE, little-endian ELF64 `EM_AARCH64` executable (`ET_EXEC`). The test programs are built
-like this:
+The input is a static, non-PIE, little-endian ELF64 `EM_AARCH64` executable (`ET_EXEC`). The assembly test programs
+are built like this:
 
 ```sh
 aarch64-linux-gnu-gcc -nostdlib -static -no-pie -Wl,--build-id=none -I tests/translator -o prog.elf prog.S
 ```
 
+The C test programs are built with `tests/translator/csrc/tiny.c` (no C library) in exactly two commands:
+
+```sh
+F="-std=c11 -O2 -ffreestanding -nostdlib -static -no-pie -fno-stack-protector -mgeneral-regs-only -mbranch-protection=none -fno-pic -Wl,--build-id=none"
+aarch64-linux-gnu-gcc $F -I tests/translator/csrc -c -fno-builtin -fno-tree-loop-distribute-patterns -o tiny.o tests/translator/csrc/tiny.c
+aarch64-linux-gnu-gcc $F -I tests/translator/csrc -o prog.elf tests/translator/csrc/prog.c tiny.o
+```
+
+`-mgeneral-regs-only` keeps floating-point and SIMD registers (ticket 022) out of the compiled code.
+`-mbranch-protection=none` keeps out the pointer-authentication and BTI hints. `tiny.c` is compiled alone with
+`-fno-builtin -fno-tree-loop-distribute-patterns`, so its `memcpy`, `memmove`, `memset` and `memcmp` never become
+calls to themselves.
+
 Every `PT_LOAD` segment is copied into the generated C as a byte array with its guest address, memory size and
 flags. Code is decoded only from the `SHF_EXECINSTR` sections (`.text` here). With this build line, the one
 executable segment also holds the ELF header, the program headers and `.rodata`, which are not code. An ELF without
-section headers, or with no executable section, is an error.
+section headers, or with no executable section, is an error. A segment with no file bytes (`.bss` only) may have any
+file offset. The `STT_FUNC` symbols of the symbol table, when there is one, mark where functions start (see "Calls
+and indirect branches"); a stripped program still translates.
 
 The translator exits 2 with `recomp: <file>: <reason>`, writes no output file and prints no traceback when the input
 has any of these faults: wrong class, endianness, machine or type; a `PT_INTERP` or `PT_DYNAMIC` segment; a truncated
@@ -57,19 +78,34 @@ it:
 | `ADDS`/`SUBS` extended register | ZR | SP | ZR |
 | `AND`/`ORR`/`EOR` immediate | SP | ZR | - |
 | `ANDS` immediate | ZR | ZR | - |
+| loads and stores, all forms (`Rt`, `Rt2` in the Rd column) | ZR | SP | ZR (register offset) |
+| `BR`, `BLR`, `RET` | - | ZR (the target is 0, so dispatch stops) | - |
 | every other class here | ZR | ZR | ZR |
 
-ZR reads as 0, and writes to it are dropped. A 32-bit (`W`) result is zero-extended into the 64-bit register.
+ZR reads as 0, and writes to it are dropped. A 32-bit (`W`) result is zero-extended into the 64-bit register. A
+store of ZR writes zeros; a load into ZR still makes its access (so a bad address still stops), and drops the value.
 
-`rt_init(segs, count)` gives each segment its own block of memory of its memory size. It copies the segment's file
-bytes into the block and fills the rest with zeros. It also adds a 64 KiB stack above every segment, with the
-stack's base rounded up to 64 KiB, and returns the stack's top. `main` stores that value in SP. `rt_ptr(addr, len)`
-returns a host pointer when `[addr, addr+len)` lies inside one segment or the stack. Otherwise it stops with
-`recomp: bad guest address 0x<addr>`.
+Guest memory is one arena: one block from the lowest segment's start, rounded down to 4 KiB, to the stack's top.
+`rt_init(segs, count)` allocates it, zero-filled, and copies each segment in order: its file bytes, then zeros up to
+its memory size. Where segments overlap, later bytes overwrite earlier ones, as a loader would. The stack is 1 MiB.
+Its base is the highest segment end rounded up to 64 KiB, plus a 64 KiB gap that is still inside the arena (it only
+keeps the stack away from `.bss`). `rt_init` returns the stack's top, and `main` stores it in SP. An arena above
+192 MiB stops at start with `recomp: guest memory span too large` and exit 3.
 
-Guest memory keeps the guest's byte order (little-endian bytes). In 020 the runtime only hands bytes to `write`, so
-no byte swapping happens. The rule for 021: every load and store goes through helpers that assemble or split values
-byte by byte, in little-endian order, so the code is right on the big-endian PS3.
+`rt_ptr(addr, len)` is one base-and-bound check, `static inline` in `guest.h` over `rt_mem`, `rt_mem_start` and
+`rt_mem_size` (declared `extern` there, defined in `runtime.c`), so a generated file compiled alone still inlines it.
+It returns a host pointer when `[addr, addr+len)` lies inside the arena, otherwise NULL. Its arithmetic is unsigned,
+so a range that wraps around 2^64 is outside too. There are no permissions: a store into code or read-only data
+succeeds in guest memory, but never changes the translated code (no self-modifying code).
+
+Every load and store goes through the `static inline` helpers `g_ld8`, `g_ld16`, `g_ld32`, `g_ld64` and `g_st8` to
+`g_st64` in `guest.h`. They check the range with `rt_ptr` and copy with `memcpy`, so any alignment works (Linux user
+mode allows unaligned accesses to normal memory). Guest memory keeps the guest's byte order (little-endian bytes) on
+every host: on a big-endian host (`__BYTE_ORDER__ == __ORDER_BIG_ENDIAN__`, as on the PS3) the value is swapped
+with `__builtin_bswap16`, `__builtin_bswap32` or `__builtin_bswap64`. A header compiled where `__BYTE_ORDER__` is
+neither stops with `#error`. Each helper takes the accessing instruction's address as a constant, so a bad address
+stops with `recomp: bad guest address 0x<addr> at 0x<pc>` and exit 3. A `write` buffer outside the arena stops the
+same way, with the `SVC`'s address. SP alignment is not checked.
 
 `qemu-aarch64` starts SP at a different value than the runtime does. So the tests set SP themselves (for example
 `mov sp, x14`) before they print anything derived from it, and nothing reads the initial SP, x0 or argc.
@@ -85,12 +121,10 @@ gcc -std=c11 -O2 -Wall -Wextra -Werror -include translator/runtime/guest.h -c ou
 ppu-gcc -std=c11 -O2 -Wall -Wextra -Werror -include translator/runtime/guest.h -c out.c
 ```
 
-The file defines the segments, `static void guest_run(guest_cpu *cpu)` and `int main(void)`. `main` calls `rt_init`,
-sets PC to the ELF entry and calls `guest_run`. `guest_run` is one function. Each decoded instruction becomes a few C
-statements on `uint64_t`/`uint32_t` values, after a comment that holds its address, word and a disassembly-like text.
-Every instruction that is a branch target, and the entry, gets a label `L_<hex addr>:`. Direct branches become
-`goto`. A branch to an address outside the decoded code calls `rt_stop_branch(addr)`, and so does falling off the
-end of the code.
+The file defines the segments, one C function per chunk of code, the chunk table `guest_chunks` and `int main(void)`.
+`main` calls `rt_init`, sets PC to the ELF entry and calls `rt_run` (see "Calls and indirect branches"). Each decoded
+instruction becomes a few C statements on `uint64_t`/`uint32_t` values, after a comment that holds its address, word
+and a disassembly-like text, and every instruction gets a label `L_<hex addr>:`.
 
 The translator turns every instruction it does not support into `rt_unsupported(addr, word)`. That includes every
 reserved or unallocated encoding inside a supported class, for example:
@@ -100,7 +134,8 @@ reserved or unallocated encoding inside a supported class, for example:
 - a `DecodeBitMasks` pattern the architecture rejects;
 - a bitfield or `EXTR` with `sf` != `N`;
 - `MOVZ`/`MOVN`/`MOVK` with `hw` >= 2 in the 32-bit form;
-- `SVC` with an immediate other than 0.
+- `SVC` with an immediate other than 0;
+- the load and store encodings listed under "Instructions" as unsupported.
 
 `rt_unsupported` prints `recomp: unsupported instruction 0x%08x at 0x%llx`, with lower-case hex and the address
 unpadded, as `objdump` prints them. Then it exits 3. All the stop functions are `_Noreturn`, and they act at run
@@ -142,9 +177,50 @@ Both the 32-bit `W` and the 64-bit `X` forms are supported wherever both exist. 
 - Conditional compare: `CCMP`, `CCMN`, in immediate and register forms.
 - Hints: `NOP`, plus the other hint encodings as no-ops.
 - Branches: `B`, `B.COND` (all 16 conditions; `AL` and `NV` both mean always), `CBZ`, `CBNZ`, `TBZ`, `TBNZ`.
+- Calls and indirect branches: `BL`, `BLR`, `BR`, `RET` (any register; see "Calls and indirect branches").
 - System call: `SVC` (`#0` only).
+- Loads and stores of the general-purpose registers:
+  - `LDR` and `STR` (`W` and `X`), `LDRB`, `STRB`, `LDRH`, `STRH`, `LDRSB` and `LDRSH` (to `W` and `X`) and `LDRSW`,
+    with an unsigned scaled offset, pre-index, post-index, a register offset (`LSL`, `UXTW`, `SXTW`, `SXTX`, scaled by
+    the access size when `S` is set) and the unscaled `LDUR` family. `LDR` (`W`, `X`) and `LDRSW` also as literals.
+  - `LDP` and `STP` (`W` and `X`) and `LDPSW`: signed offset, pre-index and post-index.
+  - `LDAR`, `LDARB`, `LDARH`, `STLR`, `STLRB`, `STLRH` as plain loads and stores (the guest has one thread).
+  - `PRFM` and `PRFUM` (immediate, register, literal and unscaled) as no-ops: they never access memory, so a
+    prefetch of a bad address does nothing.
+  - Unsupported (`rt_unsupported`): every FP and SIMD form (ticket 022); exclusives and atomics (`LDXR`, `STXR`,
+    `CAS`, `LDADD` and every word with bit 21 set in the single-register class, except the register offset),
+    `LDRAA`/`LDRAB`, `LDLAR`/`STLLR`, `LDAPR`, `LDAPUR`; the unprivileged `LDTR` and non-temporal `LDNP`/`STNP`
+    forms; `STGP` and pair `opc=11`; single-register `size=10/11` with `opc=11`, and `PRFM`'s encoding with pre- or
+    post-index; a register offset with `option<1> == 0`; `LDAR`/`STLR` whose `Rs` or `Rt2` field is not all ones; and
+    the encodings the architecture calls unpredictable: writeback with `Rn == Rt` (or `Rt2`) and `Rn != 31`, and
+    `LDP`/`LDPSW` with `Rt == Rt2`. So `str xzr, [sp, #-16]!` and `stp xzr, xzr, [sp, #-16]!` are supported.
+  - A pre-index access uses the base plus the offset and writes that back; a post-index access uses the old base
+    and then adds the offset. Addresses wrap modulo 2^64. A pair loads both values before it writes any register,
+    so `ldp x0, x1, [x0]` works.
 
 Flags follow `AddWithCarry`. The logical flag-setting forms set N and Z from the result and clear C and V.
+
+## Calls and indirect branches
+
+The code is split into chunks: one per `STT_FUNC` symbol, from its address to the next function symbol or the end of
+its section, and fixed runs where no function symbol starts the code (the start of a section, or a program without
+symbols). A chunk longer than 1,024 words is split. Each chunk is a C function
+`static void chunk_<addr>(guest_cpu *cpu)` that starts with `switch (cpu->pc)`, one `case` per word of the chunk,
+each `goto L_<addr>;`. A direct branch (`B`, `B.COND`, `CBZ`, `CBNZ`, `TBZ`, `TBNZ`, `BL`) to a word in the same
+chunk is a `goto`. Any transfer out of the chunk sets `cpu->pc` and returns: a direct branch elsewhere, `BL` to
+another chunk, `BLR`, `BR`, `RET`, and falling off the chunk's end.
+
+`rt_run(cpu, chunks, count)` in `runtime.c` loops forever: it finds the chunk holding `cpu->pc` by binary search in
+`guest_chunks` (start and end addresses, sorted; the table from guest address to translated code) and calls it. An
+address in no chunk, or not 4-byte aligned, calls `rt_stop_dispatch(addr)`, which prints `recomp: no code at
+0x<addr>` and exits 3. The entry goes through the same loop. The loop ends only through a system call (`exit`) or a
+stop.
+
+`BL` writes its address + 4 to x30. `BLR` reads its register before it writes x30, so `BLR x30` works. `BR`, `BLR`
+and `RET` take any register; register 31 there is XZR, so the target is 0 and dispatch stops. Every word is a case,
+so jump tables, computed returns and `RET` to an address that is not after a `BL` all work without any analysis.
+Calls do not use C recursion, so the guest's call depth is limited only by the guest stack. `BLRAA`, `RETAA` and the
+other pointer-authenticated branches, `ERET` and `DRPS` are unsupported.
 
 ## System calls
 
@@ -158,26 +234,49 @@ Flags follow `AddWithCarry`. The logical flag-setting forms set N and Z from the
 
 ## Tests
 
-- `tests/translator/src/*.S` are ARM64 programs written for this project in GNU as syntax. Each has only `_start`
-  and no C library. They print using only integer instructions and `SVC`, with the macros in
-  `tests/translator/print.inc`:
-  - `PRINT_HEX` writes the 16 hex digits of a register, one `write` per digit. It finds the digit in `"0123456789abcdef"` in `.rodata`, whose
-    address comes from `ADRP` + `ADD`.
+- `tests/translator/src/*.S` are ARM64 programs written for this project in GNU as syntax, with no C library. They
+  print using only integer instructions and `SVC`, with the macros in `tests/translator/print.inc`. Each macro loads
+  its arguments and `BL`s to one shared routine per kind; the macro `PRINT_ROUTINES` places the routines once, in
+  `.text` subsection 1, after the program's own code:
+  - `PRINT_STR` calls `print_write`; `PRINT_HEX` calls `print_hex`, which writes the 16 hex digits of x9, one
+    `write` per digit, finding each in `"0123456789abcdef"` in `.rodata` (address from `ADRP` + `ADD`).
   - `CHECKF` first saves `NZCV` into x12 with `CSET`/`CINC`, so it must come straight after the instruction under
-    test. Then it prints a label, the value and the flags.
-  - The macros use x0-x2 and x8-x12 and change the flags. Tested values live in x13-x28.
+    test. Then it prints a label, the value and the flags (`print_hexf`).
+  - The macros use x0-x2, x8-x12 and x30 (the link register), and `PRINT_HEX`/`CHECKF` change the flags; the
+    routines use no stack. Tested values live in x13-x28. A function that prints must save x30 first.
   - `arith`: add, sub, adc, sbc and their flag-setting forms on edge values; immediate, shifted and extended forms;
-    W and X; the SP forms.
+    W and X; the SP forms. NOPs before its PC-relative tests keep the addresses it prints as they were in 020.
   - `logic`: logical immediates, shifted-register logic, move wide, bitfield aliases, `EXTR`, variable shifts by 0,
     1, 31, 32, 63 and 64, and `CLZ`, `CLS`, `RBIT` and the `REV`s.
   - `muldiv`: the multiplies and divides, including division by zero and `MIN / -1`.
   - `branch`: all 16 conditions under all 16 NZCV patterns and after real comparisons; `CBZ`/`CBNZ`; `TBZ`/`TBNZ` on
     bits 0, 31, 32 and 63; the conditional selects; `CCMP`/`CCMN` both ways.
   - `loops`: Collatz step counts for 1 to 30, the GCD of 10 pairs by subtraction, and a wrapping 32-bit counter.
-  - `err_syscall` and `err_insn`: a `read` system call and an `LDR`. Each must stop with its message and exit 3.
-- Together the five main programs use every instruction above in each width it has. They use each form of
-  `ADD`/`ADDS`/`SUB`/`SUBS` (`imm`, `sreg`, `ereg`), of `AND`/`ANDS`/`ORR`/`EOR` (`imm`, `sreg`) and of `CCMP`/`CCMN`
-  (`imm`, `reg`). `--stats` reports `unsupported: 0` for each. The ticket's `checks.sh` holds the required list.
+  - `memory`: every load and store name, width and form above, on a `.data` buffer and on the stack, with bytes
+    chosen so sign and zero extension show; writeback values (as offsets); each register-offset extend with and
+    without scaling, negative 32-bit indexes and a wrapping 64-bit one; unaligned accesses; stores read back with
+    other sizes (the little-endian layout, which matters on the big-endian lane); pairs with SP as the base;
+    literals; `LDAR`/`STLR`; `PRFM` in each form, including at an address outside memory.
+  - `calls`: nested `BL`/`RET` with frame records, recursion, `BLR` through a table of function addresses in
+    `.data`, a `BR` tail call, `RET` through x9, `BLR x30`, a hand-written jump table (`ADR`, `LDRB`, `ADD ... LSL
+    #2`, `BR`) and a computed return.
+  - `err_syscall`, `err_insn`, `err_dispatch`, `err_addr` and `err_edge`: a `read` system call; an `FADD` (ticket
+    022); a `BR` to a code address + 2; a load from 0x10; an 8-byte load at the stack top minus 4 (SP at entry is
+    the top of the arena). Each must stop with its message (`unsupported system call`, `unsupported instruction`,
+    `no code at`, `bad guest address`) and exit 3.
+- `tests/translator/csrc/*.c` are C programs written for this project, built as in "Input". `tiny.c` and `tiny.h`
+  give `_start` (top-level `asm`: clear x29 and x30, call `main`, exit with its result), `write` and `exit` through
+  inline `SVC`, `print_str`, `print_u64` and `print_hex` buffering one line per `write`, and the memory functions.
+  None prints an address or anything derived from the initial SP.
+  - `cfuncs`: recursion (Fibonacci, Ackermann), an insertion sort and a quicksort taking a comparator function
+    pointer, an array of function pointers, a struct passed and returned by value, and 32- and 64-bit mixed
+    arithmetic.
+  - `cswitch`: a bytecode interpreter in a `noinline` function whose 20-case dense `switch` GCC compiles to a jump
+    table (`ADR`, `LDRB`, `ADD ... SXTB #2`, `BR`), and a dense `switch` returning strings.
+  - `cmem`: a byte-wise CRC-32, string reversal and comparison, a struct array sorted by key, a linked list in a
+    static pool, and `memset`/`memcpy`/`memmove` with overlaps.
+- Together the ten programs use every instruction above in each width and form it has (loads and stores in each
+  addressing form). `--stats` reports `unsupported: 0` for each. The ticket's `checks.sh` holds the required list.
 - `bash tests/translator/regenerate.sh` must run in the lanes container, because it needs the cross tools. It builds
   each program in a temporary folder and runs it under `qemu-aarch64`, which must exit 0. Then it writes:
   - `tests/translator/expected/<name>.txt`, the original's output;
@@ -186,31 +285,40 @@ Flags follow `AddWithCarry`. The logical flag-setting forms set N and Z from the
     generated file;
   - `xlat_<name>.expected`.
 
-  The `.elf` files are never kept.
+  The `.elf` and `.o` files are never kept.
 - The host and big-endian lanes build and run the `xlat_*` tests, so the translation runs on a little-endian and a
   big-endian 64-bit CPU. Each generated file also compiles with `ppu-gcc`. Running on the PS3 starts at ticket 025.
-- The ticket's checks also feed 200,000 seeded random words through `--raw`. The translator must not fail, and the C
-  must compile with `-Werror`.
+- The ticket's checks also feed 20,000 seeded random words (half of them in the supported classes, the load/store
+  and branch-register classes included) through `--raw`. The translator must not fail, and the C must compile with
+  `-Werror`.
 
 ## Limits
 
-- Ticket 020 has no loads or stores, no stack use and no `BL`, `BLR`, `BR` or `RET` (all ticket 021), and no floating
-  point or SIMD (022).
-- For 021:
-  - one arena from the lowest segment to the stack top, with one base-and-bound check, may replace the per-segment
-    search in `rt_ptr`;
-  - the 64 KiB stack is small for 023's C library;
-  - the single `goto` function needs a dispatch table, a `switch` on the address, for indirect branches.
+- No floating point or SIMD (022), no C library (023), no threads, signals, exclusives or atomics, no memory
+  permissions and no self-modifying code.
+- Every word is a `switch` case and a label, so GCC cannot keep values in registers across instructions, and the
+  compile time of one function grows faster than linearly with its number of cases (measured for 021's plan review:
+  20,000 words in one function took about 57 s with host `gcc -O2`, and 200,000 did not finish). Chunks of at most
+  1,024 words keep the total roughly linear in the program size; ticket 021's implementation report
+  (`.pipeline/021-memory-and-calls/02-impl-report.md`) records the size and compile time of each generated test with
+  host `gcc`, `powerpc64-linux-gnu-gcc` and `ppu-gcc`. 023's statically linked C library programs, tens of thousands
+  of words, will take minutes to compile per compiler; that is a known risk.
+- Every transfer out of a chunk (each call and return) costs a binary search and an indirect call.
+- The arena holds only what the segments say: bytes between segments, or after a segment's end in the same 4 KiB
+  page, read as zeros. Linux maps whole pages from the file, so there a program reading past a segment's end sees
+  the file's next bytes (or faults where nothing is mapped). Compiled code does not do this.
+- The 192 MiB arena limit is above what a PS3 program can allocate (about 213 MiB of its 256 MiB), so on the PS3 a
+  large arena fails first in `calloc`, with `recomp: out of memory for guest memory`.
 - The pointer-authentication hints (`XPACLRI`, `PACIA1716`, `PACIB1716`, `AUTIA1716`, `AUTIB1716` and the `Z` and
   `SP` forms such as `PACIASP` and `AUTIASP`) are unsupported: under `qemu-aarch64`'s default CPU they change x17 or
   x30, or kill the program on a bad pointer, so a no-op would be silently wrong. Other hints, `BTI` included, run as
   no-ops. The cross GCC here does not turn on branch protection by default.
+- `LDAR` and `STLR` work at any alignment here, as every access does. On hardware without FEAT_LSE2 an unaligned
+  one faults, so a program that relies on that fault behaves differently.
 - `SMULH` and `UMULH` with an `Ra` field other than 31 (a should-be-one field) are unsupported.
 - `write` cuts the fd to 32 bits as Linux does. Its errors are simplified: a failing host write gives the guest -5
   (`EIO`), and a zero-length write returns 0 before the fd is checked; Linux would give -9 (`EBADF`) in both cases.
-- The ELF reader accepts at most 15 loadable segments (more stop at start-up), takes the first of overlapping
-  segments, and a `write` buffer must lie inside one segment; linker output has none of these cases.
 - The flags live in the `guest_cpu` struct, and GCC optimises only within what it can prove. There is no
   optimisation of the generated C beyond GCC's own, and no interpreter fallback.
-- Speed was recorded once in ticket 020's implementation report (`.pipeline/020-recompiler-skeleton/02-impl-report.md`),
-  not checked.
+- Speed was recorded in ticket 020's and 021's implementation reports (`.pipeline/<ticket>/02-impl-report.md`), not
+  checked.

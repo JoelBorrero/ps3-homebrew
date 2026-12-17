@@ -59,6 +59,11 @@ Findings deferred at ticket close, and questions for later tickets. Add the tick
 - The generated test C is large (about 2.2 MB) because the print macros expand inline; 021's calls let them shrink.
 - Words the decoder rejects are never compared with QEMU; FEAT_CSSC and FEAT_FlagM encodings are unsupported.
 
+## From 021
+- Chunk dispatch costs 2.4–2.9x on the big-endian lane and a binary search on every call and return; before 025,
+  try labels only for words that can be entered indirectly and a one-entry dispatch cache.
+- `checks.sh`'s jump-table check finds a `br` anywhere in `cswitch`; check the interpreter function itself.
+
 ## Decided
 - 001 (decided at 003's close): the owner gives check results in the chat; the main session writes them into the
   ticket's report on its branch (the pull request stays open, so the ticket stays In review), and the close copies

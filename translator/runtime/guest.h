@@ -10,6 +10,7 @@
 #define GUEST_H
 
 #include <stdint.h>
+#include <string.h>
 
 /* The ARM64 guest's registers. x[31] is never used: register number 31 is SP or the zero register, by encoding.
  * n, z, c and v are the NZCV flags, each 0 or 1. */
@@ -26,16 +27,124 @@ typedef struct {
   uint32_t flags;
 } rt_segment;
 
-/* Copies the segments into guest memory, adds a 64 KiB stack above them and returns the initial SP (its top). */
+/* One chunk of translated code: the guest words [start, end) run in fn, which starts at cpu->pc. */
+typedef struct {
+  uint64_t start, end;
+  void (*fn)(guest_cpu *cpu);
+} rt_chunk;
+
+/* The guest arena: guest addresses [rt_mem_start, rt_mem_start + rt_mem_size) live at rt_mem (runtime.c). It holds
+ * every segment and the stack. */
+extern unsigned char *rt_mem;
+extern uint64_t rt_mem_start, rt_mem_size;
+
+/* Builds the arena from the segments, adds a 1 MiB stack above them and returns the initial SP (the stack's top). */
 uint64_t rt_init(const rt_segment *segs, int count);
-/* A host pointer to guest bytes [addr, addr+len), which lie in one segment or the stack; otherwise it stops. */
-unsigned char *rt_ptr(uint64_t addr, uint64_t len);
+/* Runs the guest from cpu->pc: finds the chunk holding the address (binary search over chunks, sorted by start)
+ * and calls it, until a system call exits. An address in no chunk, or not 4-byte aligned, stops. */
+_Noreturn void rt_run(guest_cpu *cpu, const rt_chunk *chunks, uint64_t count);
 /* SVC #0 at guest address addr: the Linux system call numbered x8. */
 void rt_syscall(guest_cpu *cpu, uint64_t addr);
 /* Stops (exit 3) at an instruction the translator does not support. */
 _Noreturn void rt_unsupported(uint64_t addr, uint32_t word);
-/* Stops (exit 3) at a branch to an address outside the translated code. */
-_Noreturn void rt_stop_branch(uint64_t addr);
+/* Stops (exit 3) at a transfer to an address that holds no translated code. */
+_Noreturn void rt_stop_dispatch(uint64_t addr);
+/* Stops (exit 3) at an access to guest bytes outside the arena, made by the instruction at pc. */
+_Noreturn void rt_bad_address(uint64_t addr, uint64_t pc);
+
+/* A host pointer to guest bytes [addr, addr+len), len >= 1, or NULL when they are not all in the arena. One base
+ * and bound check; unsigned arithmetic, so addresses that wrap around 2^64 are outside too. */
+static inline unsigned char *rt_ptr(uint64_t addr, uint64_t len)
+{
+  uint64_t off = addr - rt_mem_start;
+  if (off >= rt_mem_size || len > rt_mem_size - off)
+    return 0;
+  return rt_mem + (size_t)off;
+}
+
+/* Guest loads and stores. Guest memory is little-endian on every host: the value is copied with memcpy (any
+ * alignment) and byte-swapped on a big-endian host. pc is the address of the accessing instruction. */
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+#define G_LE16(v) __builtin_bswap16(v)
+#define G_LE32(v) __builtin_bswap32(v)
+#define G_LE64(v) __builtin_bswap64(v)
+#elif defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+#define G_LE16(v) (v)
+#define G_LE32(v) (v)
+#define G_LE64(v) (v)
+#else
+#error "guest.h needs __BYTE_ORDER__ to be big- or little-endian"
+#endif
+
+static inline unsigned char *g_at(uint64_t addr, uint64_t len, uint64_t pc)
+{
+  unsigned char *p = rt_ptr(addr, len);
+  if (!p)
+    rt_bad_address(addr, pc);
+  return p;
+}
+
+static inline uint64_t g_ld8(uint64_t addr, uint64_t pc)
+{
+  return *g_at(addr, 1, pc);
+}
+
+static inline uint64_t g_ld16(uint64_t addr, uint64_t pc)
+{
+  uint16_t v;
+  memcpy(&v, g_at(addr, 2, pc), 2);
+  return (uint16_t)G_LE16(v);
+}
+
+static inline uint64_t g_ld32(uint64_t addr, uint64_t pc)
+{
+  uint32_t v;
+  memcpy(&v, g_at(addr, 4, pc), 4);
+  return (uint32_t)G_LE32(v);
+}
+
+static inline uint64_t g_ld64(uint64_t addr, uint64_t pc)
+{
+  uint64_t v;
+  memcpy(&v, g_at(addr, 8, pc), 8);
+  return G_LE64(v);
+}
+
+static inline void g_st8(uint64_t addr, uint64_t v, uint64_t pc)
+{
+  *g_at(addr, 1, pc) = (unsigned char)(v & 0xffu);
+}
+
+static inline void g_st16(uint64_t addr, uint64_t v, uint64_t pc)
+{
+  uint16_t x = (uint16_t)(v & 0xffffu);
+  x = (uint16_t)G_LE16(x);
+  memcpy(g_at(addr, 2, pc), &x, 2);
+}
+
+static inline void g_st32(uint64_t addr, uint64_t v, uint64_t pc)
+{
+  uint32_t x = (uint32_t)(v & 0xffffffffu);
+  x = (uint32_t)G_LE32(x);
+  memcpy(g_at(addr, 4, pc), &x, 4);
+}
+
+static inline void g_st64(uint64_t addr, uint64_t v, uint64_t pc)
+{
+  v = G_LE64(v);
+  memcpy(g_at(addr, 8, pc), &v, 8);
+}
+
+/* Sign extension of the low 8, 16 or 32 bits of x to 64 bits. */
+static inline uint64_t g_sext8(uint64_t x)
+{
+  return ((x & 0xffu) ^ UINT64_C(0x80)) - UINT64_C(0x80);
+}
+
+static inline uint64_t g_sext16(uint64_t x)
+{
+  return ((x & 0xffffu) ^ UINT64_C(0x8000)) - UINT64_C(0x8000);
+}
 
 /* AddWithCarry (ARM DDI 0487): returns a + b + cin and sets NZCV. */
 static inline uint64_t g_adc64(guest_cpu *cpu, uint64_t a, uint64_t b, uint32_t cin)
