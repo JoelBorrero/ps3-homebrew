@@ -60,9 +60,24 @@ python3 -c 'import py_compile, sys; py_compile.compile(sys.argv[1], cfile=sys.ar
 grep -hE '^[[:space:]]*#[[:space:]]*include' $RT/guest.h $RT/runtime.c \
   | grep -vE '#[[:space:]]*include[[:space:]]*(<(stdint|stdio|stdlib|string|unistd)\.h>|"guest\.h")' \
   | grep -q . && bad "the runtime includes headers other than stdint, stdio, stdlib, string, unistd and guest.h"
-grep -rn 'long double' translator tests/translator > /dev/null 2>&1 && bad "translator or its tests use long double (decision 3)"
-grep -q '__FAST_MATH__' $RT/guest.h && grep -q '__FLT_EVAL_METHOD__' $RT/guest.h \
-  || bad "guest.h does not refuse __FAST_MATH__ and __FLT_EVAL_METHOD__ != 0 (decision 3)"
+python3 - translator tests/translator > "$L/ldbl.txt" << 'EOFLD'
+import os, re, sys
+for top in sys.argv[1:]:
+    for d, _, fs in os.walk(top):
+        for f in fs:
+            if f.endswith(('.c', '.h', '.py', '.S', '.inc')):
+                t = open(os.path.join(d, f), errors='replace').read()
+                t = re.sub(r'/\*.*?\*/', ' ', t, flags=re.S)
+                t = re.sub(r'(//|#).*', ' ', t) if f.endswith(('.c', '.h')) else re.sub(r'(//|#).*', ' ', t)
+                if re.search(r'long\s+double', t):
+                    print(os.path.join(d, f))
+EOFLD
+test -s "$L/ldbl.txt" && bad "code uses long double (decision 3): $(tr '\n' ' ' < "$L/ldbl.txt")"
+for k in __FAST_MATH__ __FLT_EVAL_METHOD__ __STRICT_ANSI__; do
+  grep -q "$k" $RT/guest.h || bad "guest.h does not test $k (decision 3)"
+done
+printf 'int main(void){return 0;}\n' > "$L/ansi.c"
+gcc -std=gnu11 -include "$RT/guest.h" -c -o "$L/ansi.o" "$L/ansi.c" > /dev/null 2>&1 && bad "guest.h compiles under -std=gnu11 (it must require __STRICT_ANSI__)"
 git diff --quiet "$BASE" -- $TT/print.inc 2> /dev/null || bad "$TT/print.inc changed (decision 7 keeps it)"
 for p in $OLD; do
   git diff --quiet "$BASE" -- "$TT/expected/$p.txt" 2> /dev/null || bad "the expected output of $p changed"
@@ -145,6 +160,7 @@ for w in S D; do
   for m in FCVTZS FCVTZU SCVTF UCVTF; do need "$m" $w '[wx]-fix'; done
 done
 need FMOV D1 to-x; need FMOV D1 from-x; need FCVT S d; need FCVT D s
+for w in S D Q; do need LDNP $w off; need STNP $w off; done
 # decision 5: FP and SIMD loads and stores
 for w in B H S D Q; do
   for f in uoff pre post reg-lsl-s reg-uxtw reg-sxtw-s reg-sxtx unsc; do need LDR $w $f; done
@@ -162,7 +178,12 @@ ARR='(1B|1H|1S|1D|8B|16B|4H|8H|2S|4S|2D)'
 python3 "$PY" --vector-list > "$L/vlist.txt" 2> "$L/vlist.err" || bad "recomp.py --vector-list failed"
 awk '/^<!-- vector-list -->$/ {on=1; next} /^<!-- \/vector-list -->$/ {on=0} on && !/^```/ && NF' docs/translator.md > "$L/vdocs.txt"
 cmp -s "$L/vlist.txt" "$L/vdocs.txt" || bad "the docs' vector list differs from recomp.py --vector-list"
-n=$(grep -c . "$L/vlist.txt"); test "$n" -ge 15 && test "$n" -le 80 || bad "the vector list has $n entries, not 15 to 80"
+n=$(grep -c . "$L/vlist.txt"); test "$n" -ge 18 && test "$n" -le 30 || bad "the vector list has $n entries, not 18 to 30"
+for e in 'ADD 16B' 'ADD 4S' 'SUB 4S' 'MUL 4S' 'AND 16B' 'EOR 16B' 'ORN 16B' 'BIT 16B' 'BSL 16B' 'CMGT 4S' 'UMAX 16B' \
+  'SHL 4S' 'SSHR 4S' 'MOVI 4S' 'ADDV 4S' 'FADD 4S'; do
+  grep -q "^$e " "$L/vlist.txt" || bad "the vector list has no '$e' (decision 6)"
+done
+test "$(grep -c '^FMUL 4S ' "$L/vlist.txt")" -ge 2 || bad "the vector list does not have FMUL 4S as vector and by element"
 grep -vE "^[A-Z0-9.]+ $ARR [a-z-]+\$" "$L/vlist.txt" | grep -q . && bad "a vector list line is not 'NAME ARRANGEMENT form'"
 grep -q '^TBX ' "$L/vlist.txt" && bad "TBX is on the vector list (err_vec needs it unsupported)"
 for p in cfloat cvec; do
@@ -293,11 +314,17 @@ for seed in 1 2; do
     done
     timeout 300 qemu-aarch64 "$g.elf" > "$g.qemu" 2>&1 || bad "fpgen seed $seed fails under qemu-aarch64"
     test "$(wc -l < "$g.qemu")" -ge 5000 || bad "fpgen seed $seed prints fewer than 5,000 lines"
-    gcc -std=c11 -O2 -Wall -Wextra -Werror -include "$RT/guest.h" -o "$g.host" "$g.c" "$RT/runtime.c" -lm > "$g.cc.log" 2>&1 \
+    s0=$(date +%s)
+    timeout 600 gcc -std=c11 -O2 -Wall -Wextra -Werror -include "$RT/guest.h" -o "$g.host" "$g.c" "$RT/runtime.c" -lm > "$g.cc.log" 2>&1 \
       || bad "fpgen seed $seed: host build failed (log: $g.cc.log)"
     timeout 300 "$g.host" > "$g.hout" 2>&1; cmp -s "$g.qemu" "$g.hout" || bad "fpgen seed $seed: host output differs from qemu-aarch64"
-    powerpc64-linux-gnu-gcc -std=c11 -O2 -mcpu=cell -Wall -Wextra -Werror -static -include "$RT/guest.h" -o "$g.be" "$g.c" "$RT/runtime.c" > "$g.be.log" 2>&1 \
+    s1=$(date +%s)
+    timeout 600 powerpc64-linux-gnu-gcc -std=c11 -O2 -mcpu=cell -Wall -Wextra -Werror -static -include "$RT/guest.h" -o "$g.be" "$g.c" "$RT/runtime.c" > "$g.be.log" 2>&1 \
       || bad "fpgen seed $seed: big-endian build failed (log: $g.be.log)"
+    echo "fpgen seed $seed: host compile $((s1 - s0)) s, powerpc64 compile+link $(( $(date +%s) - s1 )) s (recorded, not checked)"
+    powerpc64-linux-gnu-gcc -std=c11 -O2 -mcpu=cell -include "$RT/guest.h" -c -o "$g.be.o" "$g.c" 2> /dev/null \
+      && powerpc64-linux-gnu-nm -u "$g.be.o" | awk '{print $NF}' | grep -v '^rt_' | grep -q . \
+      && bad "fpgen seed $seed: the powerpc64 object references non-runtime symbols"
     timeout 600 qemu-ppc64 "$g.be" > "$g.bout" 2>&1; cmp -s "$g.qemu" "$g.bout" || bad "fpgen seed $seed: big-endian output differs from qemu-aarch64"
   else
     bad "fpgen seed $seed could not be generated, built or translated (logs: $g.*.log)"
@@ -321,6 +348,15 @@ if ( unset PS3DEV PSL1GHT; source tools/ps3dev-env.sh > /dev/null 2>&1; command 
 else
   bad "ppu-gcc not found (tools/ps3dev-env.sh)"
 fi
+
+  # the runtime itself: only rt_ names and the C library calls 020 and 021 already made
+  RTOK='^(rt_.*|write|exit|_exit|calloc|malloc|free|memcpy|memset|memmove|fprintf|printf|fputs|fflush|fwrite|snprintf|stderr|stdout|abort|_impure_ptr|__getreent|__fprintf_chk|__fwrite_chk|__stack_chk_.*|_GLOBAL_OFFSET_TABLE_|\.TOC\.)$'
+  ( unset PS3DEV PSL1GHT; source tools/ps3dev-env.sh > /dev/null 2>&1; ppu-nm -u "$L/ppu-rt.o" ) 2> /dev/null \
+    | awk '{print $NF}' | grep -vE "$RTOK" > "$L/ppu-und-rt.txt"
+  test -s "$L/ppu-und-rt.txt" && bad "the ppu-gcc runtime object references: $(tr '\n' ' ' < "$L/ppu-und-rt.txt")"
+  powerpc64-linux-gnu-gcc -std=c11 -O2 -mcpu=cell -c -o "$L/be-rt.o" "$RT/runtime.c" 2> /dev/null \
+    && powerpc64-linux-gnu-nm -u "$L/be-rt.o" | awk '{print $NF}' | grep -vE "$RTOK" > "$L/be-und-rt.txt"
+  test -s "$L/be-und-rt.txt" && bad "the powerpc64 runtime object references: $(tr '\n' ' ' < "$L/be-und-rt.txt")"
 
 # 6. Docs
 for h in Overview Input 'Guest state and memory' 'Generated C' Instructions 'Calls and indirect branches' 'Floating point and vectors' 'System calls' Tests Limits; do

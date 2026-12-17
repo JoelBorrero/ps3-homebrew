@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 ticket: 022
 base_sha: 19c1df6
 lanes: host, big-endian
@@ -41,10 +41,19 @@ for bit, in the host and big-endian lanes. `docs/translator.md` records how the 
    invalid cases) is the default NaN (`0x7fc00000`, `0x7ff8000000000000`). Only non-NaN values go through host
    `float` and `double`, whose IEEE round-to-nearest-even arithmetic gives the Arm result for add, subtract, multiply,
    divide, square root and fused multiply-add (`__builtin_fma`, `__builtin_fmaf`). `guest.h` stops with `#error`
-   when `__FAST_MATH__` is defined or `__FLT_EVAL_METHOD__` is not 0. The generated C must be compiled with
-   `-ffp-contract=off` (which `-std=c11` implies); the docs say so. No generated or runtime code uses `long double`.
-   The generated code calls no C library function, except `fma` and `fmaf` on a host with no fused multiply-add
-   instruction: the objects built with `powerpc64-linux-gnu-gcc` and `ppu-gcc` reference only `rt_` symbols.
+   when `__FAST_MATH__` is defined, when `__FLT_EVAL_METHOD__` is not 0, or when `__STRICT_ANSI__` is not defined
+   (an ISO mode such as `-std=c11`, which sets `-ffp-contract=off`; GCC ignores `#pragma STDC FP_CONTRACT`). The docs
+   say so. No generated or runtime code uses `long double`.
+   No maths library: the lanes keep their flags (no `-fno-math-errno`, and the big-endian lane links no `-lm`), so
+   square root guards the value itself (`if (!(d >= 0)) ...; return __builtin_sqrt(d);`, measured to need no `sqrt`
+   call on all three compilers) and the `FRINT` family works on the bits. Only host `gcc` may call `fma` and `fmaf`
+   (baseline x86-64 has no fused multiply-add). The generated objects, the runtime object and the random test's object
+   built with `powerpc64-linux-gnu-gcc` and `ppu-gcc` reference only `rt_` symbols and the C library functions the
+   020 and 021 runtime already used.
+   **Out-of-line helpers.** Every FP arithmetic, compare, conversion and rounding helper and every per-element vector
+   helper is an `rt_` function defined in `runtime.c` (declared in `guest.h`), so the generated C only calls them.
+   Bit moves (`FMOV`, `FABS`, `FNEG`, element moves, loads and stores) may stay inline. (The plan review measured
+   30,000 words with inline FP helpers at 49 s host, 73 s `powerpc64`, 340 s `ppu-gcc`; out of line, 11 s and 19 s.)
 4. **Scalar instructions** (binary32 and binary64; half precision stays unsupported):
    - `FMOV` (register, immediate, and to and from W and X registers, including the upper half `V.D[1]`)
    - `FADD`, `FSUB`, `FMUL`, `FDIV`, `FNMUL`, `FMADD`, `FMSUB`, `FNMADD`, `FNMSUB`, `FABS`, `FNEG`, `FSQRT`
@@ -62,15 +71,21 @@ for bit, in the host and big-endian lanes. `docs/translator.md` records how the 
    - Unsupported: half precision, `FJCVTZS`, `FRINT32*`/`FRINT64*`, BFloat16, `FCVT` to or from H.
 5. **FP and SIMD loads and stores.** `LDR` and `STR` of B, H, S, D and Q registers in every form 021 supports
    (unsigned offset, pre- and post-index, register offset with its extends, unscaled), `LDR` literal of S, D and Q, and
-   `LDP`/`STP`/`LDNP`/`STNP` of S, D and Q (offset, pre, post). The unpredictable cases follow 021's rules. Other
+   `LDP`/`STP`/`LDNP`/`STNP` of S, D and Q (offset, pre, post; `LDNP`/`STNP` offset only). Rt and Rt2 are V
+   registers here, so writeback with Rt or Rt2 numbered like Rn is valid (`ldr q0, [x0], #16`,
+   `ldp d0, d1, [x0, #16]!`, which GCC emits); the only unpredictable case is a load pair with Rt == Rt2, which stays
+   unsupported. `simd.S` tests a writeback whose Rt has Rn's number. Other
    SIMD loads and stores (`LD1` to `LD4`, `ST1` to `ST4`, the replicate forms) are allowed only through the list.
 6. **The vector list.** Every Advanced SIMD instruction outside decisions 4 and 5 (vector forms, and scalar forms
    such as `ADD Dd` or `ADDP`) is supported only if its entry is on the list: one line per entry, exactly as
    `--stats` prints it (decision 10). The list lives in `recomp.py` as data, and `recomp.py --vector-list` prints it.
-   `docs/translator.md` has the same lines between the lines `<!-- vector-list -->` and `<!-- /vector-list -->`. The
-   list is made from what `--stats` reports for `cfloat` and `cvec` (decision 7), plus the element moves the tests
-   need for printing (`UMOV`, `INS`, `DUP` and so on). It has at most 80 entries; if the C programs need more, stop and
-   report. Each entry is implemented per element as the pseudocode says, and each is tested in `simd.S` and by the
+   `docs/translator.md` has the same lines between the lines `<!-- vector-list -->` and `<!-- /vector-list -->`.
+   **The list is fixed here** (measured on a draft of `cvec.c` with the loops of decision 7, GCC 13.3 `-O3`; name and
+   arrangement, the form as decision 10): `ADD 16B`, `ADD 4S`, `SUB 4S`, `MUL 4S`, `AND 16B`, `EOR 16B`, `ORN 16B`,
+   `BIT 16B`, `BSL 16B`, `CMGT 4S`, `UMAX 16B`, `SHL 4S`, `SSHR 4S`, `MOVI 4S`, `ADDV 4S`, `FADD 4S`, `FMUL 4S` (vector)
+   and `FMUL 4S` (by element). It may grow only by what `cfloat` and the tests' printing need (element moves such as
+   `UMOV`, `INS`, `DUP`, `MOVI 2D`), to at most 30 entries; anything more stops and is reported. Wider coverage
+   (16- and 64-bit integer and double vectors, widening and narrowing) is backlog for a later ticket. Each entry is implemented per element as the pseudocode says, and each is tested in `simd.S` and by the
    random test (decision 9). A word of an Advanced SIMD class that is not on the list stops as unsupported.
 7. **Test programs** (written for this project):
    - Assembly, printing with the unchanged `print.inc` after moving values to X registers (`FMOV`, `UMOV`):
@@ -84,14 +99,15 @@ for bit, in the host and big-endian lanes. `docs/translator.md` records how the 
    - C, with `tiny.c` as in 021: `cfloat.c` at `-O2` (float and double arithmetic, conversions both ways, compares,
      `__builtin_sqrt`, `__builtin_fabs`, `__builtin_fma`, `__builtin_fmin`, `__builtin_floor` and friends, a small
      physics-style loop; prints bits in hex) and `cvec.c` at `-O3` (loops over 8-, 16-, 32- and 64-bit integers, float
-     and double that GCC vectorises: add, multiply, min and max, compare and select, shifts, struct copies, zeroing,
-     integer reductions). Their flags are 021's without `-mgeneral-regs-only` and with `-fno-math-errno` (so the
+     that GCC vectorises: 32-bit add, multiply-subtract, shift-xor, compare-select and bit ops, 8-bit add and unsigned
+     max, float `k*a+b` and multiply, a 32-bit sum reduction, a struct copy and zeroing; each loop in a `noinline`
+     function over 64-element arrays). Their flags are 021's without `-mgeneral-regs-only` and with `-fno-math-errno` (so the
      builtins are single instructions); `tiny.c` stays `-mgeneral-regs-only`. 021's C programs keep their flags.
-   - `regenerate.sh` builds them, and the lanes get `xlat_fp`, `xlat_simd`, `xlat_cfloat` and `xlat_cvec`. The
+   - The C programs are only the measured shape: 8-bit, 32-bit and float vectors. `regenerate.sh` builds them, and the lanes get `xlat_fp`, `xlat_simd`, `xlat_cfloat` and `xlat_cvec`. The
      expected output of every 020 and 021 test stays the same.
 8. **Error tests:** `err_insn.S` uses a half-precision `FADD` (unsupported); new `err_vec.S` reaches a four-register
    `TBX`, which must not be on the list.
-9. **Random differential test:** `tests/translator/fpgen.py <seed> <out.S>` writes an assembly program that runs, for
+9. **Random differential test** (compile time recorded in the report; each compile must finish within 600 s): `tests/translator/fpgen.py <seed> <out.S>` writes an assembly program that runs, for
    every scalar instruction kind of decision 4 and every list entry, random cases whose operands come half from the
    special values of decision 7 and half from random bits, printing every result and NZCV. `checks.sh` runs it for
    seeds 1 and 2 (at least 5,000 printed lines each) under `qemu-aarch64`, translated on the host, and translated in
@@ -99,7 +115,7 @@ for bit, in the host and big-endian lanes. `docs/translator.md` records how the 
 10. **`--stats` for FP and SIMD.** The width column is the FP register size for scalar FP (`S`, `D`; `B`, `H`, `Q`
     also for loads and stores) and the arrangement for list entries (`8B`, `16B`, `4H`, `8H`, `2S`, `4S`, `1D`, `2D`;
     scalar Advanced SIMD forms use `1B`, `1H`, `1S`, `1D`). Forms: arithmetic, select, round and register moves
-    `reg`; compares with zero `zero`; `FMOV` immediate `imm`; `FCVT` the destination size `s` or `d`; FP to and from
+    `reg`; compares with zero `zero`; `FMOV` immediate `imm`; `FCVT` has the source size as its width and the destination size `s` or `d` as its form; FP to and from
     integer conversions `w`, `x`, `w-fix`, `x-fix`; `FMOV` to or from a general register `to-w`, `to-x`, `from-w`,
     `from-x`, with width `D1` for the upper half; loads and stores 021's form names. List entries choose their form
     from `vec`, `imm`, `elem`, `across`, `pair`, `widen`, `narrow`, `ldst` and say it in the docs.
@@ -120,7 +136,7 @@ for bit, in the host and big-endian lanes. `docs/translator.md` records how the 
       (`big-endian lane: 17 passed, 0 failed`).
 - [ ] `--stats` on every test program ends `unsupported: 0`; it reports every scalar instruction of decision 4 in
       both sizes and the conversions in `w` and `x`, and every FP load and store form of decision 5.
-- [ ] `recomp.py --vector-list` equals the docs' list; it has 15 to 80 entries and no `TBX`; every vector line that
+- [ ] `recomp.py --vector-list` equals the docs' list; it has the 18 entries of decision 6 and at most 30 in all and no `TBX`; every vector line that
       `--stats` prints for `cfloat` and `cvec` is on it; every entry appears in `simd.S`'s `--stats` and in
       `fpgen.py`'s program.
 - [ ] `fpgen.py` seeds 1 and 2: the three outputs are equal, at least 5,000 lines each.
@@ -153,6 +169,7 @@ for bit, in the host and big-endian lanes. `docs/translator.md` records how the 
 - Byte order: Q loads and stores and element access on the big-endian host; FMOV to and from `V.D[1]`.
 - NaN: which operand's NaN wins; signalling NaN quieted; default NaN for invalid operations; sign of NaN after
   `FNEG`, `FABS` and the negated fused forms (as the pseudocode: `FNMADD` negates its operands before NaN handling).
+- `FNMUL` negates after the multiply (FPCR.AH = 0), so a NaN result, the default NaN included, has its sign flipped.
 - Signed zero: `FMIN(-0, +0)`, `x + -x`, `FRINT` of -0.4, `FNMUL` of zero.
 - Conversions: saturation at both ends, NaN to 0, -0.0 to unsigned, ties for `FCVTNS` and `FCVTAS`, fixed-point scale
   64, 64-bit integers to single precision.
@@ -167,3 +184,15 @@ for bit, in the host and big-endian lanes. `docs/translator.md` records how the 
 
 ## Checks for the owner
 none
+
+## Plan review triage
+The adversary's review (`00-plan-review.md`, verdict PLAN_CHANGES) was accepted in full:
+- **F1 (major), maths library calls:** decision 3 now guards square root on the value and does `FRINT` on the bits;
+  `checks.sh` also checks the runtime and `fpgen` objects on both PowerPC compilers.
+- **F2 (major), compile time:** FP and per-element helpers are out of line in `runtime.c` (decision 3); `fpgen`
+  compiles have a 600 s limit and their times are recorded.
+- **F3 (major), unbounded list:** instead of splitting the ticket, `cvec.c` was narrowed and measured: 18 entries,
+  now fixed in decision 6, at most 30 with `cfloat` and printing. Wider vectors go to the backlog.
+- **F4 (major), writeback rule:** decision 5 states the SIMD&FP rule and adds a test.
+- **F5 to F9 (minor, nit):** `guest.h` requires `__STRICT_ANSI__`; `FCVT`'s width is its source; the `long double`
+  check ignores comments; `FNMUL` NaN sign is an edge case; `LDNP`/`STNP` are checked in `--stats`.
