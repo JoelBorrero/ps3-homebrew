@@ -363,7 +363,7 @@ for h in Overview Input 'Guest state and memory' 'Generated C' Instructions 'Cal
   grep -qx "## $h" docs/translator.md 2> /dev/null || bad "docs/translator.md has no '## $h'"
 done
 for k in 'rt_stop_dispatch' 'no code at' 'g_ld64' '__builtin_bswap' '1 MiB' 'mgeneral-regs-only' 'v[32][2]' 'FPCR' 'default NaN' 'ffp-contract=off' 'fpgen.py' 'vector-list'; do
-  grep -q -- "$k" docs/translator.md || bad "docs/translator.md does not mention $k"
+  grep -qF -- "$k" docs/translator.md || bad "docs/translator.md does not mention $k"
 done
 
 # 7. No personal data or email address (file names only); no binaries or build output
