@@ -52,6 +52,13 @@ Findings deferred at ticket close, and questions for later tickets. Add the tick
   assert every sampled face differs from the background by more than the tolerance when the scene changes.
 - Real-PS3 check of 3D Basics waits for HEN.
 
+## From 020
+- `translator/runtime/runtime.c`: one arena with a single bound check instead of the per-segment search (also fixes
+  overlapping segments, a `write` across adjacent segments and the 15-segment limit); a larger stack before 023.
+- `write` error numbers (closed stdout, zero-length write) simplified; match Linux when 023 brings the C library.
+- The generated test C is large (about 2.2 MB) because the print macros expand inline; 021's calls let them shrink.
+- Words the decoder rejects are never compared with QEMU; FEAT_CSSC and FEAT_FlagM encodings are unsupported.
+
 ## Decided
 - 001 (decided at 003's close): the owner gives check results in the chat; the main session writes them into the
   ticket's report on its branch (the pull request stays open, so the ticket stays In review), and the close copies
