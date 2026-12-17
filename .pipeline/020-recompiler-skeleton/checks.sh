@@ -1,0 +1,184 @@
+#!/usr/bin/env bash
+# Checks for ticket 020 (Recompiler skeleton). Run from anywhere in the repo, on Linux x86-64 (on the owner's Mac:
+# inside the lanes container, see 01-plan.md):
+#   PRIVATE_WORDS=<word list> bash .pipeline/020-recompiler-skeleton/checks.sh
+# Prints one FAIL line per problem, then ALL CHECKS PASSED or CHECKS FAILED.
+# Needs the cross compilers and QEMU (tools/cross-setup.sh), the PS3 SDK for ppu-gcc (tools/ps3dev-setup.sh) and
+# python3.
+# Check 7 greps a private word list kept outside the repo, because it names what it looks for. Unset or missing is a
+# failure, never a pass. It prints file names only, never the matching text.
+set -u
+cd "$(git rev-parse --show-toplevel)" || exit 2
+REPO=$PWD
+T=.pipeline/020-recompiler-skeleton
+BASE=$(awk '/^base_sha:/ {print $2; exit}' "$T/01-plan.md")
+WORDS=${PRIVATE_WORDS:-}
+PY=translator/recomp.py
+RT=translator/runtime
+TT=tests/translator
+PROGS="arith logic muldiv branch loops"
+L=$(mktemp -d /var/tmp/checks020.XXXXXX)
+export TMPDIR="$L/tmp" PYTHONDONTWRITEBYTECODE=1
+fail=0
+bad() { echo "FAIL: $*"; fail=1; }
+mkdir -p "$TMPDIR"
+build() { # <src.S> <out.elf>
+  aarch64-linux-gnu-gcc -nostdlib -static -no-pie -Wl,--build-id=none -I "$TT" -o "$2" "$1"
+}
+
+# 1. Files exist; Python compiles; runtime headers
+for f in "$PY" $RT/guest.h $RT/runtime.c $TT/print.inc $TT/regenerate.sh docs/translator.md; do
+  test -s "$f" || bad "missing or empty: $f"
+done
+for p in $PROGS err_syscall err_insn; do test -s "$TT/src/$p.S" || bad "missing or empty: $TT/src/$p.S"; done
+for p in $PROGS; do
+  for f in "$TT/generated/$p.c" "$TT/expected/$p.txt" "tests/host/xlat_$p/main.c" "tests/host/xlat_$p.expected" \
+    "tests/big-endian/xlat_$p/main.c" "tests/big-endian/xlat_$p.expected"; do
+    test -s "$f" || bad "missing or empty: $f"
+  done
+done
+python3 -c 'import py_compile, sys; py_compile.compile(sys.argv[1], cfile=sys.argv[2], doraise=True)' "$PY" "$L/r.pyc" \
+  2> "$L/pyc.log" || bad "$PY does not compile (log: $L/pyc.log)"
+grep -hE '^[[:space:]]*#[[:space:]]*include' $RT/guest.h $RT/runtime.c \
+  | grep -vE '#[[:space:]]*include[[:space:]]*(<(stdint|stdio|stdlib|string|unistd)\.h>|"guest\.h")' \
+  | grep -q . && bad "the runtime includes headers other than stdint, stdio, stdlib, string, unistd and guest.h"
+
+# 2. Regeneration, originals under qemu-aarch64, coverage, wrappers
+mkdir -p "$L/copy"
+cp -r translator tests "$L/copy/"
+cp -r tools "$L/copy/" 2> /dev/null
+( cd "$L/copy" && bash tests/translator/regenerate.sh ) > "$L/regen.log" 2>&1 \
+  || bad "regenerate.sh failed in a copy (log: $L/regen.log)"
+for p in $PROGS; do
+  for f in "$TT/generated/$p.c" "$TT/expected/$p.txt" "tests/host/xlat_$p/main.c" "tests/host/xlat_$p.expected" \
+    "tests/big-endian/xlat_$p/main.c" "tests/big-endian/xlat_$p.expected"; do
+    cmp -s "$f" "$L/copy/$f" || bad "$f does not regenerate to the same bytes"
+  done
+  cmp -s "$TT/expected/$p.txt" "tests/host/xlat_$p.expected" && cmp -s "$TT/expected/$p.txt" "tests/big-endian/xlat_$p.expected" \
+    || bad "the lane expected files for $p differ from $TT/expected/$p.txt"
+  for w in "tests/host/xlat_$p/main.c" "tests/big-endian/xlat_$p/main.c"; do
+    test "$(grep -cvE '^[[:space:]]*$' "$w")" = 2 && test "$(grep -cE '^#include "\.\./\.\./\.\./(translator/runtime/runtime|tests/translator/generated/'"$p"')\.c"$' "$w")" = 2 \
+      || bad "$w is not exactly the two planned #include lines"
+  done
+done
+git status --porcelain --untracked-files=all | grep -q '\.elf$' && bad "regenerate.sh or a build left .elf files in the repo"
+: > "$L/stats.all"
+for p in $PROGS; do
+  if build "$TT/src/$p.S" "$L/$p.elf" 2> "$L/as-$p.log"; then
+    rc=0; timeout 60 qemu-aarch64 "$L/$p.elf" > "$L/$p.out" 2>&1 || rc=$?
+    test "$rc" = 0 || bad "$p under qemu-aarch64 exits $rc"
+    cmp -s "$L/$p.out" "$TT/expected/$p.txt" || bad "$p under qemu-aarch64 does not print $TT/expected/$p.txt"
+    test "$(wc -l < "$L/$p.out")" -ge 10 || bad "$p prints fewer than 10 lines"
+    python3 "$PY" --stats "$L/$p.elf" > "$L/stats-$p.txt" 2> "$L/stats-$p.err" || bad "--stats failed on $p"
+    tail -n 1 "$L/stats-$p.txt" | grep -qx 'unsupported: 0' || bad "--stats on $p does not end 'unsupported: 0'"
+    grep -v '^unsupported:' "$L/stats-$p.txt" >> "$L/stats.all"
+    python3 "$PY" "$L/$p.elf" "$L/gen-$p.c" > /dev/null 2>&1 && cmp -s "$L/gen-$p.c" "$TT/generated/$p.c" \
+      || bad "translating $p does not give $TT/generated/$p.c"
+  else
+    bad "$TT/src/$p.S does not assemble (log: $L/as-$p.log)"
+  fi
+done
+for m in ADD ADDS SUB SUBS ADC ADCS SBC SBCS AND ANDS ORR EOR BIC BICS ORN EON MOVZ MOVN MOVK ADR ADRP SBFM BFM UBFM \
+  EXTR LSLV LSRV ASRV RORV MADD MSUB SMADDL SMSUBL UMADDL UMSUBL SMULH UMULH UDIV SDIV CLZ CLS RBIT REV REV16 REV32 \
+  CSEL CSINC CSINV CSNEG CCMP CCMN NOP B B.COND CBZ CBNZ TBZ TBNZ SVC; do
+  grep -qx "$m" "$L/stats.all" || bad "no test program uses $m"
+  grep -q "\`$m\`" docs/translator.md || bad "docs/translator.md does not list \`$m\`"
+done
+
+# 3. Lanes
+lane() { # <script> <log> <expected last line>
+  if bash "tools/$1" > "$L/$2" 2>&1; then
+    tail -n 1 "$L/$2" | grep -qx "$3" || bad "tools/$1 does not end '$3' (log: $L/$2)"
+  else
+    bad "tools/$1 failed (log: $L/$2)"
+  fi
+}
+lane host-lane.sh host.log 'host lane: 9 passed, 0 failed'
+lane big-endian-lane.sh be.log 'big-endian lane: 8 passed, 0 failed'
+for p in $PROGS; do
+  grep -qE "^PASS .*xlat_$p/?\$" "$L/host.log" || bad "the host lane did not pass xlat_$p"
+  grep -qE "^PASS .*xlat_$p/?\$" "$L/be.log" || bad "the big-endian lane did not pass xlat_$p"
+done
+
+# 4. Error programs and rejections
+for e in err_syscall err_insn; do
+  if build "$TT/src/$e.S" "$L/$e.elf" 2> "$L/as-$e.log" && python3 "$PY" "$L/$e.elf" "$L/$e.c" > "$L/tr-$e.log" 2>&1 \
+    && gcc -std=c11 -O2 -Wall -Wextra -Werror -o "$L/$e" "$L/$e.c" "$RT/runtime.c" > "$L/cc-$e.log" 2>&1; then
+    rc=0; "$L/$e" > "$L/$e.out" 2>&1 || rc=$?
+    test "$rc" = 3 || bad "translated $e exits $rc, not 3"
+  else
+    bad "could not build or translate $e (logs in $L)"
+  fi
+done
+grep -qE '^recomp: unsupported system call 63 at 0x[0-9a-f]+$' "$L/err_syscall.out" 2> /dev/null || bad "err_syscall does not stop with 'recomp: unsupported system call 63 at 0x...'"
+if test -s "$L/err_insn.elf"; then
+  line=$(aarch64-linux-gnu-objdump -d "$L/err_insn.elf" | grep -E '^ +[0-9a-f]+:[[:space:]]+[0-9a-f]{8}[[:space:]]+ldr' | head -1)
+  addr=$(echo "$line" | awk '{print $1}' | tr -d :); word=$(echo "$line" | awk '{print $2}')
+  grep -qx "recomp: unsupported instruction 0x$word at 0x$addr" "$L/err_insn.out" 2> /dev/null \
+    || bad "err_insn does not stop with 'recomp: unsupported instruction 0x$word at 0x$addr'"
+fi
+printf 'int main(void){return 0;}\n' > "$L/dyn.c"
+gcc -o "$L/x86.elf" "$L/dyn.c" 2> /dev/null
+aarch64-linux-gnu-gcc -o "$L/dyn.elf" "$L/dyn.c" 2> /dev/null
+printf 'not an elf\n' > "$L/text.elf"
+for r in x86.elf dyn.elf text.elf; do
+  mkdir -p "$L/o"; rm -f "$L/o/"*
+  python3 "$PY" "$L/$r" "$L/o/out.c" > "$L/rej.log" 2>&1
+  rc=$?
+  test "$rc" = 2 && grep -q '^recomp: ' "$L/rej.log" || bad "the translator on $r: exit $rc, not 2 with 'recomp: '"
+  grep -q Traceback "$L/rej.log" && bad "the translator on $r prints a traceback"
+  test -z "$(ls -A "$L/o")" || bad "the translator on $r leaves files behind"
+done
+
+# 5. ppu-gcc
+if ( unset PS3DEV PSL1GHT; source tools/ps3dev-env.sh > /dev/null 2>&1; command -v ppu-gcc > /dev/null ); then
+  for p in $PROGS; do
+    ( unset PS3DEV PSL1GHT; source tools/ps3dev-env.sh > /dev/null 2>&1
+      ppu-gcc -std=c11 -O2 -Wall -Wextra -Werror -c -o "$L/ppu-$p.o" "$TT/generated/$p.c" \
+        && ppu-gcc -std=c11 -O2 -Wall -Wextra -Werror -c -o "$L/ppu-rt.o" "$RT/runtime.c" ) > "$L/ppu-$p.log" 2>&1 \
+      || bad "ppu-gcc does not compile $p with the runtime (log: $L/ppu-$p.log)"
+  done
+else
+  bad "ppu-gcc not found (tools/ps3dev-env.sh)"
+fi
+
+# 6. Docs
+for h in Overview Input 'Guest state and memory' 'Generated C' Instructions 'System calls' Tests Limits; do
+  grep -qx "## $h" docs/translator.md 2> /dev/null || bad "docs/translator.md has no '## $h'"
+done
+grep -q 'translator.md' docs/cross-toolchains.md || bad "docs/cross-toolchains.md does not link docs/translator.md"
+
+# 7. No personal data or email address (file names only); no binaries or build output
+if test -n "$WORDS" && test -f "$WORDS"; then
+  hits=$(grep -rliEf "$WORDS" --exclude-dir=.git . | tr '\n' ' ')
+  test -z "$hits" || bad "personal data in: $hits"
+else
+  bad "PRIVATE_WORDS is unset or not a file"
+fi
+hits=$(grep -rlE '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[a-z]{2,}' --exclude-dir=.git . | tr '\n' ' ')
+test -z "$hits" || bad "email address in: $hits"
+out=""
+while IFS= read -r f; do
+  test -f "$f" || continue
+  case "$f" in
+    docs/images/*-reference.png | tests/assets/*.png | tests/assets/*.glb) continue ;;
+    *.o | *.a | *.so | *.elf | *.self | *.pkg | *.vpo | *.fpo | *.gz | *.tgz | *.png | *.PNG | */build/* | build/* | *.pyc)
+      out="$out $f"; continue ;;
+  esac
+  test "$(head -c 4 "$f" | od -An -tx1 | tr -d ' \n')" = 7f454c46 && out="$out $f"
+done < <( { git ls-files; git ls-files --others --exclude-standard; } | sort -u)
+test -z "$out" || bad "binaries or build output in the repo:$out"
+test -z "$(find . -name __pycache__ -not -path './.git/*' 2> /dev/null)" || bad "__pycache__ left in the repo"
+
+# 8. Only files in scope changed since base_sha (this ticket's folder excluded)
+allowed='^(translator/(recomp\.py|runtime/(guest\.h|runtime\.c))|tests/translator/(src/(arith|logic|muldiv|branch|loops|err_syscall|err_insn)\.S|print\.inc|regenerate\.sh|generated/(arith|logic|muldiv|branch|loops)\.c|expected/(arith|logic|muldiv|branch|loops)\.txt)|tests/(host|big-endian)/xlat_(arith|logic|muldiv|branch|loops)(/main\.c|\.expected)|docs/(translator|cross-toolchains)\.md)$'
+if test -n "$BASE" && git rev-parse -q --verify "$BASE^{commit}" > /dev/null; then
+  changed=$( { git diff --name-only "$BASE" -- . ":(exclude)$T"; git ls-files --others --exclude-standard -- . ":(exclude)$T"; } | sort -u)
+  out=$(printf '%s\n' "$changed" | grep -vE "$allowed" | tr '\n' ' ' | sed 's/ *$//')
+  test -z "$out" || bad "files outside scope: $out"
+else
+  bad "base_sha in $T/01-plan.md is not a commit"
+fi
+
+cd "$REPO" || true
+if test "$fail" = 0; then echo "ALL CHECKS PASSED"; rm -rf "$L"; else echo "CHECKS FAILED (logs in $L)"; exit 1; fi
