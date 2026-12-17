@@ -1,0 +1,5 @@
+// First Triangle fragment shader: the colour interpolated across the triangle is the pixel's colour.
+float4 main(float4 color : COLOR) : COLOR
+{
+  return color;
+}
