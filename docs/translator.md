@@ -5,13 +5,15 @@
 `translator/recomp.py` is Track B's static recompiler. It reads a small ARM64 Linux program written for this project
 and writes C that does the same thing. GCC then builds that C for the host, for the big-endian lane, or for the PS3
 with `ppu-gcc`. Ticket 020 added integer and branch instructions; ticket 021 added loads and stores, the stack,
-calls, returns and indirect branches. It handles only the `write` and `exit` system calls. N64Recomp and XenonRecomp
+calls, returns and indirect branches; ticket 022 added floating point and a committed list of vector instructions
+(see "Floating point and vectors"). It handles only the `write` and `exit` system calls. N64Recomp and XenonRecomp
 are the models (decision D7 in `docs/plan.md`). The tool uses only Python 3's standard library, so nothing is
 vendored and `docs/third-party.md` has no row for it.
 
 ```sh
 python3 translator/recomp.py <in.elf> <out.c>          # translate
 python3 translator/recomp.py --stats <in.elf>          # list the instruction kinds used
+python3 translator/recomp.py --vector-list             # print the vector list (see "Floating point and vectors")
 python3 translator/recomp.py --raw <in.bin> <hex base> <out.c>   # tests: raw little-endian words as code
 gcc -std=c11 -O2 -include translator/runtime/guest.h -o prog out.c translator/runtime/runtime.c
 ```
@@ -23,7 +25,8 @@ register. The form is one of `imm`, `sreg` (shifted register), `ereg` (extended 
 and stores it is the addressing form: `uoff` (unsigned scaled offset), `pre`, `post`, `unsc` (unscaled, the
 `LDUR`/`STUR` family, reported under the `LDR`/`STR` name), `lit` (PC-relative literal), `off` (pair signed offset),
 `base` (`LDAR`/`STLR`), or `reg-lsl`, `reg-uxtw`, `reg-sxtw`, `reg-sxtx` for a register offset, with `-s` appended
-when the `S` bit (scale) is set. The last line is `unsupported: <n>`: the number of decoded words that are not
+when the `S` bit (scale) is set. Floating-point and vector instructions use other widths and forms, listed under
+"Floating point and vectors". The last line is `unsupported: <n>`: the number of decoded words that are not
 supported.
 
 Instruction meanings follow the Arm architecture's pseudocode in ARM DDI 0487: `AddWithCarry`, `DecodeBitMasks`,
@@ -46,7 +49,9 @@ aarch64-linux-gnu-gcc $F -I tests/translator/csrc -c -fno-builtin -fno-tree-loop
 aarch64-linux-gnu-gcc $F -I tests/translator/csrc -o prog.elf tests/translator/csrc/prog.c tiny.o
 ```
 
-`-mgeneral-regs-only` keeps floating-point and SIMD registers (ticket 022) out of the compiled code.
+`-mgeneral-regs-only` keeps floating-point and SIMD registers out of the compiled code. The floating-point programs
+`cfloat` and `cvec` (ticket 022) drop it and add `-fno-math-errno`, so `__builtin_sqrt` and friends are single
+instructions; `cvec` is built at `-O3`, which vectorises its loops. `tiny.c` is always built with the flags above.
 `-mbranch-protection=none` keeps out the pointer-authentication and BTI hints. `tiny.c` is compiled alone with
 `-fno-builtin -fno-tree-loop-distribute-patterns`, so its `memcpy`, `memmove`, `memset` and `memcmp` never become
 calls to themselves.
@@ -66,8 +71,9 @@ depends only on the input bytes, never on paths, time or dictionary order.
 ## Guest state and memory
 
 `translator/runtime/guest.h` holds the guest state:
-`typedef struct { uint64_t x[32]; uint64_t sp, pc; uint32_t n, z, c, v; } guest_cpu;`. Generated code never uses
-`x[31]`. Register number 31 means SP or the zero register (ZR), depending on the class, as the architecture defines
+`typedef struct { uint64_t x[32]; uint64_t sp, pc; uint32_t nf, zf, cf, vf; uint64_t v[32][2]; } guest_cpu;`.
+`nf` to `vf` are the NZCV flags (each 0 or 1; ticket 022 renamed them from `n`, `z`, `c` and `v` to free the name
+`v` for the FP and SIMD registers, see "Floating point and vectors"). Generated code never uses `x[31]`. Register number 31 means SP or the zero register (ZR), depending on the class, as the architecture defines
 it:
 
 | Class | Rd = 31 | Rn = 31 | Rm = 31 |
@@ -187,10 +193,11 @@ Both the 32-bit `W` and the 64-bit `X` forms are supported wherever both exist. 
   - `LDAR`, `LDARB`, `LDARH`, `STLR`, `STLRB`, `STLRH` as plain loads and stores (the guest has one thread).
   - `PRFM` and `PRFUM` (immediate, register, literal and unscaled) as no-ops: they never access memory, so a
     prefetch of a bad address does nothing.
-  - Unsupported (`rt_unsupported`): every FP and SIMD form (ticket 022); exclusives and atomics (`LDXR`, `STXR`,
+  - The FP and SIMD registers' loads and stores: see "Floating point and vectors".
+  - Unsupported (`rt_unsupported`): exclusives and atomics (`LDXR`, `STXR`,
     `CAS`, `LDADD` and every word with bit 21 set in the single-register class, except the register offset),
-    `LDRAA`/`LDRAB`, `LDLAR`/`STLLR`, `LDAPR`, `LDAPUR`; the unprivileged `LDTR` and non-temporal `LDNP`/`STNP`
-    forms; `STGP` and pair `opc=11`; single-register `size=10/11` with `opc=11`, and `PRFM`'s encoding with pre- or
+    `LDRAA`/`LDRAB`, `LDLAR`/`STLLR`, `LDAPR`, `LDAPUR`; the unprivileged `LDTR` and the general-register non-temporal
+    `LDNP`/`STNP` forms; `STGP` and pair `opc=11`; single-register `size=10/11` with `opc=11`, and `PRFM`'s encoding with pre- or
     post-index; a register offset with `option<1> == 0`; `LDAR`/`STLR` whose `Rs` or `Rt2` field is not all ones; and
     the encodings the architecture calls unpredictable: writeback with `Rn == Rt` (or `Rt2`) and `Rn != 31`, and
     `LDP`/`LDPSW` with `Rt == Rt2`. So `str xzr, [sp, #-16]!` and `stp xzr, xzr, [sp, #-16]!` are supported.
@@ -221,6 +228,123 @@ and `RET` take any register; register 31 there is XZR, so the target is 0 and di
 so jump tables, computed returns and `RET` to an address that is not after a `BL` all work without any analysis.
 Calls do not use C recursion, so the guest's call depth is limited only by the guest stack. `BLRAA`, `RETAA` and the
 other pointer-authenticated branches, `ERET` and `DRPS` are unsupported.
+
+## Floating point and vectors
+
+Ticket 022 added scalar floating point in single and double precision, the loads and stores of the FP and SIMD
+registers, and the Advanced SIMD instructions on a committed list. Semantics follow the Arm pseudocode with FPCR = 0,
+and `qemu-aarch64` is the oracle for every printed bit, NaN payloads, signed zeros and saturated conversions
+included.
+
+**Storage.** `guest_cpu` holds the 32 FP and SIMD registers as `uint64_t v[32][2]`: `v[n][0]` is bits 0 to 63 of
+register n and `v[n][1]` bits 64 to 127. Element i of e bits sits at bit i*e, as the architecture numbers it, and it
+is read and written with shifts and masks on the two words, never through a byte view, so the code is the same on
+both byte orders. A Q load puts bytes 0 to 7 of guest memory (little-endian) in `v[n][0]` and bytes 8 to 15 in
+`v[n][1]`, through `g_ld64`. Every write to a B, H, S or D register, and every 64-bit vector result, zeroes the rest
+of the 128 bits. `FMOV Vd.D[1], Xn` writes only `v[d][1]`.
+
+**FPCR and FPSR.** The program runs with FPCR = 0, as Linux starts it: round to nearest even, no flush-to-zero, no
+default-NaN mode, AH = 0. The exception flags (FPSR) are not kept. `MRS` and `MSR` of FPCR and FPSR stay unsupported,
+so a program that reads or changes them stops instead of running wrong.
+
+**Values are bits.** Registers hold bits, and every FP helper takes and returns `uint32_t` (single) or `uint64_t`
+(double). The helpers that do arithmetic, compares, conversions, rounding and every per-element vector operation
+are `rt_` functions defined in `runtime.c` and declared in `guest.h`, so the generated C only calls them (inline FP
+helpers made the generated C three to four times slower to compile). Bit moves (`FMOV`, `FABS`, `FNEG`, `FCSEL`,
+the bitwise vector operations, `MOVI`, loads and stores) are inline. Before any host arithmetic a helper handles NaN
+inputs as `FPProcessNaNs` and `FPProcessNaNs3` do: a signalling NaN first, in operand order, quieted (the top
+fraction bit set); then a quiet NaN. For the fused forms the order is addend, then the two factors, and a quiet-NaN
+addend with an infinity times zero gives the default NaN. `FMSUB`, `FNMADD` and `FNMSUB` negate their operands
+before that (so a NaN's sign flips), while `FNMUL` negates the product after it (so a NaN result, the default NaN
+included, changes sign). A result that is NaN for any other reason (infinity minus infinity, zero times infinity,
+the square root of a negative number) is the default NaN, `0x7fc00000` or `0x7ff8000000000000`. Only non-NaN values
+reach host `float` and `double`, whose IEEE round-to-nearest-even results are the Arm results for add, subtract,
+multiply, divide, square root and fused multiply-add; a NaN they produce is replaced by the default NaN.
+`FMIN`/`FMAX` order -0 below +0; `FMINNM`/`FMAXNM` replace one quiet NaN against a number by the infinity that loses.
+Compares return NZCV: equal 0110, less 1000, greater 0010, unordered 0011 (`FCMPE` behaves as `FCMP`: no flags are
+kept).
+
+**No maths library.** The lanes keep their flags (the big-endian lane links no `-lm`), so nothing may call `libm`:
+square root is guarded on the value itself (`if (!(x >= 0)) return the default NaN; return __builtin_sqrt(x);`, which
+GCC compiles without the `sqrt` call that `errno` would otherwise need); the `FRINT` family and the conversions to
+and from integers work on the bits; and fused multiply-add is `__builtin_fma`/`__builtin_fmaf` only where the
+compiler has it as an instruction (`__FP_FAST_FMA` and `__FP_FAST_FMAF`, as on both PowerPC compilers). Elsewhere
+(baseline x86-64, where it would call `fma`) `runtime.c` computes it exactly on integers: the 106-bit product and the
+addend are aligned in 128 bits with a sticky bit and rounded once. The conversions saturate, turn NaN into 0 and
+never cast an out-of-range value in C. Integer to FP conversions (also from 64 bits to single precision) round once,
+from the exact integer. No code uses the C type for 128-bit quad precision.
+
+**Compile flags.** `guest.h` stops with `#error` when `__FAST_MATH__` is defined, when `__FLT_EVAL_METHOD__` is not
+0 (no excess precision), and when `__STRICT_ANSI__` is not defined. An ISO mode such as `-std=c11` sets
+`-ffp-contract=off`, so GCC never fuses a separate multiply and add of the helpers into one instruction (with
+`-std=gnu11` it does, on PowerPC); GCC ignores `#pragma STDC FP_CONTRACT`. The host must not flush subnormals to
+zero (Linux does not). The Cell PPU's subnormal behaviour is assumed to be IEEE and is checked on the PS3 (025).
+
+**Scalar instructions** (S and D; half precision, BFloat16, `FJCVTZS`, `FRINT32*`/`FRINT64*` and `FCVT` to or
+from H are unsupported):
+- `FMOV` (register, immediate, and to and from W and X registers, including the upper half `V.D[1]`);
+- `FADD`, `FSUB`, `FMUL`, `FDIV`, `FNMUL`, `FMADD`, `FMSUB`, `FNMADD`, `FNMSUB`, `FABS`, `FNEG`, `FSQRT`;
+- `FMIN`, `FMAX`, `FMINNM`, `FMAXNM`;
+- `FRINTN`, `FRINTA`, `FRINTP`, `FRINTM`, `FRINTZ`, `FRINTX`, `FRINTI` (the last two round to nearest even);
+- `FCMP`, `FCMPE` (register and zero forms), `FCCMP`, `FCCMPE`, `FCSEL`;
+- `FCVT` between single and double precision (a NaN is quieted and its payload moved);
+- `FCVTNS`, `FCVTNU`, `FCVTAS`, `FCVTAU`, `FCVTPS`, `FCVTPU`, `FCVTMS`, `FCVTMU`, `FCVTZS`, `FCVTZU` to W and X, and
+  `SCVTF`, `UCVTF` from W and X; `FCVTZS`, `FCVTZU`, `SCVTF` and `UCVTF` also with a fixed-point scale.
+
+**Loads and stores** of B, H, S, D and Q registers: `LDR` and `STR` with an unsigned offset, pre- and post-index, a
+register offset (with its extends and scaling) and unscaled; `LDR` literal of S, D and Q; `LDP`, `STP` (offset,
+pre, post) and `LDNP`, `STNP` (offset) of S, D and Q. Rt and Rt2 are V registers, so writeback with Rt numbered like
+Rn is valid (`ldr q0, [x0], #16`); only a load pair with Rt == Rt2 is unpredictable and unsupported. The structure
+loads and stores (`LD1` to `LD4`, `ST1` to `ST4`, the replicate forms) are unsupported.
+
+**`--stats` names.** For scalar FP the width is the register size, `S` or `D` (also `B`, `H`, `Q` for loads and
+stores); `FCVT` uses its source size as the width and the destination, `s` or `d`, as the form. Forms: `reg` for
+arithmetic, selects, rounding and register moves; `zero` for a compare with zero; `imm` for `FMOV` immediate; `w`,
+`x`, `w-fix`, `x-fix` for the conversions (the general register's size, and the fixed-point forms); `to-w`, `to-x`,
+`from-w`, `from-x` for `FMOV` to or from a general register, with width `D1` for the upper half; loads and stores use
+the integer form names. A vector entry's width is its arrangement (`8B`, `16B`, `4H`, `8H`, `2S`, `4S`, `1D`, `2D`;
+scalar Advanced SIMD forms `1B`, `1H`, `1S`, `1D`) and its form one of `vec` (three registers of the same
+arrangement), `imm` (an immediate operand, as `MOVI` or a shift), `elem` (by element), `across` (across lanes),
+`pair`, `widen`, `narrow` and `ldst`.
+
+**The vector list.** Every Advanced SIMD instruction outside the scalar set and the loads and stores above is
+supported only if its `--stats` line is on this list; any other word of an Advanced SIMD class stops as unsupported
+(a four-register `TBX` in `err_vec`, for example). The list lives in `recomp.py` as data and
+`python3 translator/recomp.py --vector-list` prints it; it must equal the lines below. It was measured from `cvec`
+(GCC 13.3, `-O3`) and `cfloat` (`MOVI 2S` and `MOVI 1D` load FP constants and zero), and it may hold at most 30
+entries in this ticket. Each entry works per element as the pseudocode says (`BIT`: d = d ^ ((d ^ n) & m); `BSL`:
+d = m ^ ((m ^ n) & d); `CMGT` signed, all ones when true; `SSHR` by 32 fills with the sign; `ADDV` writes an S
+register; `FMUL` by element reaches registers 16 to 31 through the M bit, as `fmul v0.4s, v1.4s, v22.s[2]` in
+`simd`; `FADD` and `FMUL` per element with the scalar NaN rules; `MOVI` as `AdvSIMDExpandImm`, the 64-bit forms
+zeroing the upper half).
+
+<!-- vector-list -->
+```
+ADD 16B vec
+ADD 4S vec
+ADDV 4S across
+AND 16B vec
+BIT 16B vec
+BSL 16B vec
+CMGT 4S vec
+EOR 16B vec
+FADD 4S vec
+FMUL 4S elem
+FMUL 4S vec
+MOVI 1D imm
+MOVI 2S imm
+MOVI 4S imm
+MUL 4S vec
+ORN 16B vec
+SHL 4S imm
+SSHR 4S imm
+SUB 4S vec
+UMAX 16B vec
+```
+<!-- /vector-list -->
+
+Wider coverage (16- and 64-bit integer and double-precision vectors, widening and narrowing, the structure loads)
+is for a later ticket.
 
 ## System calls
 
@@ -260,10 +384,20 @@ other pointer-authenticated branches, `ERET` and `DRPS` are unsupported.
   - `calls`: nested `BL`/`RET` with frame records, recursion, `BLR` through a table of function addresses in
     `.data`, a `BR` tail call, `RET` through x9, `BLR x30`, a hand-written jump table (`ADR`, `LDRB`, `ADD ... LSL
     #2`, `BR`) and a computed return.
-  - `err_syscall`, `err_insn`, `err_dispatch`, `err_addr` and `err_edge`: a `read` system call; an `FADD` (ticket
-    022); a `BR` to a code address + 2; a load from 0x10; an 8-byte load at the stack top minus 4 (SP at entry is
-    the top of the arena). Each must stop with its message (`unsupported system call`, `unsupported instruction`,
-    `no code at`, `bad guest address`) and exit 3.
+  - `fp`: every scalar FP instruction in both sizes, in loops over operand tables in `.rodata`: zeros of both
+    signs, infinities, the largest and smallest normals, the smallest subnormal, quiet and signalling NaNs with
+    payloads (alone and in pairs), halfway cases for each rounding (0.5, 1.5, 2.5, -2.5, -0.4), the boundaries of
+    every conversion (2^31, 2^32, 2^63, 2^64, -1, NaN), fixed-point scales 1, 16, 32 and 64, integers that would round
+    twice through double precision, and fused multiply-adds that cancel or underflow. It prints each result's 64 bits
+    (so the zeroed upper half of an S result shows), the general register a conversion writes, or NZCV.
+  - `simd`: every vector list entry on three operand sets whose lanes all differ (and with the destination equal to
+    a source), `MOVI` with each shift; the FP and SIMD loads and stores in every form, on a `.data` buffer, the stack
+    and with writeback where Rt has Rn's number (`ldr q3, [x3], #16`).
+  - `err_syscall`, `err_insn`, `err_dispatch`, `err_addr`, `err_edge` and `err_vec`: a `read` system call; a
+    half-precision `FADD`; a `BR` to a code address + 2; a load from 0x10; an 8-byte load at the stack top minus 4
+    (SP at entry is the top of the arena); a four-register `TBX`, which is not on the vector list. Each must stop
+    with its message (`unsupported system call`, `unsupported instruction`, `no code at`, `bad guest address`) and
+    exit 3.
 - `tests/translator/csrc/*.c` are C programs written for this project, built as in "Input". `tiny.c` and `tiny.h`
   give `_start` (top-level `asm`: clear x29 and x30, call `main`, exit with its result), `write` and `exit` through
   inline `SVC`, `print_str`, `print_u64` and `print_hex` buffering one line per `write`, and the memory functions.
@@ -275,7 +409,16 @@ other pointer-authenticated branches, `ERET` and `DRPS` are unsupported.
     table (`ADR`, `LDRB`, `ADD ... SXTB #2`, `BR`), and a dense `switch` returning strings.
   - `cmem`: a byte-wise CRC-32, string reversal and comparison, a struct array sorted by key, a linked list in a
     static pool, and `memset`/`memcpy`/`memmove` with overlaps.
-- Together the ten programs use every instruction above in each width and form it has (loads and stores in each
+  - `cfloat` (`-O2`, FP flags): float and double arithmetic, conversions both ways, compares, `__builtin_sqrt`,
+    `__builtin_fabs`, `__builtin_fma`, `__builtin_fmin`, `__builtin_floor` and the other rounding functions on a
+    table of special values read through `noinline` functions (so nothing is folded), and a small physics loop
+    (particles under gravity bouncing off a floor). It prints bits in hex. Its initialisation runs in a `noinline`
+    function so GCC's `-O2` vectoriser leaves it scalar.
+  - `cvec` (`-O3`, FP flags): `noinline` loops over 64-element arrays that GCC vectorises: 32-bit add,
+    multiply-subtract, shift-xor, compare-select and bit operations, 8-bit add and unsigned maximum, float `k*a+b`
+    and multiply, a 32-bit sum reduction, a struct copy and zeroing. The inputs come from a seeded generator in a
+    `noinline` function.
+- Together the fourteen programs use every instruction above in each width and form it has (loads and stores in each
   addressing form). `--stats` reports `unsupported: 0` for each. The ticket's `checks.sh` holds the required list.
 - `bash tests/translator/regenerate.sh` must run in the lanes container, because it needs the cross tools. It builds
   each program in a temporary folder and runs it under `qemu-aarch64`, which must exit 0. Then it writes:
@@ -288,13 +431,20 @@ other pointer-authenticated branches, `ERET` and `DRPS` are unsupported.
   The `.elf` and `.o` files are never kept.
 - The host and big-endian lanes build and run the `xlat_*` tests, so the translation runs on a little-endian and a
   big-endian 64-bit CPU. Each generated file also compiles with `ppu-gcc`. Running on the PS3 starts at ticket 025.
-- The ticket's checks also feed 20,000 seeded random words (half of them in the supported classes, the load/store
-  and branch-register classes included) through `--raw`. The translator must not fail, and the C must compile with
+- `python3 tests/translator/fpgen.py <seed> <out.S>` writes a random differential test: for every scalar FP
+  instruction kind in both sizes and every vector list entry, 20 cases whose operands come half from special values
+  and half from random bits (a quarter of the fused cases nearly cancel), loaded from a table into q0 to q3. It
+  prints every result (both halves of a V register) and every NZCV, over 5,000 lines. The ticket's checks run seeds 1
+  and 2 under `qemu-aarch64`, translated on the host and translated on the big-endian lane, and require the same
+  output. Its generated C is not committed.
+- The ticket's checks also feed 20,000 seeded random words (half of them in the supported classes, the load/store,
+  branch-register, FP and SIMD classes included) through `--raw`. The translator must not fail, and the C must compile with
   `-Werror`.
 
 ## Limits
 
-- No floating point or SIMD (022), no C library (023), no threads, signals, exclusives or atomics, no memory
+- Floating point only in single and double precision with FPCR = 0 and no exception flags; vectors only on the
+  list (see "Floating point and vectors"). No C library (023), no threads, signals, exclusives or atomics, no memory
   permissions and no self-modifying code.
 - Every word is a `switch` case and a label, so GCC cannot keep values in registers across instructions, and the
   compile time of one function grows faster than linearly with its number of cases (measured for 021's plan review:

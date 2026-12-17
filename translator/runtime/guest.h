@@ -9,15 +9,30 @@
 #ifndef GUEST_H
 #define GUEST_H
 
+/* Floating point (docs/translator.md, "Floating point and vectors"): the FP helpers in runtime.c rely on host float
+ * and double being IEEE binary32 and binary64 evaluated in their own precision, with nothing fused or reordered. */
+#if defined(__FAST_MATH__)
+#error "guest.h must not be compiled with -ffast-math"
+#endif
+#if !defined(__FLT_EVAL_METHOD__) || __FLT_EVAL_METHOD__ != 0
+#error "guest.h needs __FLT_EVAL_METHOD__ == 0 (no excess precision)"
+#endif
+#if !defined(__STRICT_ANSI__)
+#error "guest.h needs an ISO C mode such as -std=c11 (it implies -ffp-contract=off)"
+#endif
+
 #include <stdint.h>
 #include <string.h>
 
 /* The ARM64 guest's registers. x[31] is never used: register number 31 is SP or the zero register, by encoding.
- * n, z, c and v are the NZCV flags, each 0 or 1. */
+ * nf, zf, cf and vf are the NZCV flags, each 0 or 1. v[n][0] holds bits 0 to 63 of FP and SIMD register n, v[n][1]
+ * bits 64 to 127; element i of e bits sits at bit i*e. Elements are read and written with shifts and masks, never
+ * through a byte view, so the layout is the same on both byte orders. */
 typedef struct {
   uint64_t x[32];
   uint64_t sp, pc;
-  uint32_t n, z, c, v;
+  uint32_t nf, zf, cf, vf;
+  uint64_t v[32][2];
 } guest_cpu;
 
 /* One PT_LOAD segment of the guest program: memsz bytes at guest address addr, the first filesz from data. */
@@ -135,6 +150,71 @@ static inline void g_st64(uint64_t addr, uint64_t v, uint64_t pc)
   memcpy(g_at(addr, 8, pc), &v, 8);
 }
 
+/* Floating point and vectors, out of line in runtime.c (docs/translator.md). Values are bits: uint32_t for single
+ * and uint64_t for double precision. NaNs follow the Arm pseudocode with FPCR = 0 (FPProcessNaNs, FPProcessNaNs3,
+ * signalling NaNs quieted, the default NaN for invalid operations). */
+uint32_t rt_fadd_s(uint32_t a, uint32_t b);
+uint64_t rt_fadd_d(uint64_t a, uint64_t b);
+uint32_t rt_fsub_s(uint32_t a, uint32_t b);
+uint64_t rt_fsub_d(uint64_t a, uint64_t b);
+uint32_t rt_fmul_s(uint32_t a, uint32_t b);
+uint64_t rt_fmul_d(uint64_t a, uint64_t b);
+uint32_t rt_fdiv_s(uint32_t a, uint32_t b);
+uint64_t rt_fdiv_d(uint64_t a, uint64_t b);
+uint32_t rt_fmax_s(uint32_t a, uint32_t b);
+uint64_t rt_fmax_d(uint64_t a, uint64_t b);
+uint32_t rt_fmin_s(uint32_t a, uint32_t b);
+uint64_t rt_fmin_d(uint64_t a, uint64_t b);
+uint32_t rt_fmaxnm_s(uint32_t a, uint32_t b);
+uint64_t rt_fmaxnm_d(uint64_t a, uint64_t b);
+uint32_t rt_fminnm_s(uint32_t a, uint32_t b);
+uint64_t rt_fminnm_d(uint64_t a, uint64_t b);
+/* FPMulAdd: addend + op1 * op2, rounded once (the caller negates operands for FMSUB, FNMADD and FNMSUB). */
+uint32_t rt_fmuladd_s(uint32_t addend, uint32_t op1, uint32_t op2);
+uint64_t rt_fmuladd_d(uint64_t addend, uint64_t op1, uint64_t op2);
+uint32_t rt_fsqrt_s(uint32_t a);
+uint64_t rt_fsqrt_d(uint64_t a);
+/* FRINT*: mode 0 to nearest, ties to even; 1 toward +inf; 2 toward -inf; 3 toward zero; 4 to nearest, ties away. */
+uint32_t rt_frint_s(uint32_t a, unsigned mode);
+uint64_t rt_frint_d(uint64_t a, unsigned mode);
+/* FCVT between single and double precision. */
+uint64_t rt_fcvt_sd(uint32_t a);
+uint32_t rt_fcvt_ds(uint64_t a);
+/* FCMP and FCMPE: the NZCV value (N is bit 3): equal 0110, less 1000, greater 0010, unordered 0011. */
+uint32_t rt_fcmp_s(uint32_t a, uint32_t b);
+uint32_t rt_fcmp_d(uint64_t a, uint64_t b);
+/* FPToFixed: a * 2^fbits rounded by mode (as rt_frint_*), saturated; NaN gives 0. flags: 1 unsigned, 2 64-bit
+ * result (else 32-bit, zero-extended). */
+uint64_t rt_fcvti_s(uint32_t a, unsigned fbits, unsigned mode, unsigned flags);
+uint64_t rt_fcvti_d(uint64_t a, unsigned fbits, unsigned mode, unsigned flags);
+/* FixedToFP: the integer v (flags: 1 unsigned, 2 64-bit source, else the low 32 bits) times 2^-fbits, rounded
+ * once to nearest even. */
+uint32_t rt_icvtf_s(uint64_t v, unsigned fbits, unsigned flags);
+uint64_t rt_icvtf_d(uint64_t v, unsigned fbits, unsigned flags);
+/* The vector list's per-element operations (docs/translator.md): d, n and m are guest registers (cpu->v[i]); d
+ * may be n or m. */
+void rt_v_add_16b(uint64_t *d, const uint64_t *n, const uint64_t *m);
+void rt_v_add_4s(uint64_t *d, const uint64_t *n, const uint64_t *m);
+void rt_v_sub_4s(uint64_t *d, const uint64_t *n, const uint64_t *m);
+void rt_v_mul_4s(uint64_t *d, const uint64_t *n, const uint64_t *m);
+void rt_v_cmgt_4s(uint64_t *d, const uint64_t *n, const uint64_t *m);
+void rt_v_umax_16b(uint64_t *d, const uint64_t *n, const uint64_t *m);
+void rt_v_shl_4s(uint64_t *d, const uint64_t *n, unsigned shift);
+void rt_v_sshr_4s(uint64_t *d, const uint64_t *n, unsigned shift);
+void rt_v_addv_4s(uint64_t *d, const uint64_t *n);
+void rt_v_fadd_4s(uint64_t *d, const uint64_t *n, const uint64_t *m);
+void rt_v_fmul_4s(uint64_t *d, const uint64_t *n, const uint64_t *m);
+void rt_v_fmul_elem_4s(uint64_t *d, const uint64_t *n, const uint64_t *m, unsigned index);
+
+/* Sets NZCV from a 4-bit value (N is bit 3). */
+static inline void g_setnzcv(guest_cpu *cpu, uint32_t f)
+{
+  cpu->nf = (f >> 3) & 1u;
+  cpu->zf = (f >> 2) & 1u;
+  cpu->cf = (f >> 1) & 1u;
+  cpu->vf = f & 1u;
+}
+
 /* Sign extension of the low 8, 16 or 32 bits of x to 64 bits. */
 static inline uint64_t g_sext8(uint64_t x)
 {
@@ -150,39 +230,39 @@ static inline uint64_t g_sext16(uint64_t x)
 static inline uint64_t g_adc64(guest_cpu *cpu, uint64_t a, uint64_t b, uint32_t cin)
 {
   uint64_t r = a + b + cin;
-  cpu->n = (uint32_t)(r >> 63);
-  cpu->z = r == 0;
-  cpu->c = cin ? r <= a : r < a;
-  cpu->v = (uint32_t)(((a ^ r) & (b ^ r)) >> 63);
+  cpu->nf = (uint32_t)(r >> 63);
+  cpu->zf = r == 0;
+  cpu->cf = cin ? r <= a : r < a;
+  cpu->vf = (uint32_t)(((a ^ r) & (b ^ r)) >> 63);
   return r;
 }
 
 static inline uint32_t g_adc32(guest_cpu *cpu, uint32_t a, uint32_t b, uint32_t cin)
 {
   uint32_t r = (uint32_t)(a + b + cin);
-  cpu->n = r >> 31;
-  cpu->z = r == 0;
-  cpu->c = cin ? r <= a : r < a;
-  cpu->v = ((a ^ r) & (b ^ r)) >> 31;
+  cpu->nf = r >> 31;
+  cpu->zf = r == 0;
+  cpu->cf = cin ? r <= a : r < a;
+  cpu->vf = ((a ^ r) & (b ^ r)) >> 31;
   return r;
 }
 
 /* Flags of the logical operations (ANDS, BICS): N and Z from the result, C and V cleared. */
 static inline uint64_t g_nz64(guest_cpu *cpu, uint64_t r)
 {
-  cpu->n = (uint32_t)(r >> 63);
-  cpu->z = r == 0;
-  cpu->c = 0;
-  cpu->v = 0;
+  cpu->nf = (uint32_t)(r >> 63);
+  cpu->zf = r == 0;
+  cpu->cf = 0;
+  cpu->vf = 0;
   return r;
 }
 
 static inline uint32_t g_nz32(guest_cpu *cpu, uint32_t r)
 {
-  cpu->n = r >> 31;
-  cpu->z = r == 0;
-  cpu->c = 0;
-  cpu->v = 0;
+  cpu->nf = r >> 31;
+  cpu->zf = r == 0;
+  cpu->cf = 0;
+  cpu->vf = 0;
   return r;
 }
 

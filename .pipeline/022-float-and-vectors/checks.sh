@@ -331,6 +331,31 @@ for seed in 1 2; do
   fi
 done
 
+# 4c. A single-site FSQRT, compiled as the lanes do (runtime and generated C in one unit), needs no maths library
+cat > "$L/sq.S" << 'EOFSQ'
+        .text
+        .globl _start
+_start: fmov    s1, #2.0
+        fsqrt   s0, s1
+        fmov    d1, #2.0
+        fsqrt   d0, d1
+        mov     x0, #0
+        mov     x8, #93
+        svc     #0
+EOFSQ
+if build "$L/sq.S" "$L/sq.elf" 2> /dev/null && python3 "$PY" "$L/sq.elf" "$L/sq.c" > /dev/null 2>&1; then
+  printf '#include "%s/%s/runtime.c"\n#include "%s/sq.c"\n' "$REPO" "$RT" "$L" > "$L/sqone.c"
+  gcc -std=c11 -O2 -include "$RT/guest.h" -c -o "$L/sqh.o" "$L/sqone.c" 2> /dev/null \
+    && nm -u "$L/sqh.o" | grep -qE '[[:space:]]sqrtf?$' && bad "a single-site FSQRT calls sqrt on host gcc"
+  powerpc64-linux-gnu-gcc -std=c11 -O2 -mcpu=cell -static -include "$RT/guest.h" -o "$L/sqbe" "$L/sqone.c" > "$L/sqbe.log" 2>&1 \
+    || bad "a single-site FSQRT does not link in the big-endian lane's way (log: $L/sqbe.log)"
+  ( unset PS3DEV PSL1GHT; source tools/ps3dev-env.sh > /dev/null 2>&1
+    ppu-gcc -std=c11 -O2 -include "$RT/guest.h" -c -o "$L/sqp.o" "$L/sqone.c" && ppu-nm -u "$L/sqp.o" ) 2> /dev/null \
+    | grep -qE '[[:space:]]sqrtf?$' && bad "a single-site FSQRT calls sqrt with ppu-gcc"
+else
+  bad "the single-site FSQRT program could not be built or translated"
+fi
+
 # 5. ppu-gcc
 if ( unset PS3DEV PSL1GHT; source tools/ps3dev-env.sh > /dev/null 2>&1; command -v ppu-gcc > /dev/null ); then
   for p in $PROGS; do
