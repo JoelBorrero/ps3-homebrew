@@ -1,0 +1,23 @@
+// Kart Racer's textured lit vertex shader, written for this project (ticket 018): projects a pack mesh's position
+// with mvp (projection * view * model), passes its UV through, and gives the light factor
+// 0.2 + 0.8 * max(0, dot(N, light.xyz)) as a grey colour, N the normal turned by the model matrix (w 0: the karts are
+// only translated and turned, never scaled) and normalized, since a pack's normals may not be unit length.
+// The matrices arrive row-major, 16 floats row by row (engine/include/engine/mat4.h), so mul(M, v) is M v.
+// Attributes: position 0 (POSITION), normal 2 (NORMAL), UV 8 (TEXCOORD0), from one 32-byte .pmsh vertex; see
+// source/main.c.
+void main(float3 position : POSITION,
+          float3 normal : NORMAL,
+          float2 texcoord : TEXCOORD0,
+          uniform float4x4 mvp,
+          uniform float4x4 model,
+          uniform float4 light,
+          out float4 clipPosition : POSITION,
+          out float4 outColor : COLOR,
+          out float2 outTexcoord : TEXCOORD0)
+{
+  clipPosition = mul(mvp, float4(position, 1.0f));
+  float3 n = normalize(mul(model, float4(normal, 0.0f)).xyz);
+  float s = 0.2f + 0.8f * max(0.0f, dot(n, light.xyz));
+  outColor = float4(s, s, s, 1.0f);
+  outTexcoord = texcoord;
+}

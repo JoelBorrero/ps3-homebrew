@@ -103,4 +103,4 @@ Both are committed; the ticket's checks regenerate them and require the same byt
 - No other image formats, no mipmaps, no swizzled or compressed (DXT) textures, no colour conversion.
 - Textures are at most 4096 x 4096; meshes at most 65535 vertices, one mesh per file.
 - No scene graph, node transforms, materials, skinning or animation.
-- No PS3 program loads these files from disk yet; they are embedded for now.
+- Kart Racer (018) loads them from driver packs (`docs/packs.md`), which wrap them in a checked `.kpk` file.

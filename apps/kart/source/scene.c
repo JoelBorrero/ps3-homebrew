@@ -25,20 +25,6 @@ const float scene_layer_colors[SCENE_LAYERS][4] = {
     {0.06f, 0.06f, 0.07f, 1.0f}, /* finish black */
 };
 
-const float scene_kart_colors[4][4] = {
-    {0.92f, 0.16f, 0.14f, 1.0f}, /* red */
-    {0.18f, 0.40f, 0.96f, 1.0f}, /* blue */
-    {0.98f, 0.86f, 0.14f, 1.0f}, /* yellow */
-    {0.10f, 0.88f, 0.50f, 1.0f}, /* green, brighter and bluer than the grass */
-};
-
-const float scene_kart_top_colors[4][4] = {
-    {0.48f, 0.08f, 0.07f, 1.0f},
-    {0.09f, 0.20f, 0.50f, 1.0f},
-    {0.52f, 0.44f, 0.06f, 1.0f},
-    {0.04f, 0.42f, 0.24f, 1.0f},
-};
-
 static float q(int32_t v) {
   return (float)v / 65536.0f;
 }
@@ -179,34 +165,6 @@ int scene_build_track(const struct track *t, scene_vertex *out, int max, scene_r
     ranges[layer].count = n - ranges[layer].first;
   }
   return n;
-}
-
-/* An axis-aligned box: 6 faces of 2 triangles, each face with its own normal. */
-static void box(scene_vertex *v, float x0, float x1, float y0, float y1, float z0, float z1) {
-  /* Each face: 4 corners in order around it, and its normal. */
-  const float faces[6][4][3] = {
-      {{x1, y0, z0}, {x1, y1, z0}, {x1, y1, z1}, {x1, y0, z1}}, /* +x */
-      {{x0, y0, z1}, {x0, y1, z1}, {x0, y1, z0}, {x0, y0, z0}}, /* -x */
-      {{x0, y1, z0}, {x0, y1, z1}, {x1, y1, z1}, {x1, y1, z0}}, /* +y */
-      {{x0, y0, z0}, {x1, y0, z0}, {x1, y0, z1}, {x0, y0, z1}}, /* -y */
-      {{x0, y0, z1}, {x1, y0, z1}, {x1, y1, z1}, {x0, y1, z1}}, /* +z */
-      {{x1, y0, z0}, {x0, y0, z0}, {x0, y1, z0}, {x1, y1, z0}}, /* -z */
-  };
-  static const float normals[6][3] = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
-  static const int order[6] = {0, 1, 2, 0, 2, 3};
-  for (int f = 0; f < 6; f++)
-    for (int k = 0; k < 6; k++) {
-      const float *c = faces[f][order[k]];
-      put(&v[f * 6 + k], c[0], c[1], c[2], normals[f][0], normals[f][1], normals[f][2]);
-    }
-}
-
-void scene_kart_body(scene_vertex out[SCENE_BOX_VERTICES]) {
-  box(out, -1.0f, 1.0f, 0.15f, 0.65f, -0.6f, 0.6f);
-}
-
-void scene_kart_top(scene_vertex out[SCENE_BOX_VERTICES]) {
-  box(out, -0.7f, 0.25f, 0.65f, 1.05f, -0.42f, 0.42f);
 }
 
 mat4 scene_kart_model(float x, float z, float heading) {
