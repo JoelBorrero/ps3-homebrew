@@ -117,6 +117,11 @@ changes on 2026-12-18 ("It's ok, yes"). These amendments override the plan above
 - **Colour rule (B1):** the owner's colours stay. Rule: every pair of HUD colours is at least 100 apart in RGB
   distance (sqrt of summed squared 0..255 differences) and at least 20 degrees apart in hue. Dulce and Vera are the
   closest pair (about 105 and 22.5 degrees); `docs/drivers.md` says so.
+  **Correction at close:** Dulce and Vera are 83.0 apart in RGB (not about 105), so the rule as written could not
+  pass; the implemented rule, accepted by the main session and the code review, fails a pair only when it is under
+  *both* 100 in RGB distance and 20 degrees in hue (the plan review's wording). Dulce and Vera pass on hue (22.5).
+- **Scope added in the fix round:** `engine/ps3/video.c`, for the root-cause fix of the `kart_frames` hang (a
+  missing `rsxFlushBuffer` before `gcmSetFlip`); see `02-impl-report.md`.
 - **Reproducible output (M1):** nothing on the output path calls the maths library. Primitive geometry uses exact
   constant tables (for example sine and cosine of the segment angles as rationals written in the script) or
   positions and UVs snapped to a 1/4096 grid; the camera and light are literal constants. The preview rasteriser is

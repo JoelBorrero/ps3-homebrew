@@ -159,3 +159,14 @@ All in the lanes container (`docker run --rm --platform linux/amd64 -v ps3dev-op
 - `/scratch/impl019/kart-replay.pkg`: `tests/ps3-emulator/kart_frames`, the KART_REPLAY build.
 
 Both include the fix. Worth re-running the replay on the Mac to confirm the hash there too; it should not change, since the fix only reorders a flush.
+
+## Owner's checks: RPCS3 on the owner's Mac (main session, after the fix)
+- Replay build with the fix: 3 of 4 runs printed `kart: hash 918beea687f5881f` and `done after 532 frames`; in the
+  fourth, RPCS3 stalled during boot before the program printed anything (not the lane's FIFO hang). Relaunching
+  RPCS3 seconds after closing it also once ended in RPCS3's "abnormally terminated" dialog at boot; waiting about
+  10 s between runs avoided it.
+- Normal build: TTY `pack 1 built-in: Default Karts: Bolt, Dulce, Vera Post, Basalt`. Each driver chosen on the
+  select screen (portraits as in `drivers.png`) and raced: Bolt's key, Dulce's hat and fruit, Vera's parcels and
+  helmet, Basalt's crystals all readable from the chase view; HUD portrait and name right; about 24 to 31 ms a frame.
+- `drivers.png`: sent to the owner before the races; no change asked.
+- Not checked here: four players at once, a real PS3 (HEN).
