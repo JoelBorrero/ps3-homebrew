@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 ticket: 017
 base_sha: d446f52
 lanes: host, big-endian, ps3-emulator, real-ps3
@@ -84,10 +84,11 @@ in RPCS3, and a lap counts once per forward finish-line crossing.
 - [ ] `.pipeline/017-kart-racer/checks.sh` ends `ALL CHECKS PASSED`.
 
 ## Files in scope
-- `game/kart/include/kart/*.h`, `game/kart/src/*.c`, `tools/kart-trig.py`, `tools/kart-replay.py`
+- `game/kart/include/kart/*.h`, `game/kart/src/*.c` (`trig_table.c` generated), `tools/kart-trig.py`, `tools/kart-replay.py`,
+  `tests/kart/autopilot.c`
 - `apps/kart/Makefile`, `apps/kart/source/*`
 - `tests/host/kart_*_test.c`, `tests/big-endian/kart_replay.c` (+ `.expected` if the lane needs one),
-  `tests/kart/replay1.txt`, `tests/kart/replay1.hash`, `tests/ps3-emulator/kart_frames/Makefile`,
+  `tests/kart/replay1.h`, `tests/kart/replay1_hash.h`, `tests/ps3-emulator/kart_frames/Makefile`,
   `tests/ps3-emulator/kart_frames.expected`
 - `docs/kart.md`
 
@@ -116,3 +117,44 @@ in RPCS3, and a lap counts once per forward finish-line crossing.
 2. Four controllers (from 013's backlog), when the owner has them: a 4-player race in RPCS3; each view follows its
    own kart; the TTY prints the pad count; frame time recorded.
 3. Real PS3 (HEN): a 4-player race; fill in: did it hold 30 fps, did laps count right, did any kart get stuck.
+
+## Plan review triage
+The adversary's review (`00-plan-review.md`, PLAN_CHANGES) was accepted in full. These amendments override the
+decisions above where they differ:
+- **Emulator budget (major 1):** the `KART_REPLAY` build runs a fixed `KART_REPLAY_TICKS_PER_FRAME` = 8 logic ticks
+  per drawn frame (deterministic; every frame still drawn, with a fixed interpolation alpha). A 3-lap replay of
+  about 7,200 ticks is then about 900 frames, about 15 s plus start-up in the lane's 60 s.
+- **Compiled-in replay and hash (major 2):** `tools/kart-replay.py <out dir>` writes `replay1.h` (C initialiser
+  lines of `{tick, player, throttle, brake, steer}`) and `replay1_hash.h` (`#define KART_REPLAY1_HASH 0x<16 hex
+  digits>ULL` and `#define KART_REPLAY1_TICKS <n>`), committed in `tests/kart/`. Tests and the app `#include` them
+  by relative path; the app's Makefile adds the folder to its include path. The program prints `kart: hash <16
+  lower-case hex digits>` (no `0x`); FNV-1a is 64-bit.
+- **Replay generator (major 3):** the autopilot is C (`tests/kart/autopilot.c`): it runs the real simulation in
+  `game/kart/src` and steers each kart towards a point ahead on the centre line, with a different look-ahead and
+  throttle per kart; `tools/kart-replay.py` compiles it with the host `gcc` into a temporary folder, runs it and
+  writes the two headers. The replay test asserts that all 4 karts finish 3 laps and that kart-to-kart contact
+  happened at least once (a counter in the race state).
+- **Lap rule (major 4):** 4 checkpoints at quarter distances, passed in order going forwards; a lap counts when a kart
+  wraps from the last quarter to the first with all checkpoints passed since its last lap. The kart's segment is
+  found by a local search (current segment plus or minus 2), never globally; `track.c` asserts (and a host test
+  checks) that any two non-adjacent segments are farther apart than the track width plus a margin, so no search can
+  jump across the infield. Start grid: 2 by 2 behind the line, facing forwards, with all checkpoints marked passed
+  so the first crossing starts lap 1. `kart_laps_test` adds: a whole lap backwards (no lap), a skipped segment at the
+  line (lap still counts), back and forth over the line (no lap), and a full lap forwards (one lap).
+- **Positions (major 5):** ranked by continuous progress = laps counted x lap length + distance since the line
+  (negative while behind the line), then index.
+- **Determinism (minor):** no plain `char` for numbers (use `int8_t`/`uint8_t`); no left shift of negative values
+  (multiply instead); every product that can exceed 32 bits uses `int64_t`. checks.sh runs the replay and laps tests
+  with `-fsanitize=undefined -fno-sanitize-recover`, and each `game/kart/src/*.c` must compile with
+  `gcc -mgeneral-regs-only` (no float at all, literals included).
+- **Includes (minor):** game sources and tests include by relative path (`../include/kart/x.h`); the lanes add only
+  `-I engine/include` and the lane scripts are not changed. The app's Makefile adds `game/kart/src` to `SOURCES`
+  and `game/kart/include` and `tests/kart` to `INCLUDES`.
+- **Drawing (minor):** one `lit` draw per colour (track, kerbs, finish line, ground, each kart's body and top);
+  kart boxes built at their size; the HUD uses a vertex buffer per colour buffer, as 016's counter.
+- **World bounds (minor):** positions are clamped to a world rectangle around the track; the contact push picks a
+  fixed direction (+x) when two karts are at the same point; the integer square root has a host test.
+- **013's backlog (minor):** the program prints dropped ticks with its frame-time line; the main session judges sound
+  latency and uses a `KART_REPLAY` build on the Mac to see 4 views and their frame time while the owner has no
+  controllers.
+- **Scope:** one ticket; if the implementation stalls, the program part moves to a follow-up.

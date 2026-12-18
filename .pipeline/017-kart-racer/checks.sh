@@ -17,7 +17,7 @@ bad() { echo "FAIL: $*"; fail=1; }
 # 1. Files exist
 for f in game/kart/src/track.c game/kart/src/kart.c game/kart/src/race.c game/kart/src/replay.c \
   apps/kart/Makefile tests/host/kart_replay_test.c tests/host/kart_laps_test.c tests/host/kart_trig_test.c \
-  tests/big-endian/kart_replay.c tests/kart/replay1.txt tests/kart/replay1.hash \
+  tests/big-endian/kart_replay.c tests/kart/replay1.h tests/kart/replay1_hash.h tests/kart/autopilot.c game/kart/src/trig_table.c \
   tests/ps3-emulator/kart_frames/Makefile tests/ps3-emulator/kart_frames.expected docs/kart.md \
   tools/kart-trig.py tools/kart-replay.py; do
   test -s "$f" || bad "missing or empty: $f"
@@ -32,12 +32,20 @@ if ls game/kart/src/*.c > /dev/null 2>&1; then
 fi
 
 # 3. The committed tables and replay are what the scripts make
-python3 tools/kart-trig.py > "$L/trig.out" 2>&1 || bad "tools/kart-trig.py failed"
-trig=$(grep -l 'kart_sin_table' game/kart/src/*.c game/kart/include/kart/*.h 2> /dev/null | head -1)
-test -n "$trig" || bad "no kart_sin_table in game/kart"
-test -n "$trig" && ! cmp -s "$L/trig.out" "$trig" && bad "$trig is not what tools/kart-trig.py prints"
-python3 tools/kart-replay.py > "$L/replay.out" 2>&1 || bad "tools/kart-replay.py failed"
-cmp -s "$L/replay.out" tests/kart/replay1.txt || bad "tests/kart/replay1.txt is not what tools/kart-replay.py prints"
+python3 tools/kart-trig.py > "$L/trig.out" || bad "tools/kart-trig.py failed"
+cmp -s "$L/trig.out" game/kart/src/trig_table.c || bad "game/kart/src/trig_table.c is not what tools/kart-trig.py prints"
+mkdir -p "$L/rp"
+python3 tools/kart-replay.py "$L/rp" > "$L/replay.log" 2>&1 || bad "tools/kart-replay.py failed (log: $L/replay.log)"
+for f in replay1.h replay1_hash.h; do cmp -s "$L/rp/$f" "tests/kart/$f" || bad "tests/kart/$f is not what tools/kart-replay.py writes"; done
+
+# 3b. No float at all, and no undefined behaviour in the replay and laps tests
+for f in game/kart/src/*.c; do
+  gcc -std=c11 -O2 -mgeneral-regs-only -Wall -Wextra -Werror -c "$f" -o "$L/nf.o" > "$L/nf.log" 2>&1 || bad "$f does not compile with -mgeneral-regs-only (log: $L/nf.log)"
+done
+for t in kart_replay_test kart_laps_test; do
+  gcc -std=c11 -O1 -fsanitize=undefined -fno-sanitize-recover -I engine/include "tests/host/$t.c" -o "$L/$t" > "$L/$t.blog" 2>&1 \
+    && "$L/$t" > "$L/$t.ubsan" 2>&1 || bad "$t fails under UBSan (logs: $L/$t.blog, $L/$t.ubsan)"
+done
 
 # 4. Lanes: host, big-endian and ps3-emulator, all tests
 n=$( { find tests/host -mindepth 1 -maxdepth 1 -type f -name '*.c'; find tests/host -mindepth 1 -maxdepth 1 -type d; } | wc -l | tr -d ' ')
@@ -50,9 +58,9 @@ bash tools/ps3-emulator-lane.sh > "$L/ps3.log" 2>&1 || bad "the ps3-emulator lan
 grep -qE '^PASS .*kart_frames$' "$L/ps3.log" || bad "the ps3-emulator lane did not pass kart_frames"
 
 # 5. The same hash everywhere
-h=$(tr -d ' \n' < tests/kart/replay1.hash)
-test -n "$h" || bad "tests/kart/replay1.hash is empty"
-grep -q "kart: hash $h" tests/ps3-emulator/kart_frames.expected || bad "kart_frames.expected does not hold the hash in replay1.hash"
+h=$(sed -n 's/.*KART_REPLAY1_HASH 0x\([0-9a-f]\{16\}\)ULL.*/\1/p' tests/kart/replay1_hash.h)
+test -n "$h" || bad "tests/kart/replay1_hash.h has no KART_REPLAY1_HASH 0x<16 hex digits>ULL"
+grep -q "kart: hash $h" tests/ps3-emulator/kart_frames.expected || bad "kart_frames.expected does not hold the hash in replay1_hash.h"
 
 # 6. The package builds (through a wrapper folder, as the lane builds)
 mkdir -p "$L/pkg" && printf 'include %s/apps/kart/Makefile\n' "$PWD" > "$L/pkg/Makefile"
@@ -78,7 +86,7 @@ test -z "$(find apps game tests -name build -type d 2> /dev/null)" || bad "build
 test -z "$(find . -name __pycache__ -not -path './.git/*' 2> /dev/null)" || bad "__pycache__ left in the repo"
 
 # 9. Only files in scope changed since base_sha (this ticket's folder excluded)
-allowed='^(game/kart/(include/kart/[a-z0-9_]+\.h|src/[a-z0-9_]+\.c)|tools/kart-(trig|replay)\.py|apps/kart/(Makefile|source/[a-z0-9_]+\.[ch])|tests/host/kart_[a-z0-9_]+_test\.c|tests/big-endian/kart_replay(\.c|\.expected)|tests/kart/replay1\.(txt|hash)|tests/ps3-emulator/kart_frames(/Makefile|\.expected)|docs/kart\.md)$'
+allowed='^(game/kart/(include/kart/[a-z0-9_]+\.h|src/[a-z0-9_]+\.c)|tools/kart-(trig|replay)\.py|apps/kart/(Makefile|source/[a-z0-9_]+\.[ch])|tests/host/kart_[a-z0-9_]+_test\.c|tests/big-endian/kart_replay(\.c|\.expected)|tests/kart/(replay1\.h|replay1_hash\.h|autopilot\.c)|tests/ps3-emulator/kart_frames(/Makefile|\.expected)|docs/kart\.md)$'
 if test -n "$BASE" && git rev-parse -q --verify "$BASE^{commit}" > /dev/null; then
   changed=$( { git diff --name-only "$BASE" -- . ":(exclude)$T"; git ls-files --others --exclude-standard -- . ":(exclude)$T"; } | sort -u)
   out=$(printf '%s\n' "$changed" | grep -vE "$allowed" | tr '\n' ' ' | sed 's/ *$//')
