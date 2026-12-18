@@ -22,7 +22,7 @@ mkdir -p "$TMPDIR"
 # 1. New files exist and are not empty; the portable modules include only standard headers and engine/
 A=apps/input
 for f in engine/src/input.c engine/include/engine/input.h engine/src/fixedstep.c engine/include/engine/fixedstep.h \
-  engine/src/mixer.c engine/include/engine/mixer.h engine/ps3/io/pad.c engine/ps3/io/pad.h engine/ps3/io/audio.c engine/ps3/io/audio.h \
+  engine/src/mixer.c engine/include/engine/mixer.h engine/ps3/extra/pad.c engine/ps3/extra/pad.h engine/ps3/extra/audio.c engine/ps3/extra/audio.h \
   tests/host/input_test.c tests/host/fixedstep_test.c tests/host/mixer_test.c tests/big-endian/mixer_bytes.c \
   $A/Makefile $A/source/main.c tests/ps3-emulator/input_frames/Makefile tests/ps3-emulator/input_frames.expected docs/input.md; do
   test -s "$f" || bad "missing or empty: $f"
@@ -89,7 +89,7 @@ if test -s "$L/copy/apps/input/input.self"; then
   grep 'input: error' "$L/run.tty" | grep -vqx 'input: error audio audioInit 80010002' \
     && bad "the normal build prints another error: $(grep 'input: error' "$L/run.tty" | grep -vx 'input: error audio audioInit 80010002' | head -1)"
 fi
-src="apps/input/source/*.c engine/ps3/io/pad.c engine/ps3/io/audio.c"
+src="apps/input/source/*.c engine/ps3/extra/pad.c engine/ps3/extra/audio.c"
 for p in sysUtilRegisterCallback ioPadInit ioPadGetInfo ioPadGetData ioPadEnd audioInit audioPortOpen audioPortStart \
   audioGetPortConfig audioPortStop audioPortClose audioQuit AUDIO_PORT_2CH AUDIO_BLOCK_16 audio_ring_due input_update \
   input_take input_from_pad ANA_L_H fixedstep_advance mixer_render mixer_play synth_blip viewport_layout text_layout \
@@ -139,7 +139,7 @@ test -z "$(find apps tests engine \( -name '*.self' -o -name '*.elf' -o -name '*
   || bad "build outputs left in the repo folder"
 
 # 6. Only files in scope changed since base_sha (this ticket's folder excluded)
-allowed='^(engine/src/(input|fixedstep|mixer)\.c|engine/include/engine/(input|fixedstep|mixer)\.h|engine/ps3/io/(pad|audio)\.[ch]|apps/input/(Makefile|source/[a-z0-9_]+\.[ch]|shaders/[a-z0-9_]+\.(vcg|fcg))|tests/host/(input|fixedstep|mixer)_test\.c|tests/big-endian/mixer_bytes\.c|tests/ps3-emulator/(input_frames/Makefile|input_frames\.expected)|docs/(input|rpcs3|third-party)\.md)$'
+allowed='^(engine/src/(input|fixedstep|mixer)\.c|engine/include/engine/(input|fixedstep|mixer)\.h|engine/ps3/extra/(pad|audio)\.[ch]|apps/input/(Makefile|source/[a-z0-9_]+\.[ch]|shaders/[a-z0-9_]+\.(vcg|fcg))|tests/host/(input|fixedstep|mixer)_test\.c|tests/big-endian/mixer_bytes\.c|tests/ps3-emulator/(input_frames/Makefile|input_frames\.expected)|docs/(input|rpcs3|third-party)\.md)$'
 if test -n "$BASE" && git rev-parse -q --verify "$BASE^{commit}" > /dev/null; then
   changed=$( { git diff --name-only "$BASE" -- . ":(exclude)$T"; git ls-files --others --exclude-standard -- . ":(exclude)$T"; } | sort -u)
   out=$(printf '%s\n' "$changed" | grep -vE "$allowed" | tr '\n' ' ' | sed 's/ *$//')

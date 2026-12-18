@@ -64,14 +64,14 @@ the owner to check pads and sound in RPCS3.
    frequency slides from f0 to f1 with a linear fade-out, using an integer phase accumulator only, so its output is
    the same bytes on every compiler and host. The app makes two blips at start: 0.15 s, 880 to 440 Hz (X) and
    0.25 s, 220 to 110 Hz (O), at 48,000 Hz.
-4. **PS3 pads.** `engine/ps3/io/pad.c` and `pad.h` (a folder only apps that ask for it compile; the other apps
+4. **PS3 pads.** `engine/ps3/extra/pad.c` and `pad.h` (a folder only apps that ask for it compile; the other apps
    compile `engine/ps3` alone and are not changed): `pad_init()` (`ioPadInit(7)`), `pad_read(struct input_player p[4])`
    (`ioPadGetInfo`, then `ioPadGetData` for each connected pad 0 to 3; a pad whose data read fails, or whose data has
    length 0, keeps its last state, since PSL1GHT returns length 0 when nothing changed; the plan review measured the
    first read after connecting as length 8, later ones as length 0). A pad that is not connected has its stored state
    cleared. Buttons go through `input_from_pad(button[2], button[3])`; sticks are read from the named fields
    `ANA_L_H`, `ANA_L_V`, `ANA_R_H`, `ANA_R_V`. `pad_end()`.
-5. **PS3 audio.** `engine/ps3/io/audio.c` and `audio.h` (needs `-laudio`, which only `apps/input` links):
+5. **PS3 audio.** `engine/ps3/extra/audio.c` and `audio.h` (needs `-laudio`, which only `apps/input` links):
    `audio_open(struct mixer *m)` calls `audioInit`, opens a 2-channel port with 16 blocks of 256 frames
    (`AUDIO_PORT_2CH`, `AUDIO_BLOCK_16`, `AUDIO_PORT_INITLEVEL`, level 1.0), zeroes the whole port buffer, sets up an
    `audio_ring` with lead 14 and starts the port. `audio_pump()`, called once per frame, reads the 64-bit read index
@@ -129,7 +129,7 @@ the owner to check pads and sound in RPCS3.
 - `engine/src/input.c`, `engine/include/engine/input.h` - button edges and sticks
 - `engine/src/fixedstep.c`, `engine/include/engine/fixedstep.h` - fixed-step accounting
 - `engine/src/mixer.c`, `engine/include/engine/mixer.h` - voices, mixing, `synth_blip`
-- `engine/ps3/io/pad.c`, `engine/ps3/io/pad.h`, `engine/ps3/io/audio.c`, `engine/ps3/io/audio.h` - PS3 back ends,
+- `engine/ps3/extra/pad.c`, `engine/ps3/extra/pad.h`, `engine/ps3/extra/audio.c`, `engine/ps3/extra/audio.h` - PS3 back ends,
   compiled only by `apps/input`
 - `apps/input/` - `Makefile`, `source/*.c`, `source/*.h`, `shaders/*.vcg`, `shaders/*.fcg`
 - `tests/host/input_test.c`, `tests/host/fixedstep_test.c`, `tests/host/mixer_test.c`
@@ -139,7 +139,7 @@ the owner to check pads and sound in RPCS3.
 
 ## Steps
 1. `input`, `fixedstep` and `mixer` with their host tests; `mixer_bytes` for the big-endian lane.
-2. `engine/ps3/io/pad.c` and `engine/ps3/io/audio.c`.
+2. `engine/ps3/extra/pad.c` and `engine/ps3/extra/audio.c`.
 3. `apps/input` with its test build; `tests/ps3-emulator/input_frames`.
 4. `docs/input.md`, the third-party row; `checks.sh` passes.
 
@@ -178,10 +178,13 @@ the owner to check pads and sound in RPCS3.
 The adversary's review (`00-plan-review.md`, verdict PLAN_CHANGES) was accepted in full:
 - **Blocker, no audio in the lane:** the test build simulates the read index (decision 6, option b of the review);
   the normal-run check expects the measured `audioInit` error; the port is the owner's check 3; documented.
-- **Blocker, `-laudio` in the other apps:** the PS3 back ends move to `engine/ps3/io/`, compiled only by
+- **Blocker, `-laudio` in the other apps:** the PS3 back ends move to `engine/ps3/extra/`, compiled only by
   `apps/input`.
 - **Major, lead and underrun:** 16 blocks, lead 14, a portable `audio_ring` with an exact rule and host tests.
 - **Major, lost presses:** pending masks taken by the next logic step, host-tested.
 - **Major, checks greps:** they start at the definition, strip comments and match whole words.
 - **Minor:** exact stick, pan and mixing formulas, `-std=c11`; `input_from_pad` with a host test, sticks from the
   named fields, state cleared on disconnect; the clock conversion and the `hz` range.
+- **At code triage:** the folder `engine/ps3/io/` would hide PSL1GHT's `<io/pad.h>` from every app (found by the
+  implementer); renamed `engine/ps3/extra/` by the main session, replacing the implementer's `#include_next`
+  workaround.
