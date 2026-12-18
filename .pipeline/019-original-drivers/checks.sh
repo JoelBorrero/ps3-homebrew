@@ -16,11 +16,11 @@ bad() { echo "FAIL: $*"; fail=1; }
 
 # 1. Files exist
 for f in tools/drivers.py tools/pack-preview.py tools/default-pack.py assets/packs/default/pack.txt \
-  tests/host/kart_default_pack_test.c tests/kart/default_pack.h docs/images/drivers.png docs/drivers.md; do
+  tests/host/kart_default_pack/main.c tests/host/kart_default_pack/generate.sh docs/images/drivers.png docs/drivers.md; do
   test -s "$f" || bad "missing or empty: $f"
 done
-for n in Bolt Dulce 'Vera Post' Gravel; do grep -q "=$n\$" assets/packs/default/pack.txt || bad "the default pack has no driver $n"; done
-grep -qiE '=(Ember|Tide|Sunny|Moss)$' assets/packs/default/pack.txt && bad "the default pack still holds a placeholder driver"
+for n in Bolt Dulce 'Vera Post' Basalt; do grep -q "=$n\$" assets/packs/default/pack.txt || bad "the default pack has no driver $n"; done
+grep -qiE '=(Ember|Tide|Sunny|Moss|Gravel)$' assets/packs/default/pack.txt && bad "the default pack still holds a placeholder driver"
 
 # 2. Generated files are what the scripts make
 python3 -B tools/default-pack.py "$L/regen" > "$L/dp.log" 2>&1 || bad "tools/default-pack.py failed (log: $L/dp.log)"
@@ -30,8 +30,9 @@ for p in default example pack_test; do
 done
 python3 -B tools/pack-preview.py assets/packs/default "$L/drivers.png" > "$L/pv.log" 2>&1 || bad "tools/pack-preview.py failed (log: $L/pv.log)"
 cmp -s "$L/drivers.png" docs/images/drivers.png || bad "docs/images/drivers.png is not what tools/pack-preview.py makes"
-python3 -B tools/make-pack.py --c-array assets/packs/default "$L/dp.h" > "$L/mph.log" 2>&1 || bad "make-pack.py --c-array on the default pack failed (log: $L/mph.log)"
-cmp -s "$L/dp.h" tests/kart/default_pack.h || bad "tests/kart/default_pack.h is not what make-pack.py --c-array writes"
+python3 -B tools/make-pack.py --c-array tests/kart/pack_test "$L/pt.h" > "$L/mph.log" 2>&1 || bad "make-pack.py --c-array on the test pack failed (log: $L/mph.log)"
+cmp -s "$L/pt.h" tests/kart/pack_test.h || bad "tests/kart/pack_test.h changed"
+test -z "$(git ls-files 'tests/kart/default_pack*')" || bad "a generated default-pack header is committed"
 python3 -B tools/make-pack.py tests/kart/pack_test "$L/pt.kpk" > /dev/null 2>&1 && cmp -s "$L/pt.kpk" tests/kart/pack_test.kpk || bad "tests/kart/pack_test.kpk changed"
 
 # 3. Design checks
@@ -41,12 +42,12 @@ python3 -B tools/drivers.py --check > "$L/dc.log" 2>&1 || bad "tools/drivers.py 
 n=$( { find tests/host -mindepth 1 -maxdepth 1 -type f -name '*.c'; find tests/host -mindepth 1 -maxdepth 1 -type d; } | wc -l | tr -d ' ')
 bash tools/host-lane.sh > "$L/host.log" 2>&1
 tail -n 1 "$L/host.log" | grep -qx "host lane: $n passed, 0 failed" || bad "the host lane does not end 'host lane: $n passed, 0 failed' (log: $L/host.log)"
-grep -qE '^PASS .*kart_default_pack_test' "$L/host.log" || bad "the host lane did not pass kart_default_pack_test"
+grep -qE '^PASS .*kart_default_pack' "$L/host.log" || bad "the host lane did not pass kart_default_pack"
 bash tools/big-endian-lane.sh > "$L/be.log" 2>&1 || bad "the big-endian lane failed (log: $L/be.log)"
 bash tools/ps3-emulator-lane.sh > "$L/ps3.log" 2>&1 || bad "the ps3-emulator lane failed (log: $L/ps3.log)"
 for t in kart_frames kart_packs_frames; do grep -qE "^PASS .*$t\$" "$L/ps3.log" || bad "the ps3-emulator lane did not pass $t"; done
 git diff --quiet "$BASE" -- tests/kart/replay1.h tests/kart/replay1_hash.h tests/ps3-emulator/kart_frames.expected || bad "017's replay, hash or kart_frames.expected changed"
-grep -q 'Bolt, Dulce, Vera Post, Gravel' tests/ps3-emulator/kart_packs_frames.expected || bad "kart_packs_frames.expected does not list the four drivers"
+grep -q 'Bolt, Dulce, Vera Post, Basalt' tests/ps3-emulator/kart_packs_frames.expected || bad "kart_packs_frames.expected does not list the four drivers"
 
 # 5. The game builds, writing nothing in the repo
 mkdir -p "$L/app" && printf 'include %s/apps/kart/Makefile\n' "$REPO" > "$L/app/Makefile"
@@ -56,7 +57,7 @@ ls "$L/app"/*.pkg > /dev/null 2>&1 || bad "make pkg made no package"
 test "$(git status --porcelain --untracked-files=all --ignored apps assets tools)" = "$before" || bad "building apps/kart wrote files in the repo"
 
 # 6. Docs
-for w in Bolt Dulce 'Vera Post' Gravel drivers.png drivers.py; do grep -q "$w" docs/drivers.md || bad "docs/drivers.md does not mention $w"; done
+for w in Bolt Dulce 'Vera Post' Basalt drivers.png drivers.py; do grep -q "$w" docs/drivers.md || bad "docs/drivers.md does not mention $w"; done
 
 # 7. No personal data or email address; nothing built in the repo
 if test -n "$WORDS" && test -f "$WORDS"; then
@@ -72,7 +73,7 @@ test -z "$(find apps game tests assets -name build -type d 2> /dev/null)" || bad
 test -z "$(find . -name __pycache__ -not -path './.git/*' 2> /dev/null)" || bad "__pycache__ left in the repo"
 
 # 8. Only files in scope changed since base_sha (this ticket's folder, close files and the plan doc excluded)
-allowed='^(tools/(drivers|pack-preview|default-pack)\.py|assets/packs/default/.+|apps/kart/Makefile|tests/host/kart_default_pack_test\.c|tests/kart/default_pack\.h|tests/ps3-emulator/kart_packs_frames\.expected|docs/(images/drivers\.png|drivers|kart|packs|plan)\.md|docs/images/drivers\.png|\.pipeline/(backlog\.md|summaries/019-original-drivers\.md))$'
+allowed='^(tools/(drivers|pack-preview|default-pack)\.py|assets/packs/default/.+|apps/kart/Makefile|tests/host/kart_default_pack/(main\.c|generate\.sh)|tests/ps3-emulator/kart_packs_frames\.expected|docs/(drivers|kart|packs|plan)\.md|docs/images/drivers\.png|\.pipeline/(backlog\.md|summaries/019-original-drivers\.md))$'
 if test -n "$BASE" && git rev-parse -q --verify "$BASE^{commit}" > /dev/null; then
   changed=$( { git diff --name-only "$BASE" -- . ":(exclude)$T"; git ls-files --others --exclude-standard -- . ":(exclude)$T"; } | sort -u)
   out=$(printf '%s\n' "$changed" | grep -vE "$allowed" | tr '\n' ' ' | sed 's/ *$//')

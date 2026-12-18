@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 ticket: 019
 base_sha: e34062b
 lanes: host, big-endian, ps3-emulator
@@ -104,3 +104,36 @@ known mascot's colour scheme (D17).
 ## Checks for the owner
 1. Look at `docs/images/drivers.png` and say if any driver should change.
 2. RPCS3 or a real PS3: race once with each driver; each should be recognisable from behind.
+
+## Plan review triage
+The adversary's review (`00-plan-review.md`, PLAN_CHANGES) was accepted in full. The owner approved the look-alike
+changes on 2026-12-18 ("It's ok, yes"). These amendments override the plan above where they differ.
+- **Rename and design changes (M3, D17):** driver 4 is **Basalt**, not Gravel: a *rounded* boulder torso, no spikes,
+  no flat slab face; the violet shoulder crystals are its main feature, the face is small. **Bolt** has a tin-can or
+  rounded-box body, not a ball; no feet and no fuse; the windup key stays. Vera's van has no post horn and no
+  lettering. Basalt's mine cart has no barrels and no bananas. Added to "not to be used": a round body with a windup
+  key (Bob-omb), a stone slab with a face (Thwomp, Whomp), "golem" or rock-creature names, post horns and postal
+  lettering, barrels and bananas. Every "Gravel" above reads "Basalt".
+- **Colour rule (B1):** the owner's colours stay. Rule: every pair of HUD colours is at least 100 apart in RGB
+  distance (sqrt of summed squared 0..255 differences) and at least 20 degrees apart in hue. Dulce and Vera are the
+  closest pair (about 105 and 22.5 degrees); `docs/drivers.md` says so.
+- **Reproducible output (M1):** nothing on the output path calls the maths library. Primitive geometry uses exact
+  constant tables (for example sine and cosine of the segment angles as rationals written in the script) or
+  positions and UVs snapped to a 1/4096 grid; the camera and light are literal constants. The preview rasteriser is
+  integer: vertices in fixed point at 1/16 pixel, integer edge functions with a top-left fill rule, integer depth
+  with strict-`<` ties, integer shading. The main session runs `tools/default-pack.py` and `tools/pack-preview.py`
+  on the Mac too and compares with `cmp` before close.
+- **Signature parts (M2):** `tools/drivers.py` keeps a part id per triangle. `--check` renders the tagged meshes with
+  the same rasteriser into an id buffer (after the depth test) from the game's chase camera (`scene.c`: back 7,
+  height 3, look 4 ahead at height 0.8, field of view 60) at the 4-player quadrant size 639x359, and requires at
+  least 40 visible pixels for each signature part: Bolt's key; Dulce's hat and her fruit (each); Vera's antenna and
+  her parcels (each); Basalt's crystals. "Basalt is widest": its z extent is at least 0.05 more than every other
+  driver's. The preview uses the game's light (direction 0.35, 0.9, 0.25; `0.2 + 0.8 * max(0, n.l)`), so signature
+  parts need faces that point up or slant.
+- **Minor:** the default pack's C header is not committed: `tests/host/kart_default_pack/` holds `main.c` and a
+  `generate.sh` that runs `make-pack.py --c-array` into the lane's temp folder (as 024's switch-host test does).
+  Atlas UVs sit at least half a texel inside their cell (the game samples nearest, clamped, one mip level), and
+  `--check` asserts it. The game draws without culling, so `--check` asserts every triangle's winding agrees with its
+  normal and every normal is unit length. Height stays within 1.5 (hat, fruit and antenna included). checks.sh also
+  regenerates and compares `tests/kart/pack_test.h`; `kart_packs_frames.expected` changes in its pack line and its
+  four "drives" lines.
