@@ -42,4 +42,4 @@ None.
 The Claude Docs connector refused access from this session, so the doc was not updated. Make these changes there
 (the same ones are in `docs/plan.md`): Status board: 005 Done. "Where we are": 005 added with a sentence; "Done": 005
 closed after one round; "In progress": 013, waiting for the owner's sound, SELECT+START and four-controller checks;
-"Next": 017 once 013 is closed, and 024. The changes listed in 020's to 016's summaries are also still to make.
+"Next": 017 once 013 is closed, and 024. The changes listed in 016's and 020's to 023's summaries are also still to make.
