@@ -4,14 +4,15 @@
   default-pack.py <out folder>
 
 Writes three pack folders (a pack.txt and its PNG and glTF files each) into <out folder>:
-  default/    "Default Karts": the four box karts of 017 in their colours (red, blue, yellow, green), one shared mesh,
-              a 32x32 texture and a 64x64 portrait each. Committed as assets/packs/default/.
+  default/    "Default Karts": the four original drivers of ticket 019 (Bolt, Dulce, Vera Post, Basalt), each its own
+              mesh (kart and driver), 128x128 texture and 64x64 portrait, made by tools/drivers.py (see
+              docs/drivers.md). Committed as assets/packs/default/.
   example/    "Example Pack": two drivers on a second, winged kart shape, 64x64 textures. Committed as
               assets/packs/example/ (build it with tools/make-pack.py --pkg to try installing a pack).
   pack_test/  "Test Pack": two small drivers sharing one box mesh, for tests/host/kart_pack_test.c. Committed as
               tests/kart/pack_test/.
-Portraits are a badge in the driver's colour with the driver's initial in the project's 8x8 font
-(engine/src/font8x8.c, read from that file). Every kart fits the kart space of docs/packs.md: +x forward, y up,
+The example and test packs' portraits are a badge in the driver's colour with the driver's initial in the
+project's 8x8 font (engine/src/font8x8.c, read from that file). Every kart fits the kart space of docs/packs.md: +x forward, y up,
 origin on the ground at the kart's centre, inside x -1.5..1.5, y 0..1.5, z -1..1.
 
 Python 3 standard library only. The output is the same bytes on every run and machine: PNGs use stored deflate blocks
@@ -24,6 +25,10 @@ import re
 import struct
 import sys
 import zlib
+
+sys.dont_write_bytecode = True  # importing drivers must leave no __pycache__ in the repo
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import drivers  # noqa: E402
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -162,15 +167,6 @@ def wheels(verts, idx, z_in, z_out):
             box(verts, idx, x - 0.22, x + 0.22, 0.0, 0.44, za, zb, 2, 2)
 
 
-def box_kart():
-    """017's kart: a body 2 long and 1.2 wide, a darker top, and four wheels."""
-    v, i = [], []
-    box(v, i, -1.0, 1.0, 0.15, 0.65, -0.6, 0.6, 0, 2)
-    box(v, i, -0.7, 0.25, 0.65, 1.05, -0.42, 0.42, 1, 2)
-    wheels(v, i, 0.6, 0.82)
-    return v, i
-
-
 def winged_kart():
     """The example pack's kart: a low body with a nose, a cockpit, a rear wing on a post, and four wheels."""
     v, i = [], []
@@ -224,16 +220,6 @@ def gltf(mesh):
 # The packs
 
 PACKS = {
-    'default': {
-        'name': 'Default Karts',
-        'meshes': {'kart.gltf': box_kart},
-        'drivers': [  # 017's colours: scene_kart_colors in apps/kart/source/scene.c, times 255
-            ('Ember', 'eb2924', 'kart.gltf', 32),
-            ('Tide', '2e66f5', 'kart.gltf', 32),
-            ('Sunny', 'fadb24', 'kart.gltf', 32),
-            ('Moss', '1ae080', 'kart.gltf', 32),
-        ],
-    },
     'example': {
         'name': 'Example Pack',
         'meshes': {'winged.gltf': winged_kart},
@@ -258,6 +244,22 @@ def write(path, data):
         f.write(data)
 
 
+def make_default(folder):
+    """The default pack: tools/drivers.py's four drivers, each with its own mesh, texture and portrait."""
+    os.makedirs(folder, exist_ok=True)
+    lines = ['name=Default Karts', 'drivers=%d' % len(drivers.DRIVERS)]
+    for n, (name, color, _, _) in enumerate(drivers.DRIVERS, 1):
+        m, tex, face = drivers.build(name)
+        s = drivers.stem(name)
+        write(os.path.join(folder, s + '.gltf'), gltf((m.verts, m.idx)))
+        write(os.path.join(folder, s + '.png'), png_rgba(tex.w, tex.h, tex.rows()))
+        write(os.path.join(folder, s + '-face.png'), png_rgba(face.w, face.h, face.rows()))
+        lines += ['driver%d.name=%s' % (n, name), 'driver%d.mesh=%s.gltf' % (n, s),
+                  'driver%d.texture=%s.png' % (n, s), 'driver%d.portrait=%s-face.png' % (n, s),
+                  'driver%d.color=%s' % (n, color)]
+    write(os.path.join(folder, 'pack.txt'), ('\n'.join(lines) + '\n').encode('ascii'))
+
+
 def make_pack(folder, spec, font):
     os.makedirs(folder, exist_ok=True)
     lines = ['name=' + spec['name'], 'drivers=%d' % len(spec['drivers'])]
@@ -278,6 +280,7 @@ def main(argv):
         print('usage: default-pack.py <out folder>', file=sys.stderr)
         return 2
     font = load_font()
+    make_default(os.path.join(argv[1], 'default'))
     for name, spec in PACKS.items():
         make_pack(os.path.join(argv[1], name), spec, font)
     return 0

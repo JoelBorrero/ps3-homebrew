@@ -14,13 +14,14 @@ art, and has no tool, format support or guide for importing other games' assets 
 
 | Folder | Pack | What |
 |---|---|---|
-| `assets/packs/default/` | Default Karts | 017's four box karts in their colours (Ember red, Tide blue, Sunny yellow, Moss green). Built into the game. |
+| `assets/packs/default/` | Default Karts | The four original drivers of [drivers.md](drivers.md) (Bolt, Dulce, Vera Post, Basalt), each with its own kart. Built into the game. |
 | `assets/packs/example/` | Example Pack | Two drivers (Comet, Blaze) on a winged kart, to try installing a pack. |
 | `tests/kart/pack_test/` | Test Pack | Two small drivers sharing one box mesh, for the tests. |
 
 All three folders are written by `tools/default-pack.py` (standard library only, the same bytes on every run: PNGs
-with stored deflate, glTF with sorted keys); portraits are a badge in the driver's colour with the initial in the
-project's 8x8 font. To remake them:
+with stored deflate, glTF with sorted keys). The default pack's drivers come from `tools/drivers.py`
+([drivers.md](drivers.md)); the example and test packs' portraits are a badge in the driver's colour with the
+initial in the project's 8x8 font. To remake them:
 
 ```
 python3 -B tools/default-pack.py /tmp/packs
@@ -29,11 +30,16 @@ cp /tmp/packs/example/* assets/packs/example/
 cp /tmp/packs/pack_test/* tests/kart/pack_test/
 python3 -B tools/make-pack.py tests/kart/pack_test tests/kart/pack_test.kpk
 python3 -B tools/make-pack.py --c-array tests/kart/pack_test tests/kart/pack_test.h
+python3 -B tools/pack-preview.py assets/packs/default docs/images/drivers.png
 ```
+
+`tools/pack-preview.py <pack folder> <out.png>` draws any pack's drivers into one picture (the in-game chase view, a
+closer chase view, a side view and the portrait), so a pack can be checked without a PS3.
 
 No `.kpk` is committed under `assets/`: the game's build makes the default pack's `.kpk` itself (see
 [kart.md](kart.md)). The only committed `.kpk` is `tests/kart/pack_test.kpk`, with its C array
-`tests/kart/pack_test.h`.
+`tests/kart/pack_test.h`; the host test `tests/host/kart_default_pack` builds the default pack's C array in the lane's
+temporary folder.
 
 ## Making a pack
 

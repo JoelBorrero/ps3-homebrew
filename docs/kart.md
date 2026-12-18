@@ -50,7 +50,8 @@ colour, the pack's name, `DRIVER n/N`, and `CROSS: READY` or `READY  CIRCLE: CHA
 | Circle | un-confirm |
 
 The countdown starts when every player has confirmed. Two players may pick the same driver. At the first select
-player n starts on driver n (the default pack's four karts in 017's colours); after a race, START comes back to the
+player n starts on driver n (the default pack's four drivers, Bolt, Dulce, Vera Post and Basalt; see
+[drivers.md](drivers.md)); after a race, START comes back to the
 select with each player on its last choice, nobody confirmed. A pad that connects during the select joins as the
 next player with the first driver; one that connects during the countdown joins too, with the first driver. The
 driver changes only the kart's mesh and texture, the HUD portrait and the name: every kart drives the same.
