@@ -205,6 +205,11 @@ void video_flip(void) {
     while (gcmGetFlipStatus() != 0) usleep(200);
   }
   gcmResetFlipStatus();
+  /* Flush the frame's commands before queuing the flip: the system's flip call advances PUT by the size of the
+   * flip command it writes, counting from PUT, so PUT must already equal the write position. Without this flush
+   * PUT briefly pointed into the middle of an earlier method, and the RSX could fetch a method's argument past PUT
+   * (RPCS3 stops with "Verification failed" in the FIFO fetch; ticket 019). */
+  rsxFlushBuffer(context);
   gcmSetFlip(context, current);
   rsxFlushBuffer(context);
   gcmSetWaitFlip(context);
