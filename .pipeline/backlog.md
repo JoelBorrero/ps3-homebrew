@@ -108,6 +108,13 @@ Findings deferred at ticket close, and questions for later tickets. Add the tick
   approximate at video modes other than 720p.
 - Real PS3 check of Switch Hello waits for the HEN question.
 
+## From 013
+- Four-controller check of Input and Sound (each panel reacts only to its own pad, `input: pads <n>` as pads come
+  and go): the owner has no controllers yet; do it with 017, which needs four players.
+- Stalls (shader compiling, switching desktops) drop logic ticks (`dropped` 110 in a 14-minute run) and can cause
+  sound underruns at start-up; the drop is by design (more than 5 steps behind), but count how often it happens in 017.
+- Sound latency is about 75 ms (lead of 14 blocks of 256 samples at 48 kHz); lower it if the kart racer feels late.
+
 ## Decided
 - 001 (decided at 003's close): the owner gives check results in the chat; the main session writes them into the
   ticket's report on its branch (the pull request stays open, so the ticket stays In review), and the close copies
