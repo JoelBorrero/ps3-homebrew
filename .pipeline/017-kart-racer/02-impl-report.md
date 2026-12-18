@@ -108,3 +108,12 @@ All in the lanes container from the repo root (`docker run ... ps3-homebrew-lane
 3. Real PS3 (HEN): a 4-player race; fill in: did it hold 30 fps, did laps count right, did any kart get stuck.
    Result:
    Log or screenshot:
+
+### Owner's and main session's results in RPCS3 on the Mac (2026-12-18, round 1 build)
+- Replay build (`kart-replay.pkg`, 4 views without pads): installed; four views with their HUDs, karts, kerbs and
+  finish line drawn; frame time on screen 19 to 29 ms; all 4 karts finished 3 laps; `kart: hash 918beea687f5881f`
+  (the committed hash) and `kart: done after 532 frames`.
+- Normal build (`kart.pkg`), played by the owner with the keyboard pad: "Laps count fine, sounds work, SELECT+START
+  quits". TTY: `player 1 finished 1ST 9:52.41`, `race over`, `done after 25381 frames`; frame time 23 to 25 ms
+  with one view; `dropped` rose to 230 in the first minute (start-up and shader compiling), then stayed flat.
+- Four controllers: not available to the owner (013's backlog item stays open). Real PS3: not run (HEN).
