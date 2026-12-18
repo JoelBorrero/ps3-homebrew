@@ -10,6 +10,13 @@
   recomp.py --functions <in.elf> --map <map>   the names of the functions translated, sorted
   recomp.py --lib-calls <in.elf> --map <map>   the replaced C library functions the program calls, sorted
   recomp.py --lib-list                   print the wrapper list: the C library functions replaced by the runtime
+  recomp.py <in.elf> <out.c> --nx-map <map>
+                                         the same for a libnx program (a position-independent devkitA64 ELF with RELR
+                                         relocations), loaded at 0x10000000; its libnx calls go to the runtime too.
+                                         --stats, --functions and --lib-calls take --nx-map as they take --map
+  recomp.py --nx-list                    print the libnx wrapper list
+  recomp.py --relocs <in.elf>            list a libnx program's relocated words, loaded at 0x10000000: one
+                                         '<address> <new value>' line each, in hexadecimal, by address
   recomp.py --raw <in.bin> <hex base> <out.c>
                                          (tests) translate a file of little-endian words as code at that address
 
@@ -1216,7 +1223,7 @@ class PlainError(RecompError):
 
 
 def wrapper_c(name):
-    return 'rt_c_' + name.lstrip('_')
+    return ('rt_nx_' if name in NX_SET else 'rt_c_') + name.lstrip('_')
 
 
 class ElfDetails:
@@ -1265,16 +1272,21 @@ def read_elf_details(data):
     return ElfDetails(sections, symbols, irelative)
 
 
-def read_map(text):
+def read_map(text, outputs=False):
     """The input sections of a GNU ld map: [(section name, address, size, input file)], from the part after 'Linker
     script and memory map'. A section name of 14 or more characters sits alone on its line, with the rest on the
-    next. *fill* and size-0 entries are skipped."""
+    next. *fill* and size-0 entries are skipped. With outputs, each entry also gives the output section it is in (the
+    last line before it that starts in column 0 with a name; None after any other line in column 0)."""
     i = text.find('\nLinker script and memory map')
     if i < 0:
         fail('the map has no "Linker script and memory map"')
     entries = []
     pending = None
+    out = None
     for line in text[i + 1:].splitlines()[1:]:
+        if line and not line[0].isspace():
+            first = line.split()[0]
+            out = first if first.startswith('.') else None
         parts = line.split(None, 3)
         if line.startswith(' ') and not line.startswith('  ') and len(parts) == 4 and parts[1].startswith('0x') \
                 and parts[2].startswith('0x'):
@@ -1293,7 +1305,7 @@ def read_map(text):
             continue
         if name == '*fill*' or size == 0:
             continue
-        entries.append((name, addr, size, f.strip()))
+        entries.append((name, addr, size, f.strip(), out) if outputs else (name, addr, size, f.strip()))
     return entries
 
 
@@ -1312,13 +1324,22 @@ def overlaps(lo, hi, ranges):
 
 
 class LibProgram:
-    """A statically linked C library program, as --map sees it."""
+    """A statically linked C library program, as --map sees it; with nx, a libnx program, as --nx-map sees it."""
 
-    def __init__(self, data, maptext):
-        base = read_elf(data)
-        det = read_elf_details(data)
-        entries = read_map(maptext)
-        self.segments = base.segments
+    def __init__(self, data, maptext, nx=False):
+        self.lib_set = LIB_SET | NX_SET if nx else LIB_SET
+        self.nx_entry = None
+        if nx:
+            img = NxImage(data)
+            data = img.data
+            det = img.details()
+            entries = img.map_entries(maptext)
+            self.segments = img.segments
+        else:
+            base = read_elf(data)
+            det = read_elf_details(data)
+            entries = read_map(maptext)
+            self.segments = base.segments
         exe = [(a, a + n, off) for (nm, t, fl, a, n, off) in det.sections
                if fl & SHF_EXECINSTR and fl & SHF_ALLOC and t != SHT_NOBITS and n]
         self.plt = [(a, a + n) for (nm, t, fl, a, n, off) in det.sections if nm in ('.plt', '.iplt') and n]
@@ -1347,6 +1368,8 @@ class LibProgram:
         if not mains:
             fail('no main function in the program\'s own code')
         self.main = mains[0]
+        if nx:
+            self.nx_entry = NX_ENTRY
         self.prog = Program(self.segments, code, self.main, funcs)
         self.by_addr = {}
         for nm, v, t in det.symbols:
@@ -1412,7 +1435,7 @@ class LibProgram:
             if not names:
                 fail('the branch at 0x%x goes to 0x%x, outside the program\'s code, where no function starts'
                      % (a, ins.target))
-            hits = [n for n in names if n in LIB_SET]
+            hits = [n for n in names if n in self.lib_set]
             if not hits:
                 raise PlainError('library function %s called at 0x%x is not replaced' % (display_name(names), a))
             out[a] = display_name(hits)
@@ -1422,12 +1445,12 @@ class LibProgram:
         """{address: wrapper name}: the replaced functions' addresses and their .plt stubs, for indirect calls."""
         out = {}
         for v, names in self.by_addr.items():
-            hits = [n for n in names if n in LIB_SET]
+            hits = [n for n in names if n in self.lib_set]
             if hits and not self.in_code(v):
                 out[v] = display_name(hits)
         for lo, hi in self.plt:
             for t in range(lo, hi, 16):
-                hits = [n for n in self.names_at(t) if n in LIB_SET]
+                hits = [n for n in self.names_at(t) if n in self.lib_set]
                 if hits:
                     out[t] = display_name(hits)
         return out
@@ -1468,6 +1491,11 @@ def generate_lib(lp):
     out = ['/* Generated by translator/recomp.py from an ARM64 program and its linker map: the program\'s own code;',
            ' * its C library calls go to the runtime (see docs/translator.md, "C library"). Do not edit. */',
            '/* Compiled after translator/runtime/guest.h (see docs/translator.md). */', '']
+    if lp.nx_entry is not None:
+        out[:2] = ['/* Generated by translator/recomp.py from a libnx program and its linker map, loaded at 0x%x: '
+                   'the' % NX_BASE,
+                   ' * program\'s own code; its libnx and C library calls go to the runtime (see docs/translator.md,',
+                   ' * "libnx programs (024)"). Do not edit. */']
     runs = data_runs(lp.data)
     total = sum(len(b) for _a, b in runs)
     out.append('static const unsigned char guest_bytes[%d] = {' % max(total, 1))
@@ -1505,6 +1533,17 @@ def generate_lib(lp):
         out.append('')
     table = sorted([(s, e, 'chunk_%x' % s) for s, e in chunks] +
                    [(a, a + 4, 'lib_%s' % n.lstrip('_')) for a, n in stubs.items()])
+    start = lp.main
+    if lp.nx_entry is not None:  # main(0, 0), as libnx's start-up calls it, without running that start-up
+        out.append('static void nx_entry(guest_cpu *cpu) /* the start: main(0, 0) */')
+        out.append('{')
+        out.append('  cpu->x[0] = 0;')
+        out.append('  cpu->x[1] = 0;')
+        out.append('  cpu->pc = %s;' % cst(1, lp.main))
+        out.append('}')
+        out.append('')
+        table = sorted(table + [(lp.nx_entry, lp.nx_entry + 4, 'nx_entry')])
+        start = lp.nx_entry
     out.append('static const rt_chunk guest_chunks[%d] = {' % len(table))
     for s, e, fn in table:
         out.append('  { UINT64_C(0x%x), UINT64_C(0x%x), %s },' % (s, e, fn))
@@ -1513,7 +1552,7 @@ def generate_lib(lp):
     out.append('static const rt_program guest_program = {')
     out.append('  guest_segments, %d, guest_runs, %d, guest_bytes, guest_chunks, %d,' % (
         len(prog.segments), len(runs), len(table)))
-    out.append('  UINT64_C(0x%x), UINT64_C(0x%x), UINT64_C(0x%x)' % (lp.main, lp.stdout, lp.stderr))
+    out.append('  UINT64_C(0x%x), UINT64_C(0x%x), UINT64_C(0x%x)' % (start, lp.stdout, lp.stderr))
     out.append('};')
     out.append('')
     out.append('int main(void)')
@@ -1522,6 +1561,178 @@ def generate_lib(lp):
     out.append('  rt_start(&cpu, &guest_program);')
     out.append('}')
     return ('\n'.join(out) + '\n').encode('ascii')
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# libnx programs (ticket 024): with --nx-map, a position-independent devkitA64 ELF is loaded at NX_BASE with its RELR
+# relocations applied, its own code is translated as with --map, and each libnx call goes to a wrapper in the runtime
+# (docs/translator.md, "libnx programs (024)").
+
+ET_DYN = 3
+PT_TLS = 7
+SHN_UNDEF, SHN_ABS = 0, 0xfff1
+DT_NULL, DT_PLTRELSZ, DT_RELA, DT_RELASZ, DT_REL, DT_RELSZ, DT_JMPREL = 0, 2, 7, 8, 17, 18, 23
+DT_RELRSZ, DT_RELR, DT_RELRENT = 35, 36, 37
+NX_BASE = 0x10000000  # the load address: 64 KiB aligned, so the segments keep their alignment and adrp stays right
+NX_ENTRY = NX_BASE - 0x10  # the generated start (main(0, 0)): an address below the image, where nothing else is
+# The libnx wrapper list: exactly the libnx functions 005's hello world calls. Each name goes to rt_nx_<name>.
+NX_LIB = ['consoleInit', 'consoleUpdate', 'consoleExit', 'padConfigureInput', 'padInitializeWithMask', 'padUpdate',
+          'appletMainLoop']
+NX_SET = frozenset(NX_LIB)
+
+
+class NxImage:
+    """A libnx program's ELF as --nx-map loads it: the file's bytes with every RELR location relocated for NX_BASE
+    (data), its PT_LOAD segments at their link address plus NX_BASE (segments, as read_elf gives them) and the
+    relocated words (relocs: [(address plus NX_BASE, new value)])."""
+
+    def __init__(self, data):
+        if len(data) < 4 or data[:4] != b'\x7fELF':
+            fail('not an ELF file')
+        if len(data) < 64:
+            fail('truncated ELF header')
+        if data[4] != 2:
+            fail('not a 64-bit ELF (EI_CLASS %d)' % data[4])
+        if data[5] != 1:
+            fail('not a little-endian ELF (EI_DATA %d)' % data[5])
+        (e_type, e_machine, _version, _entry, e_phoff, e_shoff, _flags, _ehsize, e_phentsize, e_phnum, e_shentsize,
+         e_shnum, _shstrndx) = struct.unpack_from('<HHIQQQIHHHHHH', data, 16)
+        if e_machine != EM_AARCH64:
+            fail('not an ARM64 ELF (e_machine %d)' % e_machine)
+        if e_type != ET_DYN:
+            fail('not a position-independent executable (e_type %d, ET_DYN needed with --nx-map)' % e_type)
+        if e_phnum == 0:
+            fail('no program headers')
+        if e_phentsize != 56:
+            fail('bad program header size %d' % e_phentsize)
+        if e_phoff + e_phnum * 56 > len(data):
+            fail('program headers past the end of the file')
+        if e_shoff == 0 or e_shnum == 0:
+            fail('no section headers')
+        if e_shentsize != 64:
+            fail('bad section header size %d' % e_shentsize)
+        if e_shoff + e_shnum * 64 > len(data):
+            fail('section headers past the end of the file')
+        loads = []  # [(link address, memsz, flags, file offset, filesz)]
+        dynamic = None
+        for i in range(e_phnum):
+            p_type, p_flags, p_offset, p_vaddr, _paddr, p_filesz, p_memsz, _align = struct.unpack_from(
+                '<IIQQQQQQ', data, e_phoff + i * 56)
+            if p_type == PT_INTERP:
+                fail('has a PT_INTERP segment (dynamically linked)')
+            if p_type == PT_TLS:
+                fail('has a PT_TLS segment (thread-local storage is not supported)')
+            if p_type == PT_DYNAMIC:
+                if p_offset + p_filesz > len(data):
+                    fail('the dynamic segment points past the end of the file')
+                dynamic = (p_offset, p_filesz)
+            if p_type != PT_LOAD:
+                continue
+            if p_filesz and p_offset + p_filesz > len(data):
+                fail('segment %d points past the end of the file' % i)
+            if p_filesz > p_memsz:
+                fail('segment %d has a file size above its memory size' % i)
+            if NX_BASE + p_vaddr + p_memsz > MASK64:
+                fail('segment %d wraps the address space' % i)
+            loads.append((p_vaddr, p_memsz, p_flags, p_offset, p_filesz))
+        if not loads:
+            fail('no PT_LOAD segment')
+        self.loads = loads
+        dyn = {}
+        if dynamic is not None:
+            off, size = dynamic
+            for j in range(off, off + size - size % 16, 16):
+                tag, val = struct.unpack_from('<qQ', data, j)
+                if tag == DT_NULL:
+                    break
+                dyn.setdefault(tag, val)
+        if dyn.get(DT_RELASZ, 0):
+            fail('has RELA relocations (DT_RELASZ %d); only RELR relocations are supported' % dyn[DT_RELASZ])
+        if DT_REL in dyn or dyn.get(DT_RELSZ, 0):
+            fail('has REL relocations (DT_REL); only RELR relocations are supported')
+        if DT_JMPREL in dyn or dyn.get(DT_PLTRELSZ, 0):
+            fail('has PLT relocations (DT_JMPREL); only RELR relocations are supported')
+        patched = bytearray(data)
+        self.relocs = []
+        if DT_RELR in dyn:
+            if DT_RELRSZ not in dyn:
+                fail('DT_RELR without DT_RELRSZ')
+            if dyn.get(DT_RELRENT, 8) != 8:
+                fail('bad DT_RELRENT %d' % dyn[DT_RELRENT])
+            size = dyn[DT_RELRSZ]
+            if size % 8:
+                fail('bad DT_RELRSZ %d' % size)
+            table = self.file_offset(dyn[DT_RELR], size, 'the RELR table')
+            done = set()
+            for loc in self.relr_locations(data, table, size):
+                if loc in done:
+                    fail('RELR relocates 0x%x twice' % loc)
+                done.add(loc)
+                off = self.file_offset(loc, 8, 'the RELR location 0x%x' % loc)
+                v = (struct.unpack_from('<Q', patched, off)[0] + NX_BASE) & MASK64
+                struct.pack_into('<Q', patched, off, v)  # guest words stay little-endian
+                self.relocs.append((NX_BASE + loc, v))
+        self.data = bytes(patched)
+        self.segments = [(NX_BASE + va, memsz, flags, self.data[off:off + filesz])
+                         for va, memsz, flags, off, filesz in loads]
+
+    def file_offset(self, addr, size, what):
+        """The file offset of [addr, addr + size) at link addresses: all of it in one segment's file bytes."""
+        for va, _memsz, _flags, off, filesz in self.loads:
+            if va <= addr and addr + size <= va + filesz:
+                return off + addr - va
+        fail('%s is outside every PT_LOAD segment\'s file bytes' % what)
+
+    @staticmethod
+    def relr_locations(data, table, size):
+        """The locations of a RELR table (ELF gABI): an even entry is an address and relocates it; an odd entry is a
+        bitmap whose bit i (1 to 63) relocates the (i - 1)th word after the last address entry's run."""
+        where = None
+        out = []
+        for j in range(table, table + size, 8):
+            e = struct.unpack_from('<Q', data, j)[0]
+            if e & 1 == 0:
+                if e & 7:
+                    fail('RELR address 0x%x is not 8-byte aligned' % e)
+                out.append(e)
+                where = e + 8
+            else:
+                if where is None:
+                    fail('the RELR table starts with a bitmap, before any address')
+                for i in range(63):
+                    if (e >> (i + 1)) & 1:
+                        out.append(where + 8 * i)
+                where += 8 * 63
+        return out
+
+    def details(self):
+        """read_elf_details at the load address: allocated sections and defined symbols (but absolute ones) moved by
+        NX_BASE; undefined symbols left out."""
+        data = self.data
+        det = read_elf_details(data)
+        sections = [(nm, t, fl, a + NX_BASE if fl & SHF_ALLOC else a, n, off)
+                    for (nm, t, fl, a, n, off) in det.sections]
+        e_shoff, e_shnum = struct.unpack_from('<Q', data, 40)[0], struct.unpack_from('<H', data, 60)[0]
+        raw = [struct.unpack_from('<IIQQQQIIQQ', data, e_shoff + i * 64) for i in range(e_shnum)]
+        symbols = []
+        for (_name, sh_type, _fl, _a, sh_offset, sh_size, sh_link, _info, _align, _entsize) in raw:
+            if sh_type != SHT_SYMTAB:
+                continue
+            names = raw[sh_link][4]
+            for j in range(sh_offset, sh_offset + sh_size - sh_size % 24, 24):
+                st_name, st_info, _other, st_shndx, st_value = struct.unpack_from('<IBBHQ', data, j)
+                if st_shndx == SHN_UNDEF:
+                    continue
+                symbols.append((cstr_at(data, names + st_name),
+                                st_value if st_shndx == SHN_ABS else (st_value + NX_BASE) & MASK64, st_info & 0xf))
+        irelative = {(a + NX_BASE) & MASK64: (r + NX_BASE) & MASK64 for a, r in det.irelative.items()}
+        return ElfDetails(sections, symbols, irelative)
+
+    def map_entries(self, text):
+        """read_map's entries at the load address, only those inside allocated output sections (the debug sections
+        are at address 0 too)."""
+        alloc = {nm for (nm, _t, fl, _a, n, _off) in read_elf_details(self.data).sections if fl & SHF_ALLOC and n}
+        return [(name, a + NX_BASE, n, f) for (name, a, n, f, out) in read_map(text, outputs=True) if out in alloc]
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -1685,9 +1896,9 @@ def read_file(path):
         return f.read()
 
 
-USAGE = ('usage: recomp.py <in.elf> <out.c> [--map <map>] | --stats <in.elf> [--map <map>] | --vector-list | '
-         '--lib-list | --functions <in.elf> --map <map> | --lib-calls <in.elf> --map <map> | '
-         '--raw <in.bin> <hex base> <out.c>')
+USAGE = ('usage: recomp.py <in.elf> <out.c> [--map|--nx-map <map>] | --stats <in.elf> [--map|--nx-map <map>] | '
+         '--vector-list | --lib-list | --nx-list | --functions <in.elf> --map|--nx-map <map> | '
+         '--lib-calls <in.elf> --map|--nx-map <map> | --relocs <in.elf> | --raw <in.bin> <hex base> <out.c>')
 
 
 def read_text(path):
@@ -1695,27 +1906,34 @@ def read_text(path):
         return f.read().decode('latin-1')
 
 
-def lib_program(elf, mapfile):
-    return LibProgram(read_file(elf), read_text(mapfile))
+def lib_program(elf, mapfile, nx=False):
+    return LibProgram(read_file(elf), read_text(mapfile), nx)
 
 
 def run(argv):
     args = argv[1:]
     mapfile = None
-    if len(args) >= 2 and args[-2] == '--map':
+    nx = False
+    if len(args) >= 2 and args[-2] in ('--map', '--nx-map'):
         mapfile = args[-1]
+        nx = args[-2] == '--nx-map'
         args = args[:-2]
     if args == ['--vector-list'] and mapfile is None:
         sys.stdout.write(''.join(e + '\n' for e in VECTOR_LIST))
     elif args == ['--lib-list'] and mapfile is None:
         sys.stdout.write(''.join(e + '\n' for e in LIB_LIST))
+    elif args == ['--nx-list'] and mapfile is None:
+        sys.stdout.write(''.join(e + '\n' for e in NX_LIB))
+    elif len(args) == 2 and args[0] == '--relocs' and mapfile is None:
+        img = NxImage(read_file(args[1]))
+        sys.stdout.write(''.join('%016x %016x\n' % (a, v) for a, v in sorted(img.relocs)))
     elif len(args) == 2 and args[0] == '--stats':
-        prog = lib_program(args[1], mapfile).prog if mapfile is not None else read_elf(read_file(args[1]))
+        prog = lib_program(args[1], mapfile, nx).prog if mapfile is not None else read_elf(read_file(args[1]))
         sys.stdout.write(stats(prog))
     elif len(args) == 2 and args[0] == '--functions' and mapfile is not None:
-        sys.stdout.write(''.join(n + '\n' for n in lib_program(args[1], mapfile).functions))
+        sys.stdout.write(''.join(n + '\n' for n in lib_program(args[1], mapfile, nx).functions))
     elif len(args) == 2 and args[0] == '--lib-calls' and mapfile is not None:
-        names = sorted(set(lib_program(args[1], mapfile).calls().values()))
+        names = sorted(set(lib_program(args[1], mapfile, nx).calls().values()))
         sys.stdout.write(''.join(n + '\n' for n in names))
     elif len(args) == 4 and args[0] == '--raw' and mapfile is None:
         try:
@@ -1725,7 +1943,7 @@ def run(argv):
         write_atomic(args[3], generate(raw_program(read_file(args[1]), base)))
     elif len(args) == 2 and not args[0].startswith('--'):
         if mapfile is not None:
-            write_atomic(args[1], generate_lib(lib_program(args[0], mapfile)))
+            write_atomic(args[1], generate_lib(lib_program(args[0], mapfile, nx)))
         else:
             write_atomic(args[1], generate(read_elf(read_file(args[0]))))
     else:

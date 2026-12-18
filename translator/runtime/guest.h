@@ -136,6 +136,17 @@ void rt_c_qsort(guest_cpu *cpu, uint64_t at);
 _Noreturn void rt_c_exit(guest_cpu *cpu, uint64_t at);
 void rt_c_errno_location(guest_cpu *cpu, uint64_t at);
 
+/* ---- libnx by symbol (ticket 024; docs/translator.md, "libnx programs (024)"). A libnx program translated with
+ * --nx-map also starts through rt_start: its rt_program's main_addr is a generated entry that sets x0 = x1 = 0 and
+ * goes to main. Its libnx calls go to these wrappers (nx.c), with the same conventions as the C library's. */
+void rt_nx_consoleInit(guest_cpu *cpu, uint64_t at);
+void rt_nx_consoleUpdate(guest_cpu *cpu, uint64_t at);
+void rt_nx_consoleExit(guest_cpu *cpu, uint64_t at);
+void rt_nx_padConfigureInput(guest_cpu *cpu, uint64_t at);
+void rt_nx_padInitializeWithMask(guest_cpu *cpu, uint64_t at);
+void rt_nx_padUpdate(guest_cpu *cpu, uint64_t at);
+void rt_nx_appletMainLoop(guest_cpu *cpu, uint64_t at);
+
 /* A host pointer to guest bytes [addr, addr+len), len >= 1, or NULL when they are not all in the arena. One base
  * and bound check; unsigned arithmetic, so addresses that wrap around 2^64 are outside too. */
 static inline unsigned char *rt_ptr(uint64_t addr, uint64_t len)
