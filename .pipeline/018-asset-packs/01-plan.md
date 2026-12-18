@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 ticket: 018
 base_sha: e9c1067
 lanes: host, big-endian, ps3-emulator
@@ -115,3 +115,36 @@ replay hash is unchanged.
 1. Optional: make a pack from your own PNG and glTF files with `tools/make-pack.py` (see `docs/packs.md`), install
    its package in RPCS3 and race with it.
 2. Real PS3 (HEN): the select screen and a race with the example pack installed.
+
+## Plan review triage
+The adversary's review (`00-plan-review.md`, PLAN_CHANGES) was accepted in full; the ticket stays one ticket. These
+amendments override the decisions above where they differ:
+- **Format rules (M1):** the header's total size equals the file's size and its reserved bytes are zero; entry names
+  are `[a-z0-9_.]`, zero-padded with nothing after the first zero, and strictly increasing; each entry's size is at
+  least 1; the first offset is at or after the end of the table; `offset + size` is checked without wrapping
+  (`size <= file_size - offset`). Manifest: LF line ends only, no CR or NUL; each key at most once; unknown keys
+  refused; all five `driverN.*` keys present for N = 1 to `drivers` and none above; driver names 1 to 16 printable
+  ASCII characters. Each rule has a damage case in `kart_pack_test` (offset 0x10 with size 0xFFFFFFF8 among them),
+  and the fuzz test copies each damaged pack into an exact-size `malloc` buffer so ASan sees any over-read; the test
+  frees what it allocates.
+- **Model space (M2):** a kart model is in 017's kart space: units as the track's, +x forward, y up, origin on the
+  ground at the kart's centre, bounds within x -1.5..1.5, y 0..1.5, z -1..1. `pack.c` refuses bounds outside that,
+  non-finite bounds and any vertex position outside the bounds, comparing float bits as integers (it stays
+  float-free). `docs/packs.md` states the model space; `make-pack.py` checks it too, with a clear message.
+- **Pack packages (M3):** `make-pack.py --pkg` writes a PARAM.SFO with `CATEGORY GD` (game data, not bootable) and
+  the pack's name as title; checks.sh inspects the package with PSL1GHT's `pkg -l` and `sfo` tools (it holds
+  `PARAM.SFO` and `USRDIR/pack.kpk`, category `GD`, title id `KPAK00001`).
+- **Emulator test (M4):** `kart_packs_frames` builds with `KART_PACKS_TEST`: the program first creates its own folders
+  under `/dev_hdd0/game/` (`KPAK90001` good, `KPAK90002` empty file, `KPAK90003` no file, `KPAK90004` damaged,
+  `KPAK90005` over 2 MiB, `KPKX90006` not a pack folder), scans, prints `kart: packs 2` (default plus the good one),
+  one skip line per bad `KPAK` folder naming it and the rule, the packs' names and driver names, removes its folders
+  and exits. The `KART_REPLAY` build neither scans nor prints pack lines, so `kart_frames.expected` is unchanged.
+- **Minor:** `pack.c` includes `engine/asset.h` only (never `asset.c`); checks compile it with `-I engine/include`.
+  Every Python run in the build uses `python3 -B`; the clean-repo check covers `tools`. No `.kpk` is committed under
+  `assets/`; the committed test files are `tests/kart/pack_test.kpk` and `tests/kart/pack_test.h`, and the sources
+  in `tests/kart/pack_test/` are written by `tools/default-pack.py` too (a third folder, `pack_test/`, a two-driver
+  pack). PNGs are written with stored (level 0) deflate, so bytes do not depend on zlib. The Makefile embeds the
+  default pack with a `%.kpk.o` rule through PSL1GHT's `bin2o`, after a rule that builds `$(BUILD)/default.kpk`
+  with `make-pack.py`; Python 3 is a build requirement (the lanes and the Mac have it). Pack file buffers are freed
+  after the data is copied to RSX memory. The select screen comes back on restart with each player's last choice;
+  a pad that connects during selection joins with the first driver; "map colour" is dropped (017 has no map).

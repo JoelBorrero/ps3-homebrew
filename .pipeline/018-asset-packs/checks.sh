@@ -25,10 +25,11 @@ for f in game/kart/include/kart/pack.h game/kart/src/pack.c tools/make-pack.py t
 done
 
 # 2. The generated files are what the scripts make
-mkdir -p "$L/gen" && cp -R assets/packs "$L/gen/packs"
+mkdir -p "$L/gen"
 python3 tools/default-pack.py "$L/gen/regen" > "$L/dp.log" 2>&1 || bad "tools/default-pack.py failed (log: $L/dp.log)"
-for p in default example; do
-  test -d "$L/gen/regen/$p" && { diff -r "$L/gen/regen/$p" "assets/packs/$p" > "$L/dp-$p.diff" 2>&1 || bad "assets/packs/$p is not what tools/default-pack.py makes ($L/dp-$p.diff)"; } \
+for p in default example pack_test; do
+  case $p in pack_test) dst=tests/kart/pack_test ;; *) dst=assets/packs/$p ;; esac
+  test -d "$L/gen/regen/$p" && { diff -r "$L/gen/regen/$p" "$dst" > "$L/dp-$p.diff" 2>&1 || bad "$dst is not what tools/default-pack.py makes ($L/dp-$p.diff)"; } \
     || bad "tools/default-pack.py made no $p folder"
 done
 python3 tools/make-pack.py tests/kart/pack_test "$L/pt.kpk" > "$L/mp.log" 2>&1 || bad "make-pack.py on tests/kart/pack_test failed (log: $L/mp.log)"
@@ -39,11 +40,16 @@ python3 tools/make-pack.py assets/packs/default "$L/d1.kpk" > /dev/null 2>&1 && 
   && cmp -s "$L/d1.kpk" "$L/d2.kpk" || bad "make-pack.py is not deterministic on the default pack"
 ( source tools/ps3dev-env.sh > /dev/null 2>&1; python3 tools/make-pack.py assets/packs/example "$L/ex.kpk" --pkg KPAK00001 "$L/ex.pkg" ) > "$L/pkg.log" 2>&1 \
   && test -s "$L/ex.pkg" || bad "make-pack.py --pkg made no package (log: $L/pkg.log)"
+( source tools/ps3dev-env.sh > /dev/null 2>&1; pkg -l "$L/ex.pkg" ) > "$L/pkgl.log" 2>&1
+for item in PARAM.SFO USRDIR/pack.kpk; do grep -q "$item" "$L/pkgl.log" || bad "the pack package does not hold $item (log: $L/pkgl.log)"; done
+( source tools/ps3dev-env.sh > /dev/null 2>&1; mkdir -p "$L/x" && cd "$L/x" && pkg -x "$L/ex.pkg" > /dev/null 2>&1; f=$(find . -name PARAM.SFO | head -1); test -n "$f" && sfo -l "$f" ) > "$L/sfo.log" 2>&1
+grep -q 'GD' "$L/sfo.log" || bad "the pack package's PARAM.SFO is not CATEGORY GD (log: $L/sfo.log)"
+grep -q 'KPAK00001' "$L/sfo.log" || bad "the pack package's PARAM.SFO does not hold title id KPAK00001 (log: $L/sfo.log)"
 ( source tools/ps3dev-env.sh > /dev/null 2>&1; python3 tools/make-pack.py assets/packs/example "$L/ex2.kpk" --pkg HBKR00017 "$L/ex2.pkg" ) > /dev/null 2>&1 \
   && bad "make-pack.py --pkg accepted an APPID outside KPAK00001..KPAK99999"
 
 # 3. The reader: no float, sanitizers
-gcc -std=c11 -O2 -mgeneral-regs-only -Wall -Wextra -Werror -c game/kart/src/pack.c -o "$L/pack.o" > "$L/nf.log" 2>&1 || bad "pack.c does not compile with -mgeneral-regs-only (log: $L/nf.log)"
+gcc -std=c11 -O2 -mgeneral-regs-only -Wall -Wextra -Werror -I engine/include -c game/kart/src/pack.c -o "$L/pack.o" > "$L/nf.log" 2>&1 || bad "pack.c does not compile with -mgeneral-regs-only (log: $L/nf.log)"
 gcc -std=c11 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover -I engine/include tests/host/kart_pack_test.c -lm -o "$L/kpt" > "$L/kpt.blog" 2>&1 \
   && "$L/kpt" > "$L/kpt.log" 2>&1 || bad "kart_pack_test fails under ASan and UBSan (logs: $L/kpt.blog, $L/kpt.log)"
 
@@ -57,14 +63,15 @@ grep -qE '^PASS .*kart_pack' "$L/be.log" || bad "the big-endian lane did not pas
 bash tools/ps3-emulator-lane.sh > "$L/ps3.log" 2>&1 || bad "the ps3-emulator lane failed (log: $L/ps3.log)"
 for t in kart_frames kart_packs_frames; do grep -qE "^PASS .*$t\$" "$L/ps3.log" || bad "the ps3-emulator lane did not pass $t"; done
 git diff --quiet "$BASE" -- tests/kart/replay1.h tests/kart/replay1_hash.h tests/ps3-emulator/kart_frames.expected || bad "017's replay, hash or kart_frames.expected changed"
-grep -q 'kart: packs 1' tests/ps3-emulator/kart_packs_frames.expected || bad "kart_packs_frames.expected does not say 'kart: packs 1'"
+grep -q 'kart: packs 2' tests/ps3-emulator/kart_packs_frames.expected || bad "kart_packs_frames.expected does not say 'kart: packs 2'"
+for k in KPAK90002 KPAK90003 KPAK90004 KPAK90005; do grep -q "$k" tests/ps3-emulator/kart_packs_frames.expected || bad "kart_packs_frames.expected has no skip line for $k"; done
 
 # 5. The game's package builds, and the build writes nothing in the repo
 mkdir -p "$L/app" && printf 'include %s/apps/kart/Makefile\n' "$REPO" > "$L/app/Makefile"
-before=$(git status --porcelain --untracked-files=all --ignored apps assets)
-( source tools/ps3dev-env.sh > /dev/null 2>&1; cd "$L/app" && make pkg > "$L/app.log" 2>&1 ) || bad "make pkg failed (log: $L/app.log)"
+before=$(git status --porcelain --untracked-files=all --ignored apps assets tools)
+( source tools/ps3dev-env.sh > /dev/null 2>&1; unset PYTHONDONTWRITEBYTECODE; cd "$L/app" && make pkg > "$L/app.log" 2>&1 ) || bad "make pkg failed (log: $L/app.log)"
 ls "$L/app"/*.pkg > /dev/null 2>&1 || bad "make pkg made no package"
-test "$(git status --porcelain --untracked-files=all --ignored apps assets)" = "$before" || bad "building apps/kart wrote files in the repo"
+test "$(git status --porcelain --untracked-files=all --ignored apps assets tools)" = "$before" || bad "building apps/kart wrote files in the repo"
 
 # 6. Docs
 for w in KPAK make-pack.py pack.txt cosmetic; do grep -q "$w" docs/packs.md || bad "docs/packs.md does not mention $w"; done
