@@ -126,6 +126,15 @@ Findings deferred at ticket close, and questions for later tickets. Add the tick
   that share no point must stay more than 16 units apart.
 - One view takes 23 to 25 ms a frame in RPCS3 on the Mac and four views 19 to 29 ms; measure on a real PS3.
 
+## From 018
+- A pad that disconnects on the driver select before confirming blocks the race start until it reconnects; drop it
+  or count it as ready.
+- `tools/make-pack.py` follows a symlink that points outside the pack folder; refuse it.
+- A pack that fails partway through its RSX upload keeps the RSX memory it took; return it.
+- Pack normals and UVs are not checked for NaN or zero length (shading only).
+- Owner's checks still open: the select screen and a race with the example pack on a real PS3 (HEN), and whether the
+  XMB shows a pack under Game Data Utility; a 4-player select.
+
 ## Decided
 - 001 (decided at 003's close): the owner gives check results in the chat; the main session writes them into the
   ticket's report on its branch (the pull request stays open, so the ticket stays In review), and the close copies
