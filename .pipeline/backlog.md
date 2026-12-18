@@ -115,6 +115,17 @@ Findings deferred at ticket close, and questions for later tickets. Add the tick
   sound underruns at start-up; the drop is by design (more than 5 steps behind), but count how often it happens in 017.
 - Sound latency is about 75 ms (lead of 14 blocks of 256 samples at 48 kHz); lower it if the kart racer feels late.
 
+## From 017
+- Owner's checks still open: a 4-player race with four controllers (also 013's four-pad check), and a 4-player race
+  on a real PS3 (HEN): 30 fps, laps right, no kart stuck.
+- The audio error line from `engine/ps3/extra/audio.c` starts with `input:` in every app; take the prefix from the
+  caller.
+- `dropped` reached 230 in the first minute of a 1-view race (start-up and shader compiling), during the countdown;
+  consider resetting the fixed step when the countdown starts.
+- Driving numbers were tuned for the autopilot; tune them with the owner's play. The hairpin is wide because segments
+  that share no point must stay more than 16 units apart.
+- One view takes 23 to 25 ms a frame in RPCS3 on the Mac and four views 19 to 29 ms; measure on a real PS3.
+
 ## Decided
 - 001 (decided at 003's close): the owner gives check results in the chat; the main session writes them into the
   ticket's report on its branch (the pull request stays open, so the ticket stays In review), and the close copies
