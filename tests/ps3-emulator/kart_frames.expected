@@ -1,0 +1,29 @@
+kart: start
+kart: audio simulated
+kart: players 4
+kart: go
+kart: frame 60
+kart: frame 120
+kart: frame 180
+kart: player 1 lap 2
+kart: player 4 lap 2
+kart: player 2 lap 2
+kart: player 3 lap 2
+kart: frame 240
+kart: frame 300
+kart: player 1 lap 3
+kart: player 4 lap 3
+kart: player 2 lap 3
+kart: frame 360
+kart: player 3 lap 3
+kart: frame 420
+kart: frame 480
+kart: player 1 finished 1ST 1:02.53
+kart: player 4 finished 2ND 1:03.18
+kart: player 2 finished 3RD 1:06.96
+kart: player 3 finished 4TH 1:07.90
+kart: race over
+kart: hash 918beea687f5881f
+kart: replay ended after 4254 ticks
+kart: sounds finished 16
+kart: done after 532 frames
