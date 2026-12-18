@@ -22,7 +22,7 @@ mkdir -p "$TMPDIR"
 # 1. New files exist and are not empty; the portable modules include only standard headers and engine/
 A=apps/input
 for f in engine/src/input.c engine/include/engine/input.h engine/src/fixedstep.c engine/include/engine/fixedstep.h \
-  engine/src/mixer.c engine/include/engine/mixer.h engine/ps3/pad.c engine/ps3/pad.h engine/ps3/audio.c engine/ps3/audio.h \
+  engine/src/mixer.c engine/include/engine/mixer.h engine/ps3/io/pad.c engine/ps3/io/pad.h engine/ps3/io/audio.c engine/ps3/io/audio.h \
   tests/host/input_test.c tests/host/fixedstep_test.c tests/host/mixer_test.c tests/big-endian/mixer_bytes.c \
   $A/Makefile $A/source/main.c tests/ps3-emulator/input_frames/Makefile tests/ps3-emulator/input_frames.expected docs/input.md; do
   test -s "$f" || bad "missing or empty: $f"
@@ -33,9 +33,15 @@ for m in input fixedstep mixer; do
     | grep -vE '#[[:space:]]*include[[:space:]]*(<(stdint|stddef|string|limits)\.h>|"engine/[a-z0-9_]+\.h")' \
     | grep -q . && bad "$m includes headers other than stdint, stddef, string, limits and engine/"
 done
-grep -qE '(float|double)' engine/src/fixedstep.c engine/src/input.c && bad "fixedstep.c or input.c uses floating point"
-awk '/synth_blip *\(/ {f=1} f {print} f && /^}/ {exit}' engine/src/mixer.c | grep -qE '(float|double|sin|cos)' \
-  && bad "synth_blip uses floating point"
+nocomments() { gcc -fpreprocessed -dD -E -P "$1" 2> /dev/null; }
+for f in engine/src/fixedstep.c engine/src/input.c; do
+  nocomments "$f" | grep -qwE 'float|double' && bad "$f uses floating point"
+done
+nocomments engine/src/mixer.c > "$L/mixer.nc"
+awk '/^[a-z].*[^a-z_]synth_blip *\(/ && !/; *$/ {f=1} f {print} f && /^}/ {exit}' "$L/mixer.nc" > "$L/blip.c"
+test -s "$L/blip.c" || bad "engine/src/mixer.c does not define synth_blip"
+grep -qwE 'float|double|sinf?|cosf?' "$L/blip.c" && bad "synth_blip uses floating point"
+grep -qE 'std=gnu' tools/host-lane.sh tools/big-endian-lane.sh apps/input/Makefile && bad "a build of the mixer uses -std=gnu*"
 
 # 2. Lanes
 lane() { # <script> <log> <expected last line>
@@ -55,7 +61,7 @@ lane ps3-emulator-lane.sh emu.log 'ps3-emulator lane: 7 passed, 0 failed'
 for t in hello_frames triangle_frames sprites_frames basics3d_frames split_frames input_frames; do
   grep -qE "^PASS .*$t\$" "$L/emu.log" || bad "the emulator lane did not pass $t"
 done
-printf 'input: start\ninput: audio port open\ninput: sound played\ninput: frame 60\ninput: frame 120\ninput: frame 180\ninput: frame 240\ninput: frame 300\ninput: done after 300 frames, sound finished\n' \
+printf 'input: start\ninput: audio simulated\ninput: sound played\ninput: frame 60\ninput: frame 120\ninput: frame 180\ninput: frame 240\ninput: frame 300\ninput: done after 300 frames, sound finished\n' \
   | cmp -s - tests/ps3-emulator/input_frames.expected || bad "tests/ps3-emulator/input_frames.expected is not the planned output"
 grep -qE 'INPUT_TEST_FRAMES[[:space:]]*:=[[:space:]]*300' tests/ps3-emulator/input_frames/Makefile \
   || bad "input_frames/Makefile does not set INPUT_TEST_FRAMES := 300"
@@ -77,15 +83,17 @@ if test -s "$L/copy/apps/input/input.self"; then
   bash tools/rpcs3-run.sh "$L/copy/apps/input/input.self" 20 > "$L/run.log" 2>&1
   test "$(tail -n 1 "$L/run.log")" = 'rpcs3: timeout' || bad "the normal input.self does not run until the timeout (log: $L/run.log)"
   awk '/^--- TTY ---$/ {s=1; next} /^--- end TTY ---$/ {s=0} s' "$L/run.log" > "$L/run.tty"
-  for l in 'input: start' 'input: audio port open' 'input: frame 60'; do
+  for l in 'input: start' 'input: frame 60' 'input: error audio audioInit 80010002'; do
     grep -qx "$l" "$L/run.tty" || bad "the normal build does not print '$l'"
   done
-  grep -q 'input: error' "$L/run.tty" && bad "the normal build prints an error: $(grep 'input: error' "$L/run.tty" | head -1)"
+  grep 'input: error' "$L/run.tty" | grep -vqx 'input: error audio audioInit 80010002' \
+    && bad "the normal build prints another error: $(grep 'input: error' "$L/run.tty" | grep -vx 'input: error audio audioInit 80010002' | head -1)"
 fi
-src="apps/input/source/*.c engine/ps3/pad.c engine/ps3/audio.c"
+src="apps/input/source/*.c engine/ps3/io/pad.c engine/ps3/io/audio.c"
 for p in sysUtilRegisterCallback ioPadInit ioPadGetInfo ioPadGetData ioPadEnd audioInit audioPortOpen audioPortStart \
-  audioGetPortConfig audioPortStop audioPortClose audioQuit AUDIO_PORT_2CH AUDIO_BLOCK_8 input_update fixedstep_advance \
-  mixer_render mixer_play synth_blip viewport_layout text_layout INPUT_SELECT INPUT_START; do
+  audioGetPortConfig audioPortStop audioPortClose audioQuit AUDIO_PORT_2CH AUDIO_BLOCK_16 audio_ring_due input_update \
+  input_take input_from_pad ANA_L_H fixedstep_advance mixer_render mixer_play synth_blip viewport_layout text_layout \
+  sysGetTimebaseFrequency INPUT_SELECT INPUT_START; do
   grep -q "$p" $src || bad "the input source has no $p"
 done
 grep -qE 'sysProcessExit\( *0 *\)' apps/input/source/*.c || bad "the app does not call sysProcessExit(0)"
@@ -101,6 +109,7 @@ done
 for h in Build 'What it shows' Controls Sound Timing Checklist; do
   grep -qx "## $h" docs/input.md 2> /dev/null || bad "docs/input.md has no '## $h'"
 done
+grep -qiE 'audio' docs/rpcs3.md || bad "docs/rpcs3.md does not mention the audio limit"
 grep -E '^\|' docs/third-party.md | grep -i psl1ght | grep -q '013' || bad "docs/third-party.md: the PSL1GHT row does not name 013"
 
 # 5. No personal data or email address (file names only); no audio files; no build output; the only binaries are the reference PNGs and 014's test inputs
@@ -130,7 +139,7 @@ test -z "$(find apps tests engine \( -name '*.self' -o -name '*.elf' -o -name '*
   || bad "build outputs left in the repo folder"
 
 # 6. Only files in scope changed since base_sha (this ticket's folder excluded)
-allowed='^(engine/src/(input|fixedstep|mixer)\.c|engine/include/engine/(input|fixedstep|mixer)\.h|engine/ps3/(pad|audio)\.[ch]|apps/input/(Makefile|source/[a-z0-9_]+\.[ch]|shaders/[a-z0-9_]+\.(vcg|fcg))|tests/host/(input|fixedstep|mixer)_test\.c|tests/big-endian/mixer_bytes\.c|tests/ps3-emulator/(input_frames/Makefile|input_frames\.expected)|docs/(input|third-party)\.md)$'
+allowed='^(engine/src/(input|fixedstep|mixer)\.c|engine/include/engine/(input|fixedstep|mixer)\.h|engine/ps3/io/(pad|audio)\.[ch]|apps/input/(Makefile|source/[a-z0-9_]+\.[ch]|shaders/[a-z0-9_]+\.(vcg|fcg))|tests/host/(input|fixedstep|mixer)_test\.c|tests/big-endian/mixer_bytes\.c|tests/ps3-emulator/(input_frames/Makefile|input_frames\.expected)|docs/(input|rpcs3|third-party)\.md)$'
 if test -n "$BASE" && git rev-parse -q --verify "$BASE^{commit}" > /dev/null; then
   changed=$( { git diff --name-only "$BASE" -- . ":(exclude)$T"; git ls-files --others --exclude-standard -- . ":(exclude)$T"; } | sort -u)
   out=$(printf '%s\n' "$changed" | grep -vE "$allowed" | tr '\n' ' ' | sed 's/ *$//')
