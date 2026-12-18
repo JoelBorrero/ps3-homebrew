@@ -96,28 +96,36 @@ were also run on their own while working.
 ## Owner's checklist and results
 1. Install `input.pkg` in RPCS3 and start Input and Sound: four panels, P1 `CONNECTED` (RPCS3's keyboard pad or a
    controller), the others `NO PAD`, `TICKS` counting up.
-   Result:
-   Log or screenshot:
+   Result: pass (main session, RPCS3 with firmware on the owner's Mac, 2026-12-17): four panels with grey dividers,
+   `P1 CONNECTED` (RPCS3's keyboard pad), P2 to P4 `NO PAD`, `TICKS` counting, `FRAME 25.0` to `32.9 MS`.
+   Log or screenshot: TTY `input: start`, `input: audio port open`, `input: pads 1`.
 2. On P1, each button shows its name while held; the D-pad and the left stick move the square; the stick values
    change and read 0 at rest.
-   Result:
-   Log or screenshot:
+   Result: partly checked. The D-pad moved P1's square right and down and it stopped at the panel's edge; the left
+   stick (keyboard A) moved it left; stick values read `L 0 0`, `R 0 0` at rest. Button names while held were not
+   seen: my tools release a key before they take a screenshot. Left to the owner: the held-button names and the
+   stick values while moved.
+   Log or screenshot: screenshots in the session only.
 3. Sound (RPCS3 with the firmware installed, where the port opens: the TTY prints `input: audio port open`): X plays
    a short high falling blip, O a lower longer one, from the left side for P1; pressing X quickly many times gives
    overlapping blips without crackles or gaps; the TTY's `input: audio underruns <n>` stays 0.
-   Result:
-   Log or screenshot:
+   Result: not checked by the main session (it cannot hear). The port opened (`input: audio port open`); X and O
+   each played (`input: sound 1 x`, `input: sound 1 o`); underruns: 2 during start-up and 3 more while the game's
+   window was being switched between desktops (a stall), none otherwise. The owner listens.
+   Log or screenshot: TTY lines above.
 4. Timing: after a minute, the TTY's `input: ticks <t> frames <f>` lines show about 60 ticks per second of running
    time whatever the frame rate, and `dropped 0`.
-   Result:
-   Log or screenshot:
+   Result: pass for the rate: `TICKS` went from 11036 to 11658 (622) in about 10.3 s, about 60 per second, while
+   frames took 25 to 33 ms (30 to 40 fps). `dropped` was 13 after start-up (shader compilation) and 189 after the
+   window switch, not 0: both are stalls longer than 5 steps, where the plan's rule drops the backlog.
+   Log or screenshot: TTY `input: ticks 739 frames 600 dropped 13` ... `input: ticks 11988 frames 9000 dropped 189`.
 5. SELECT and START together exit to the game list; the TTY ends `input: done after <n> frames`.
-   Result:
-   Log or screenshot:
+   Result: not checked: my tools cannot hold two keys at once. The owner's check. RPCS3 was closed instead.
+   Log or screenshot: none.
 6. Four pads (the owner's controllers, or RPCS3 pad handlers if the owner sets them up): each panel shows
    `CONNECTED` and reacts only to its own pad; the TTY prints `input: pads <n>` as pads come and go.
-   Result:
-   Log or screenshot:
+   Result: not checked: needs the owner's controllers (or pad handlers the owner sets up).
+   Log or screenshot: none.
 7. Real PS3 (when HEN is available): checks 1 to 6 with real controllers.
-   Result:
-   Log or screenshot:
+   Result: not run: needs HEN.
+   Log or screenshot: none.
