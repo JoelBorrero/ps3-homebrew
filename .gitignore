@@ -11,6 +11,9 @@ build/
 *.PUP
 # Switch binaries and images
 *.nro
+*.nacp
+*.map
+*.lst
 *.nso
 *.nca
 *.nsp
