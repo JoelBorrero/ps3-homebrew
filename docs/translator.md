@@ -7,9 +7,9 @@ and writes C that does the same thing. GCC then builds that C for the host, for 
 with `ppu-gcc`. Ticket 020 added integer and branch instructions; ticket 021 added loads and stores, the stack, calls,
 returns and indirect branches; ticket 022 added floating point and a committed list of vector instructions (see
 "Floating point and vectors"); ticket 023 added statically linked C library programs, whose library calls go to
-wrappers in the runtime (see "C library"). It handles only the `write` and `exit` system calls. N64Recomp and
-XenonRecomp are the models (decision D7 in `docs/plan.md`). The tool uses only Python 3's standard library, so nothing
-is vendored and `docs/third-party.md` has no row for it.
+wrappers in the runtime (see "C library"); ticket 024 added libnx programs (see "libnx programs (024)"). It handles
+only the `write` and `exit` system calls. N64Recomp and XenonRecomp are the models (decision D7 in `docs/plan.md`).
+The tool uses only Python 3's standard library, so nothing is vendored and `docs/third-party.md` has no row for it.
 
 ```sh
 python3 translator/recomp.py <in.elf> <out.c>          # translate
@@ -20,6 +20,7 @@ python3 translator/recomp.py --stats <in.elf> --map <map>  # the same listing, f
 python3 translator/recomp.py --functions <in.elf> --map <map>  # the functions translated, sorted
 python3 translator/recomp.py --lib-calls <in.elf> --map <map>  # the replaced library functions it calls, sorted
 python3 translator/recomp.py --lib-list                # print the wrapper list (see "C library")
+python3 translator/recomp.py <in.elf> <out.c> --nx-map <map>  # a libnx program (see "libnx programs (024)")
 python3 translator/recomp.py --raw <in.bin> <hex base> <out.c>   # tests: raw little-endian words as code
 gcc -std=c11 -O2 -include translator/runtime/guest.h -o prog out.c translator/runtime/runtime.c
 ```
@@ -524,6 +525,95 @@ returns <= 0, the merged run copied back through a temporary heap block. So equa
 comparator is called with the same pairs in the same order (newlib's quicksort would differ). Each comparison is a
 nested run of the dispatch loop from the guest's state with x0 and x1 the elements' addresses and x30 =
 `RT_RET_NESTED`; the comparator may call wrappers itself. Elements move as bytes.
+
+## libnx programs (024)
+
+Ticket 024 translates 005's libnx hello world (`tests/switch/hello`), a Switch homebrew program built with devkitA64,
+in the same way: only the program's own code is translated, and its calls into libnx and newlib go by symbol to
+wrappers in the runtime. It runs in the `switch-host` lane (`HOST_TESTS_DIR=tests/switch-host bash
+tools/host-lane.sh`), which needs devkitPro's volume (see [switch-toolchain.md](switch-toolchain.md), "The lanes").
+
+```sh
+python3 translator/recomp.py hello.elf nxhello.c --nx-map build/hello.map   # translate a libnx program
+python3 translator/recomp.py --functions hello.elf --nx-map build/hello.map # its functions (main)
+python3 translator/recomp.py --lib-calls hello.elf --nx-map build/hello.map # the libnx and C library calls
+python3 translator/recomp.py --nx-list                                      # print the libnx wrapper list
+python3 translator/recomp.py --relocs hello.elf                             # the relocated words
+```
+
+`--stats` also takes `--nx-map`. Everything else is as with `--map` ("C library"), with these differences.
+
+**Input.** The ELF must be an AArch64 `ET_DYN` (position-independent) executable, as devkitA64's `switch.specs`
+links it; anything else, a `PT_INTERP` or a `PT_TLS` segment exits 2 (`recomp: <file>: not a position-independent
+executable ...`). The program's own objects come from the map by 023's rule unchanged: crt0 is a `libnx.a` member, so
+in the hello world only `main.o` is the program's. Map entries outside allocated output sections are ignored, since
+devkitA64's debug sections are at address 0, where `.text` is too.
+
+**Load base.** The image is placed at the fixed base `0x10000000` (64 KiB aligned, so the segments keep their
+alignment and `adrp` stays right): every segment, section, symbol and branch target is its link address plus the
+base. The base is not 0 so that a null pointer is never a guest address of the image. With the 32 MiB heap and the
+stack the arena is about 34 MiB, under the 192 MiB limit.
+
+**Relocations.** The ELF's relocations are RELR only (`DT_RELR`, `DT_RELRSZ`, `DT_RELRENT` 8). The translator decodes
+the table per the ELF gABI (an even entry is an address and relocates that word, then the word after it starts a
+run; an odd entry is a bitmap whose bits 1 to 63 relocate the next 63 words of the run) and adds the base to every
+location, little-endian, in the whole file image before the program's data is chosen (so a relocated word is never
+one that was dropped). A table that starts with a bitmap, a location relocated twice, or one outside every `PT_LOAD`
+segment's file bytes (`.bss` included) exits 2. Any other dynamic relocation (`DT_RELASZ` not 0, `DT_REL`,
+`DT_JMPREL`) exits 2 with `recomp: <file>: has RELA relocations ...` (or REL, or PLT). `--relocs <elf>` prints each
+relocated location and its new value as `<address> <value>` in 16-digit hexadecimal, by address, with the base
+added to both; it lists the same 387 locations as `aarch64-none-elf-readelf -rW` for the hello world, none of them in
+`main.o`'s bytes.
+
+**Start.** crt0's `_start`, `__nx_dynamic` (which applies the relocations on a Switch) and `__libnx_init` (services,
+heap, console) are not run: `main.o` reads nothing they set up. The generated C has a small start function at
+`0x10000000 - 0x10`, an address no code has, that sets x0 = x1 = 0 and goes to `main`, as `__libnx_init`'s caller
+does; the `rt_program`'s start address, the one `rt_start` jumps to for a C library program's `main`, is that
+function's. `rt_start` is unchanged: it builds the arena, writes argv into the heap (unused) and runs to
+`RT_RET_MAIN`, and `main`'s result is the exit status.
+
+**No TLS.** libnx keeps thread-local data behind `__aarch64_read_tp` (`-mtp=soft`, reading libnx's `ThreadVars` at
+`tpidrro_el0` + 504). The hello world has no `PT_TLS` segment and `main.o` never calls `__aarch64_read_tp`, so there
+is no TLS support; a program that calls it stops translation like any library function not on a list.
+
+**The wrappers.** A call goes to a libnx wrapper `rt_nx_<name>` (`translator/runtime/nx.c`, included at the end of
+`runtime.c` after `libc.c`) when a name at its target is on the libnx list, or to 023's `rt_c_<name>` when it is on
+the C library list; anything else stops translation with `recomp: library function <name> called at 0x<addr> is not
+replaced`. GCC turns the program's two plain `printf` calls into `puts`, so newlib's `puts` and `printf` go to 023's
+wrappers, which write to the host's `stdout`. The libnx wrappers do only what the hello world needs:
+- `consoleInit` returns a non-zero guest pointer (a zeroed 64-byte heap block, the same each call); `consoleUpdate`
+  and `consoleExit` do nothing (the program's output is written as it is made);
+- `padConfigureInput` does nothing; `padInitializeWithMask` (`padInitializeDefault` is inline around it) zeroes the
+  guest `PadState` (56 bytes in libnx 4.12.0);
+- `padUpdate` is a script that depends only on how many times it was called: `buttons_old` (offset 0x18) takes the
+  previous `buttons_cur` (offset 0x10), and `buttons_cur` is 0 for the first 3 calls and `HidNpadButton_Plus` (bit
+  10) from the 4th on. The inline `padGetButtonsDown` reads both, so the program prints frames 0, 1 and 2 and leaves
+  its loop on the 4th;
+- `appletMainLoop` returns 1.
+
+`python3 translator/recomp.py --nx-list` prints the list; it must equal the lines below.
+
+<!-- nx-list -->
+```
+consoleInit
+consoleUpdate
+consoleExit
+padConfigureInput
+padInitializeWithMask
+padUpdate
+appletMainLoop
+```
+<!-- /nx-list -->
+
+**Nothing is committed.** devkitPro's prebuilt newlib holds `__FILE__` strings with a developer's build paths, which
+the merged string sections bring into the generated C's data. So the lane test `tests/switch-host/xlat_nxhello` keeps
+only `main.c` (two `#include` lines: the runtime and `nxhello.c`), its `generate.sh` and the expected output, written
+by hand from the program's source. `generate.sh` copies `tests/switch/hello` into the lane's temporary folder, builds
+it there with `make` and translates it; `tools/host-lane.sh` runs it first and adds its folder to the include path.
+The ELF, its map and the generated C live only in that folder. They are not 005's bytes: built outside `/project`,
+the ELF's debug paths and build id differ from run to run, but the translated code and the output do not. The
+generated C compiles with `ppu-gcc -std=c11 -O2 -Wall -Wextra -Werror` (ticket 024's `checks.sh`); the big-endian
+lane and the PS3 come in 025.
 
 ## System calls
 

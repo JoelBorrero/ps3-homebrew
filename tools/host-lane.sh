@@ -5,8 +5,11 @@
 # A test is a .c file, or a folder whose .c files are linked together. A test includes the engine .c files it tests
 # (with #include) and finds engine headers through -I engine/include. <test>.expected (or <folder>.expected), when
 # present, must equal the program's output. Every test is linked with the C maths library (-lm, after the sources),
-# which sinf, cosf and tanf need on glibc. Environment: HOST_CC (default gcc), HOST_TESTS_DIR (default
-# tests/host beside tools/), HOST_TIMEOUT (seconds per run, default 10).
+# which sinf, cosf and tanf need on glibc. A test folder that holds generate.sh has it run first, from the repo root,
+# as bash <folder>/generate.sh <out dir>, under a 120-second timeout; <out dir> is a fresh empty folder in the lane's
+# temporary space. A failure or the timeout fails the test '(generate)'; otherwise <out dir> is added to the include
+# path (-I), so the test can include C it generates without anything being written in the repo. Environment:
+# HOST_CC (default gcc), HOST_TESTS_DIR (default tests/host beside tools/), HOST_TIMEOUT (seconds per run, default 10).
 set -u
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
@@ -43,10 +46,23 @@ trap 'rm -rf "$W"' EXIT
 passed=0
 failed=0
 run_test() { # <test> -> prints PASS or FAIL
-  local t=${1%/} srcs=() exp rc
+  local t=${1%/} srcs=() exp rc inc=() tabs
   if [ -d "$t" ]; then
     while IFS= read -r f; do srcs+=("$f"); done < <(find "$t" -maxdepth 1 -type f -name '*.c' | LC_ALL=C sort)
     exp=$t.expected
+    if [ -f "$t/generate.sh" ]; then
+      tabs=$(cd "$t" && pwd -P)
+      rm -rf "$W/gen" && mkdir "$W/gen" || { echo "FAIL $1 (generate)"; return 1; }
+      grc=0
+      (cd "$repo" && timeout -k 5 120 bash "$tabs/generate.sh" "$W/gen") > "$W/gen.log" 2>&1 || grc=$?
+      if [ "$grc" != 0 ]; then
+        echo "FAIL $1 (generate)"
+        if [ "$grc" = 124 ] || [ "$grc" = 137 ]; then echo "    generate.sh timed out after 120 seconds"; fi
+        sed 's/^/    /' "$W/gen.log"
+        return 1
+      fi
+      inc=(-I "$W/gen")
+    fi
   elif [ -f "$t" ]; then
     srcs=("$t")
     exp=${t%.c}.expected
@@ -54,8 +70,8 @@ run_test() { # <test> -> prints PASS or FAIL
     echo "FAIL $1 (missing)"; return 1
   fi
   if [ "${#srcs[@]}" = 0 ]; then echo "FAIL $1 (missing)"; return 1; fi
-  if ! "$CC" -std=c11 -O2 -Wall -Wextra -Werror -I "$repo/engine/include" "${srcs[@]}" -lm -o "$W/prog" \
-    > "$W/build.log" 2>&1; then
+  if ! "$CC" -std=c11 -O2 -Wall -Wextra -Werror -I "$repo/engine/include" ${inc[@]+"${inc[@]}"} "${srcs[@]}" -lm \
+    -o "$W/prog" > "$W/build.log" 2>&1; then
     echo "FAIL $1 (build)"
     sed 's/^/    /' "$W/build.log"
     return 1
@@ -77,7 +93,7 @@ run_test() { # <test> -> prints PASS or FAIL
 }
 for t in "${tests[@]}"; do
   if run_test "$t"; then passed=$((passed + 1)); else failed=$((failed + 1)); fi
-  rm -f "$W/prog" "$W/out" "$W/build.log"
+  rm -rf "$W/prog" "$W/out" "$W/build.log" "$W/gen" "$W/gen.log"
 done
 echo "host lane: $passed passed, $failed failed"
 [ "$failed" = 0 ] && [ "$passed" -gt 0 ]

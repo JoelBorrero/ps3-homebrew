@@ -812,3 +812,6 @@ void rt_v_fmul_elem_4s(uint64_t *d, const uint64_t *n, const uint64_t *m, unsign
 
 /* The C library by symbol (ticket 023). */
 #include "libc.c"
+
+/* libnx by symbol (ticket 024). */
+#include "nx.c"

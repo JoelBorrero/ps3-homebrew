@@ -74,10 +74,44 @@ libnx's application template rewritten for this project, with `TARGET := hello` 
 - **With help:** a session that can reach a mirror of the image (the same digest), or that can pull from Docker Hub
   with an authenticated account, can run `tools/switch-build.sh` wherever Docker runs.
 - **On the owner's Mac:** a session builds with `tools/switch-build.sh` directly; the image is already there.
-- **Route for 024 (recorded, not built here):** 024's tests run in the host lane, inside the lanes container. 024
-  copies the image's `/opt/devkitpro` once into a Docker volume (the same way a volume holds the PS3 SDK) and mounts
-  it in the lanes container, so the host lane builds its libnx test programs itself, with this Makefile and the
-  mount at `/project`. No Switch binary goes into the repo (see Output).
+- **In the lanes (024):** the image's `/opt/devkitpro` is copied once into a Docker volume and mounted in the lanes
+  container, where the `switch-host` lane builds its libnx test programs itself (see "The lanes"). No Switch binary
+  goes into the repo (see Output).
+
+## The lanes
+
+Ticket 024's `switch-host` lane builds and translates libnx programs inside the lanes container, which has no Docker,
+so devkitPro's toolchain comes from a Docker volume:
+
+```sh
+bash tools/devkitpro-volume.sh    # once, on a machine with Docker and the pinned image (the owner's Mac)
+```
+
+The script copies the pinned image's `/opt/devkitpro` into the volume `devkitpro-opt`, as `devkitpro/`, and records
+the digest beside it in `.devkitpro-source`. It runs the image with `--pull=never`; a missing image exits 2 with the
+pull command above. When the volume already holds a recorded copy it changes nothing; a copy with no record (made
+by hand before the script existed) is compared with the image file by file (`diff -r`) and recorded if it matches;
+anything else is copied again into `devkitpro.new` and moved in place only when the copy is complete. The volume
+takes about 1.2 GB.
+
+The lanes container then mounts the volume's `devkitpro/` folder at `/opt/devkitpro`, the same path as in the
+image, so `DEVKITPRO=/opt/devkitpro` and `switch.specs` work unchanged. `volume-subpath` needs Docker 26 or later.
+From the repo root, with the PS3 SDK's volume as usual:
+
+```sh
+docker run --rm --platform linux/amd64 -v ps3dev-opt:/opt \
+  --mount type=volume,src=devkitpro-opt,dst=/opt/devkitpro,volume-subpath=devkitpro \
+  -v "$PWD":/src -w /src ps3-homebrew-lanes \
+  bash -c 'git config --global --add safe.directory /src; HOST_TESTS_DIR=tests/switch-host bash tools/host-lane.sh'
+```
+
+The `switch-host` lane is `tools/host-lane.sh` over `tests/switch-host`. Each test folder there has a `generate.sh`
+that the lane runs first: `tests/switch-host/xlat_nxhello/generate.sh` copies `tests/switch/hello` into the lane's
+temporary folder, builds it with plain `make` (devkitPro's `base_rules` find the tools from `DEVKITPRO`, default
+`/opt/devkitpro`) and translates it with `recomp.py --nx-map` (see [translator.md](translator.md), "libnx programs
+(024)"). Without the volume the test fails `(generate)`; it is never skipped. The `host` lane (`tests/host`) needs no
+devkitPro and passes anywhere. Built in a temporary folder rather than at `/project`, the lane's ELF has other
+debug paths and another build id than the hello.elf recorded below, which does not matter: nothing it makes is kept.
 
 ## Output
 
