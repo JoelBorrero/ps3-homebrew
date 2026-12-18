@@ -54,7 +54,7 @@ cmp -s "$L/b1/hello world/hello.elf" "$L/b2/hello world/hello.elf" || bad "two c
 test "$(stat -f %u "$L/b1/hello world/hello.elf" 2> /dev/null || stat -c %u "$L/b1/hello world/hello.elf")" = "$(id -u)" \
   || bad "hello.elf is not owned by the calling user"
 if test -s "$L/b1/hello world/hello.elf"; then
-  docker run --rm --platform linux/amd64 -v "$L/b1/hello world:/p" "$IMAGE" bash -c \
+  docker run --rm --pull=never --platform linux/amd64 -v "$L/b1/hello world:/p" "$IMAGE" bash -c \
     '$DEVKITPRO/devkitA64/bin/aarch64-none-elf-readelf -h -d -s /p/hello.elf' > "$L/readelf.txt" 2>&1
   grep -qE 'Machine:[[:space:]]+AArch64' "$L/readelf.txt" || bad "hello.elf is not AArch64"
   grep -qE "Data:.*little endian" "$L/readelf.txt" || bad "hello.elf is not little-endian"
