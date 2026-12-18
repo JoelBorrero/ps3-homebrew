@@ -105,6 +105,7 @@ were also run on their own while working.
    stick (keyboard A) moved it left; stick values read `L 0 0`, `R 0 0` at rest. Button names while held were not
    seen: my tools release a key before they take a screenshot. Left to the owner: the held-button names and the
    stick values while moved.
+   Owner, 2026-12-18 (RPCS3 on the Mac, keyboard pad): pass, "first player shows buttons pressed".
    Log or screenshot: screenshots in the session only.
 3. Sound (RPCS3 with the firmware installed, where the port opens: the TTY prints `input: audio port open`): X plays
    a short high falling blip, O a lower longer one, from the left side for P1; pressing X quickly many times gives
@@ -112,6 +113,8 @@ were also run on their own while working.
    Result: not checked by the main session (it cannot hear). The port opened (`input: audio port open`); X and O
    each played (`input: sound 1 x`, `input: sound 1 o`); underruns: 2 during start-up and 3 more while the game's
    window was being switched between desktops (a stall), none otherwise. The owner listens.
+   Owner, 2026-12-18: pass, "Sound works". The TTY of that run printed `input: audio underruns 0` throughout (no
+   non-zero count at all), with 47 `input: sound` lines.
    Log or screenshot: TTY lines above.
 4. Timing: after a minute, the TTY's `input: ticks <t> frames <f>` lines show about 60 ticks per second of running
    time whatever the frame rate, and `dropped 0`.
@@ -121,10 +124,13 @@ were also run on their own while working.
    Log or screenshot: TTY `input: ticks 739 frames 600 dropped 13` ... `input: ticks 11988 frames 9000 dropped 189`.
 5. SELECT and START together exit to the game list; the TTY ends `input: done after <n> frames`.
    Result: not checked: my tools cannot hold two keys at once. The owner's check. RPCS3 was closed instead.
-   Log or screenshot: none.
+   Owner, 2026-12-18: pass, "The space return combination works"; the TTY ended `input: done after 51425 frames`.
+   That run's timing: `input: ticks 56859 frames 51000 dropped 110` (dropped rose in steps, 0 to 110, at stalls).
+   Log or screenshot: TTY lines above.
 6. Four pads (the owner's controllers, or RPCS3 pad handlers if the owner sets them up): each panel shows
    `CONNECTED` and reacts only to its own pad; the TTY prints `input: pads <n>` as pads come and go.
-   Result: not checked: needs the owner's controllers (or pad handlers the owner sets up).
+   Result: not checked: needs the owner's controllers (or pad handlers the owner sets up). The owner has no
+   controllers to hand (2026-12-18); deferred to 017, which needs four players (backlog).
    Log or screenshot: none.
 7. Real PS3 (when HEN is available): checks 1 to 6 with real controllers.
    Result: not run: needs HEN.
