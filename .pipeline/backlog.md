@@ -86,6 +86,13 @@ Findings deferred at ticket close, and questions for later tickets. Add the tick
   checks drive the D-pad by keyboard, hold each key about 0.3 s.
 - The real-PS3 30 fps check with 4 viewports (68 draws and two program switches per frame) waits for HEN.
 
+## From 005
+- 024: copy the pinned image's `/opt/devkitpro` into a Docker volume and mount it in the lanes container, so the lanes
+  build libnx test programs (route recorded in `docs/switch-toolchain.md`, not yet tried).
+- `tools/switch-build.sh` does not handle a folder whose path contains `:` (Docker's `-v` separator).
+- Two of 005's checks (file owner, no pull of an unknown digest) cannot fail under OrbStack; the script's `--user`
+  and `--pull=never` are grepped instead.
+
 ## Decided
 - 001 (decided at 003's close): the owner gives check results in the chat; the main session writes them into the
   ticket's report on its branch (the pull request stays open, so the ticket stays In review), and the close copies
