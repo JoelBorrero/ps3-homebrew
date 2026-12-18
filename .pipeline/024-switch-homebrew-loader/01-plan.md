@@ -69,7 +69,7 @@ are made during the lane and never committed (005: devkitPro's newlib carries a 
    previous `buttons_cur`; the inline `padGetButtonsDown` reads both) and `appletMainLoop` (returns 1). GCC turns the
    two plain `printf` calls into `puts`, so newlib's `puts` and `printf` go to 023's wrappers by the same names;
    a call to any other library symbol stops translation with an error naming it, as in 023.
-6. **Expected output** (`tests/host/xlat_nxhello.expected`), from the source with the scripted pad: `hello from
+6. **Expected output** (`tests/switch-host/xlat_nxhello.expected`), from the source with the scripted pad: `hello from
    libnx\n`, `press + to exit\n`, then `\x1b[4;1Hframe 0`, `\x1b[4;1Hframe 1`, `\x1b[4;1Hframe 2` with no newlines,
    then exit status 0. The escape bytes are written as they are.
 7. **PS3 compile check.** The generated `nxhello.c` with the runtime compiles with `ppu-gcc -std=c11 -O2 -Wall

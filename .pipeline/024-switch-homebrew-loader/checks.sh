@@ -61,7 +61,7 @@ if bash "$X/generate.sh" "$L/g" > "$L/gen.log" 2>&1; then
     for s in consoleInit padUpdate appletMainLoop padInitializeWithMask puts printf; do grep -qx "$s" "$L/calls.txt" || bad "--lib-calls does not list $s"; done
     # Relocations: --relocs against readelf -rW, each value the original word plus 0x10000000
     python3 translator/recomp.py --relocs "$E" > "$L/relocs.txt" 2> "$L/relocs.err" || bad "--relocs failed"
-    /opt/devkitpro/devkitA64/bin/aarch64-none-elf-readelf -rW "$E" | awk '$1 ~ /^[0-9a-f]+$/ {print $1}' | sort > "$L/re.addr"
+    /opt/devkitpro/devkitA64/bin/aarch64-none-elf-readelf -rW "$E" | awk '$1 ~ /^[0-9]+:$/ {print $3; next} $1 ~ /^[0-9a-f]+$/ {print $1}' | sort > "$L/re.addr"
     test "$(wc -l < "$L/re.addr" | tr -d ' ')" -gt 0 || bad "readelf -rW lists no relocations (checks.sh needs fixing)"
     python3 - "$E" "$L/relocs.txt" "$L/re.addr" > "$L/relcmp.log" 2>&1 <<'PY' || bad "--relocs does not match readelf and the base (log: $L/relcmp.log)"
 import struct, sys
