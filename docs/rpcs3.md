@@ -102,6 +102,9 @@ exit 0; booting an `.elf` instead of a `.self` crashes (`Access violation execut
   RPCS3's authors have matched them. A pass here is not a pass on a real PS3.
 - The Null renderer draws nothing and the Null audio plays nothing. Anything about how a frame looks or sounds needs
   the owner (RPCS3 on the Mac, then the real PS3).
+- No audio port without the firmware: the guest's `audioInit` fails with `80010002` (`CELL_EINVAL`), so
+  `audioPortOpen` fails too. Tests simulate the port's read index instead (013, `docs/input.md`); the real port is
+  checked by the owner in RPCS3 with the firmware.
 - The guest's exit status is lost: RPCS3 exits 0 whatever `sysProcessExit` is given.
 - Programs must not run threads whose output order is not fixed: the expected file is compared whole.
 - Booting an `.elf` crashes; always boot the `.self`. (The `.fake.self` also boots and gives the same TTY, but the lane uses `.self`.)

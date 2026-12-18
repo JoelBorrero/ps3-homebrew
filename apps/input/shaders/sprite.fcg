@@ -1,0 +1,8 @@
+// Input and Sound's text fragment shader (a copy of Sprites and Text's, 012): the texel at the texture coordinates
+// times the vertex colour (alpha included, so a transparent texel leaves the pixel below).
+float4 main(float2 texcoord : TEXCOORD0,
+            float4 color : COLOR,
+            uniform sampler2D texture) : COLOR
+{
+  return tex2D(texture, texcoord) * color;
+}
