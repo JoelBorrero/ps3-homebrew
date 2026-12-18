@@ -102,6 +102,12 @@ Findings deferred at ticket close, and questions for later tickets. Add the tick
 - 025: the pad and console wrappers are scripted for the host lane; on the PS3 they must go to the engine's pad and
   text drawing.
 
+## From 025
+- `apps/nxhello`: the first 600-frame average includes start-up; skip the first window or reset at the first frame.
+- `tools/nxhello-reference.py check` would pass a picture shifted by one virtual pixel (as 012's), and is only
+  approximate at video modes other than 720p.
+- Real PS3 check of Switch Hello waits for the HEN question.
+
 ## Decided
 - 001 (decided at 003's close): the owner gives check results in the chat; the main session writes them into the
   ticket's report on its branch (the pull request stays open, so the ticket stays In review), and the close copies
