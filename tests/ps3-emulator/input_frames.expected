@@ -1,0 +1,9 @@
+input: start
+input: audio simulated
+input: sound played
+input: frame 60
+input: frame 120
+input: frame 180
+input: frame 240
+input: frame 300
+input: done after 300 frames, sound finished

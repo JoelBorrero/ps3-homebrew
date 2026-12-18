@@ -1,0 +1,16 @@
+// Input and Sound's text vertex shader (a copy of Sprites and Text's, 012): maps a position in pixels to clip space
+// with the screen uniform, screen = {2 / W, -2 / H, -1, 1} (y flips: down on the screen, up in clip space), and
+// passes the texture coordinates and the vertex colour through. Attributes: position 0 (POSITION), colour 3 (COLOR),
+// texcoord 8 (TEXCOORD0); see source/main.c.
+void main(float2 position : POSITION,
+          float2 texcoord : TEXCOORD0,
+          float4 color : COLOR,
+          uniform float4 screen,
+          out float4 clipPosition : POSITION,
+          out float2 outTexcoord : TEXCOORD0,
+          out float4 outColor : COLOR)
+{
+  clipPosition = float4(position * screen.xy + screen.zw, 0.0f, 1.0f);
+  outTexcoord = texcoord;
+  outColor = color;
+}
