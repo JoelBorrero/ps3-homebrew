@@ -136,3 +136,13 @@ Main session, RPCS3 on the Mac (acceptance criterion):
    and Blaze appear and can be raced. A portrait shows on the HUD. The pack is not listed as a game.
    Result:
    Log or screenshot:
+
+## Owner's checks: RPCS3 on the owner's Mac (main session, round-1 build)
+- Installed `kart.pkg` and `example-pack.pkg` (APPID KPAK00001; RPCS3's installer lists it as "DLC", installs
+  `PARAM.SFO` and `USRDIR/pack.kpk`). TTY: `kart: packs 2`, `pack 1 built-in: Default Karts: Ember, Tide, Sunny,
+  Moss`, `pack 2 KPAK00001: Example Pack: Comet, Blaze`.
+- Select screen: "PLAYER 1", portrait, `< Ember >`, "Default Karts", "DRIVER 1/6", "CROSS: READY". Left once gave
+  Blaze from "Example Pack", 6/6; Cross started the countdown; `player 1 drives Blaze (Example Pack)`.
+- Race: Blaze's winged orange kart drawn textured and lit, HUD portrait and name shown, about 17 to 25 ms a frame
+  once running. An earlier start with Ember showed its red kart and portrait too.
+- Not checked here: four players, a real PS3 (HEN).
