@@ -1,8 +1,54 @@
 ---
-status: awaiting-owner
-round: 1
+status: ready-for-review
+round: 2
 ---
 # Implementation report
+
+## Round 2 (fix plan of 04-triage.md)
+1. **Whole-track `on_track`, tracker resync with no checkpoints** (`game/kart`):
+   - New `track_on_asphalt` in `track.c` checks every segment and gives the nearest one.
+   - In `race_update_progress`, the local search (±2) still runs first. If the kart is off that window's asphalt but
+     on another segment's asphalt, the tracker is moved there with `track_locate`. That move sets only `seg`,
+     `dist` and `quarter`: no checkpoint is marked and no lap is counted, so a cut earns nothing.
+   - `on_track`, which the physics reads, is therefore on any segment's asphalt.
+   - The jump cannot cross the infield: segments that share no point are more than 16 apart and the track is 12
+     wide. A resync backwards over the line counts as behind the line, so the next forward crossing gains nothing.
+   - The replay's hash did not change (`918beea687f5881f`): the autopilot never needs a resync.
+     `tools/kart-replay.py` writes byte-identical `replay1.h` and `replay1_hash.h`, so the headers and
+     `kart_frames.expected` are unchanged.
+2. **Off-line cases in `kart_laps_test`** (47 checks, 35 before): the hairpin cut from point 9 to 14 and the cut from
+   point 1 to 15, in half-unit steps across the grass. Each checks:
+   - no lap, checkpoint or event during the cut;
+   - `on_track` is 1 and the distance is right at the end of the cut, and at every step along the centre line to the
+     finish line;
+   - the first crossing after the cut counts nothing;
+   - the next full lap counts exactly once.
+
+   Mutation checks:
+   - with the resync turned off, 4 checks fail (on the asphalt);
+   - with the resync allowed to count checkpoints and laps, 3 checks fail (the cut gains).
+3. **`apps/kart/source/main.c`:** `pad_of` changes only in `start_race`. `choose_players(map)` fills a local array,
+   and a new `join_players(map)` builds the countdown's list.
+   - Countdown joins keep the current players' pads in order and append newly connected pads after them, so a late
+     lower-numbered pad no longer reorders the players. This goes a little past the triage's wording, which covers
+     only the local array; it closes the reordering half of the same finding.
+   - A pad that drops during the countdown changes nothing until the next race.
+   - With no pad at the start, pad 1 stands in for player 1 and the first pad to connect replaces it.
+   - Comments and `docs/kart.md` updated, including the laps-test row and the grass/resync rule.
+4. The replay headers and `kart_frames.expected` were not regenerated, since the hash is the same.
+5. Packages rebuilt from the fixed code: `/scratch/impl017/kart.pkg` and `/scratch/impl017/kart-replay.pkg`. The
+   owner's round-1 RPCS3 results (below) were made with the round-1 build.
+6. Not changed: the `input:` audio prefix, deferred by the triage.
+
+Round 2 lanes, in the lanes container:
+- `PRIVATE_WORDS=/scratch/private-words.txt bash .pipeline/017-kart-racer/checks.sh`: `ALL CHECKS PASSED`. This run
+  includes the ps3-emulator lane with `kart_frames` PASS, UBSan, `-mgeneral-regs-only` and the regenerated replay.
+- `bash tools/host-lane.sh`: `host lane: 30 passed, 0 failed`.
+- `bash tools/big-endian-lane.sh`: `big-endian lane: 22 passed, 0 failed`.
+- `kart_laps_test` under UBSan: 47 checks, 0 failed.
+- `git status --ignored`: only the ticket's new files and this report; no build outputs.
+
+The sections below are from round 1, except the results the main session added at the end.
 
 ## Done (map to acceptance criteria)
 - [x] host: `kart_replay_test`, `kart_laps_test`, `kart_trig_test` pass (plus `kart_track_test`); big-endian:
