@@ -1,5 +1,5 @@
 ---
-status: awaiting-owner
+status: ready-for-review
 round: 1
 ---
 # Implementation report
@@ -137,3 +137,15 @@ Final lines of a separate run of the four lanes after the checks (same container
    (Waits for the HEN question, like 010 to 016.) The RPCS3 check on the Mac is done by the main session.
    Result:
    Log or screenshot:
+
+### RPCS3 on the owner's Mac (main session, 2026-12-18)
+- The normal-build package installed through RPCS3's package installer as "Switch Hello" (HBKR00025), with cache
+  precompiling off.
+- The program drew `hello from libnx`, `press + to exit` and a counting `frame <n>` line on row 4; the TTY log held the
+  guest's exact bytes (the escape sequences included) and the frame-time lines.
+- RPCS3's own screenshot (F12, 1280x720): `tools/nxhello-reference.py check` gave `13600 passed, 0 failed`.
+- START (the Return key on RPCS3's keyboard pad) exited: `nxhello: done after 180980 frames`, and the game window
+  closed. (The program had run about an hour while the screen takeover was approved.)
+- Frame time: 301 averages of 600 frames each; median 20,296 µs (about 49 frames per second), minimum 18,841, maximum
+  32,969 µs (the first window includes start-up, review nit 3; the highs came while other windows were in front).
+- Real PS3: not run (waits for the HEN question).
