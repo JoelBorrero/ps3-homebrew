@@ -631,7 +631,8 @@ void rt_c_qsort(guest_cpu *cpu, uint64_t at)
   *cpu = saved;
 }
 
-/* ---- stdio: only the guest's stdout and stderr, which are the host's. */
+/* ---- stdio: only the guest's stdout and stderr, which are the host's. Bytes for stdout also go to the output hook
+ * (rt_out in runtime.c, ticket 025), through c_write and c_putc. */
 
 static FILE *c_stream(uint64_t f, uint64_t at)
 {
@@ -643,12 +644,29 @@ static FILE *c_stream(uint64_t f, uint64_t at)
   rt_fatal();
 }
 
+/* fwrite to a host stream; bytes for stdout also go to the output hook. */
+static void c_write(FILE *f, const void *s, size_t len)
+{
+  fwrite(s, 1, len, f);
+  if (f == stdout)
+    rt_out(s, len);
+}
+
+/* fputc to a host stream; a byte for stdout also goes to the output hook. */
+static void c_putc(unsigned c, FILE *f)
+{
+  unsigned char b = (unsigned char)c;
+  fputc((int)c, f);
+  if (f == stdout)
+    rt_out(&b, 1);
+}
+
 void rt_c_puts(guest_cpu *cpu, uint64_t at)
 {
   uint64_t s = cpu->x[0], len = c_strlen(s, at);
   if (len)
-    fwrite(c_str(s), 1, (size_t)len, stdout);
-  fputc('\n', stdout);
+    c_write(stdout, c_str(s), (size_t)len);
+  c_putc('\n', stdout);
   cpu->x[0] = len + 1 < C_INT_MAX ? len + 1 : C_INT_MAX;
 }
 
@@ -656,7 +674,7 @@ void rt_c_putchar(guest_cpu *cpu, uint64_t at)
 {
   unsigned c = (unsigned)(cpu->x[0] & 0xff);
   (void)at;
-  fputc((int)c, stdout);
+  c_putc(c, stdout);
   cpu->x[0] = c;
 }
 
@@ -665,14 +683,14 @@ void rt_c_fputs(guest_cpu *cpu, uint64_t at)
   uint64_t s = cpu->x[0], len = c_strlen(s, at);
   FILE *f = c_stream(cpu->x[1], at);
   if (len)
-    fwrite(c_str(s), 1, (size_t)len, f);
+    c_write(f, c_str(s), (size_t)len);
   cpu->x[0] = 1;
 }
 
 void rt_c_fputc(guest_cpu *cpu, uint64_t at)
 {
   unsigned c = (unsigned)(cpu->x[0] & 0xff);
-  fputc((int)c, c_stream(cpu->x[1], at));
+  c_putc(c, c_stream(cpu->x[1], at));
   cpu->x[0] = c;
 }
 
@@ -686,7 +704,7 @@ void rt_c_fwrite(guest_cpu *cpu, uint64_t at)
     cpu->x[0] = 0;
     return;
   }
-  fwrite(c_ptr(p, size * n, at), 1, (size_t)(size * n), f);
+  c_write(f, c_ptr(p, size * n, at), (size_t)(size * n));
   cpu->x[0] = n;
 }
 
@@ -742,7 +760,7 @@ static void c_put(c_out *o, const void *s, uint64_t len)
   if (!len)
     return;
   if (o->f) {
-    fwrite(s, 1, (size_t)len, o->f);
+    c_write(o->f, s, (size_t)len);
   } else if (o->n < o->cap) {
     uint64_t k = o->cap - o->n < len ? o->cap - o->n : len;
     memmove(c_ptr(o->buf + o->n, k, o->at), s, (size_t)k);

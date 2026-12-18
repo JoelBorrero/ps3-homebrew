@@ -23,6 +23,16 @@
 unsigned char *rt_mem;
 uint64_t rt_mem_start, rt_mem_size;
 
+/* The output hook (guest.h, ticket 025): NULL unless the program that includes the runtime sets it. */
+void (*rt_out_hook)(const unsigned char *bytes, size_t len);
+
+/* Passes len bytes the guest wrote to its stdout to the output hook, if one is set. */
+static void rt_out(const void *bytes, size_t len)
+{
+  if (rt_out_hook && len)
+    rt_out_hook((const unsigned char *)bytes, len);
+}
+
 _Noreturn static void rt_fatal(void)
 {
   fflush(stdout);
@@ -127,6 +137,8 @@ void rt_syscall(guest_cpu *cpu, uint64_t addr)
         cpu->x[0] = UINT64_C(0) - GUEST_EIO;
         return;
       }
+      if (fd == 1)
+        rt_out(p + done, (size_t)n);
       done += (uint64_t)n;
     }
     cpu->x[0] = count;
