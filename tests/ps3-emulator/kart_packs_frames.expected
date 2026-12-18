@@ -1,0 +1,15 @@
+kart: start
+kart: pack KPAK90002 skipped: empty file
+kart: pack KPAK90003 skipped: no pack.kpk
+kart: pack KPAK90004 skipped: bad magic
+kart: pack KPAK90005 skipped: over 2 MiB
+kart: packs 2
+kart: pack 1 built-in: Default Karts: Ember, Tide, Sunny, Moss
+kart: pack 2 KPAK90001: Test Pack: Alpha, Beta
+kart: test folders left 0
+kart: players 4
+kart: player 1 drives Ember (Default Karts)
+kart: player 2 drives Ember (Default Karts)
+kart: player 3 drives Ember (Default Karts)
+kart: player 4 drives Ember (Default Karts)
+kart: done after 6 frames

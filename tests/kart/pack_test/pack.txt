@@ -1,0 +1,12 @@
+name=Test Pack
+drivers=2
+driver1.name=Alpha
+driver1.mesh=box.gltf
+driver1.texture=alpha.png
+driver1.portrait=alpha-face.png
+driver1.color=1fc8e0
+driver2.name=Beta
+driver2.mesh=box.gltf
+driver2.texture=beta.png
+driver2.portrait=beta-face.png
+driver2.color=e04fa0

@@ -1,0 +1,12 @@
+name=Example Pack
+drivers=2
+driver1.name=Comet
+driver1.mesh=winged.gltf
+driver1.texture=comet.png
+driver1.portrait=comet-face.png
+driver1.color=8a4dff
+driver2.name=Blaze
+driver2.mesh=winged.gltf
+driver2.texture=blaze.png
+driver2.portrait=blaze-face.png
+driver2.color=ff8a1a

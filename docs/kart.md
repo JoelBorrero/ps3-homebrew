@@ -1,12 +1,15 @@
 # Kart Racer
 
 Written by ticket 017. Kart Racer v0.1 (`HBKR00017`) is the project's own kart race: one original track, 3 laps, a
-countdown, a race timer and positions, for 1 to 4 players in split-screen. The track, the karts' look, the colours
-and the sounds were all made for this project, in code.
+countdown, a race timer and positions, for 1 to 4 players in split-screen. The track, the colours and the sounds were
+all made for this project, in code. Since 018 the drivers and karts come from packs
+([packs.md](packs.md)): a default pack built into the game, and any packs installed on the PS3; each player picks a
+driver before the race.
 
 ## Build
 
-Needs the PS3 SDK (`bash tools/ps3dev-setup.sh` once, then `source tools/ps3dev-env.sh` in each shell).
+Needs the PS3 SDK (`bash tools/ps3dev-setup.sh` once, then `source tools/ps3dev-env.sh` in each shell) and Python 3
+(the build makes the default pack with `tools/make-pack.py`).
 
 ```
 source tools/ps3dev-env.sh
@@ -16,17 +19,41 @@ make -C apps/kart clean    # removes build/ and every output
 ```
 
 Build outputs land in `apps/kart/` and `apps/kart/build/` and are not committed. The build compiles
-`apps/kart/source` (`main.c`: pads, the fixed step, sounds, drawing, HUD; `scene.c`: the track's and karts'
-geometry, the camera), the race in `game/kart/src`, the portable engine (`engine/src`), the PS3 video module
+`apps/kart/source` (`main.c`: pads, the driver select, the fixed step, sounds, drawing, HUD; `scene.c`: the
+track's geometry, the karts' model matrix, the camera; `packs.c`: the packs), the race in `game/kart/src`, the portable engine (`engine/src`), the PS3 video module
 (`engine/ps3`) and the pad and audio back ends (`engine/ps3/extra`, `-laudio`), with
 `-std=c11 -fasm -O2 -Wall -Wextra -Werror`. It uses Split-Screen's shaders in place (`apps/split/shaders`: `lit`
-for the world, `sprite` for the text).
+for the track, `sprite` for the text and portraits) and its own `apps/kart/shaders/kartlit` (textured and lit, for
+the karts). `source/packs.c` loads the packs. The default pack is built from `assets/packs/default` into
+`build/default.kpk` by `python3 -B tools/make-pack.py` (so no `__pycache__` is written) and linked in with PSL1GHT's
+`bin2o` (`default_kpk`, `default_kpk_size`).
 
 The **replay build** is the same source with `KART_REPLAY=1` (title "Kart Racer Replay", same APPID, so installing
-one package replaces the other): it plays the committed replay with 4 players instead of reading pads, at exactly 8
+one package replaces the other): it skips the driver select and uses the default pack's drivers 1 to 4, never
+scans for packs or prints pack lines, plays the committed replay with 4 players instead of reading pads, at exactly 8
 logic ticks a frame and a fixed interpolation of 0, so it never depends on the machine's speed; it simulates the
 audio port as Input and Sound's test build does, prints the race hash at the end and exits. The emulator lane builds
-it from `tests/ps3-emulator/kart_frames/Makefile`. Run `make clean` before building with another value.
+it from `tests/ps3-emulator/kart_frames/Makefile`. The **packs test build**, `KART_PACKS_TEST=1` (title "Kart Racer
+Packs Test"), is the emulator lane's `kart_packs_frames` ([packs.md](packs.md), "Tests"). Run `make clean` before
+building with another value.
+
+## Driver select
+
+Before each race every player picks a driver, from all packs (the built-in default pack first, then the installed
+ones by folder name). Each player has a panel in its own view: the driver's portrait, `< name >` in the driver's
+colour, the pack's name, `DRIVER n/N`, and `CROSS: READY` or `READY  CIRCLE: CHANGE`.
+
+| Button | Does |
+|---|---|
+| Left and right (D-pad or left stick) | previous or next driver, across all packs (wraps round) |
+| Cross | confirm |
+| Circle | un-confirm |
+
+The countdown starts when every player has confirmed. Two players may pick the same driver. At the first select
+player n starts on driver n (the default pack's four karts in 017's colours); after a race, START comes back to the
+select with each player on its last choice, nobody confirmed. A pad that connects during the select joins as the
+next player with the first driver; one that connects during the countdown joins too, with the first driver. The
+driver changes only the kart's mesh and texture, the HUD portrait and the name: every kart drives the same.
 
 ## Controls
 
@@ -35,11 +62,11 @@ it from `tests/ps3-emulator/kart_frames/Makefile`. Run `make clean` before build
 | Cross | throttle |
 | Square | brake; held from a stop, reverse |
 | Left stick or D-pad left and right | steer (the D-pad steers fully) |
-| START | pause and resume; after the race, start a new one |
+| START | pause and resume; after the race, back to the driver select |
 | SELECT and START held together, any pad | exit |
 | PS button menu, Quit | exit |
 
-**Players:** every pad connected when the race starts is a player, in pad order (pads 1 to 4). A pad that connects
+**Players:** every pad connected when the driver select starts is a player, in pad order (pads 1 to 4). A pad that connects
 during the countdown joins after them, so no player changes pad or view; a pad that drops during the countdown
 changes nothing until the next race; one that connects after GO waits for the next race. With no pad connected, pad
 1 stands in for player 1 until a pad connects. A pad pulled out mid-race leaves its kart with no input. The views follow Split-Screen's layout: 1 whole
@@ -58,10 +85,12 @@ screen, 2 top and bottom, 3 or 4 in quadrants (with 3 the fourth quadrant is gre
 - **Positions:** finished karts first, in the order they finished; then by progress, which is (lap - 1) times the lap
   length plus the distance since the line (negative behind the line, so a kart that reverses over the line drops
   back); then by player number.
-- **Race over:** when every kart has finished, or 60 s after the first finisher. START starts a new race.
+- **Race over:** when every kart has finished, or 60 s after the first finisher. START goes back to the driver
+  select.
 - **Pause:** no logic runs and the timer stops.
 
-The HUD in each view shows `P<n>  LAP <n>/3`, `TIME m:ss.cc` and `POS 1ST` (or `FINISHED 2ND`); the countdown and GO
+The HUD in each view shows the driver's 64x64 portrait, then `P<n>` and the driver's name in its colour,
+`LAP <n>/3`, `TIME m:ss.cc` and `POS 1ST` (or `FINISHED 2ND`); the countdown and GO
 are big in the middle of each view; the bottom-right corner of the screen shows the frame time (`FRAME 16.7 MS`).
 
 ## The race logic
@@ -96,8 +125,9 @@ sounds are panned to the side of the screen the player's view is on.
 
 ## TTY
 
-`kart: start`, `kart: audio port open` (or the audio back end's `input: error audio ...` line), `kart: players <n>`
-at each race start, `kart: go`, `kart: player <p> lap <n>` when lap n starts (from lap 2), `kart: player <p> finished
+`kart: start`, `kart: pack <folder> skipped: <rule>` for each pack folder that fails, `kart: packs <n>` and `kart: pack
+<i> <folder>: <name>: <drivers>` per pack, `kart: audio port open` (or the audio back end's `input: error audio ...`
+line), `kart: players <n>` and `kart: player <p> drives <driver> (<pack>)` at each race start, `kart: go`, `kart: player <p> lap <n>` when lap n starts (from lap 2), `kart: player <p> finished
 <place> <m:ss.cc>`, `kart: race over`, `kart: frame <n>` every 60 frames, `kart: frame time avg <us> us over 120
 frames, dropped <d>` every 120 frames (ticks dropped by the fixed step after stalls), and at exit `kart: dropped <d>`
 and `kart: done after <n> frames`. The replay build prints no timing lines; it ends with `kart: hash <16 hex>`,
@@ -113,6 +143,8 @@ and `kart: done after <n> frames`. The replay build prints no timing lines; it e
 | host | `tests/host/kart_trig_test.c` | the table against `sin`, within 1 unit |
 | big-endian | `tests/big-endian/kart_replay.c` | the replay test built for big-endian PowerPC: the same hash |
 | ps3-emulator | `tests/ps3-emulator/kart_frames` | the replay build in RPCS3: 4 views drawn every frame, the same hash, about 530 frames |
+| host, big-endian | `tests/host/kart_pack_test.c`, `tests/big-endian/kart_pack.c` | the pack reader ([packs.md](packs.md)) |
+| ps3-emulator | `tests/ps3-emulator/kart_packs_frames` | pack discovery under `/dev_hdd0/game`, skip lines, the select screen and karts drawn from packs |
 
 `.pipeline/017-kart-racer/checks.sh` also builds each `game/kart/src` file with `gcc -mgeneral-regs-only` (no float at
 all) and the replay and laps tests with UBSan.

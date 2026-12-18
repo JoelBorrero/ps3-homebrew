@@ -3,12 +3,19 @@
  * and the big-endian lane run); this file reads the pads, runs the race in a 60 Hz fixed step (engine/src/fixedstep.c,
  * at most 5 ticks a frame), plays sounds (engine/src/mixer.c through engine/ps3/extra/audio.c) and draws one view per
  * player (engine/src/viewport.c, 016's layout) with a chase camera, using Split-Screen's lit and sprite shaders
- * (apps/split/shaders, used in place) and 012's 8x8 text for the HUD.
- * Players: every pad connected at the start is a player, in pad order; pads that connect during the countdown join
+ * (apps/split/shaders, used in place) and 012's 8x8 text for the HUD. The karts are the drivers' meshes and textures
+ * from packs (018, packs.c: the built-in default pack and the packs installed under /dev_hdd0/game/KPAK*), drawn
+ * with Kart Racer's own textured lit shader (shaders/kartlit); the HUD shows each driver's portrait and name.
+ * Driver select (before each race): one panel per player; left and right change driver across all packs, Cross
+ * confirms, Circle un-confirms; the countdown starts when every player has confirmed. Players keep their last choice
+ * for the next select; a pad that connects during the select joins with the first driver. Packs only change looks.
+ * Players: every pad connected at the select is a player, in pad order; pads that connect during the countdown join
  * after them (a dropped pad changes nothing until the next race); with none, pad 1 stands in for player 1 until a
  * pad connects. Controls: Cross throttle, Square brake and reverse, left stick or D-pad steer,
  * START pauses (and after the race starts a new one), SELECT and START together exit.
- * TTY: kart: start; kart: audio port open (or the audio error line); kart: players <n>; kart: go; kart: player <p>
+ * TTY: kart: start; kart: pack <folder> skipped: <rule> for each pack folder that fails; kart: packs <n> and kart:
+ * pack <i> <folder>: <name>: <drivers>; kart: audio port open (or the audio error line); kart: player <p> drives
+ * <driver> (<pack>) and kart: players <n> at each race start; kart: go; kart: player <p>
  * lap <n>; kart: player <p> finished <place> <m:ss.cc>; kart: race over; kart: frame <n> every 60 frames; every 120
  * frames kart: frame time avg <us> us over 120 frames, dropped <d>; kart: dropped <d> and kart: done after <n> frames
  * at exit.
@@ -16,7 +23,11 @@
  * instead of reading pads (pads only exit), at exactly KART_REPLAY_TICKS_PER_FRAME (8) ticks a frame and drawing
  * at a fixed interpolation of 0, so it does not depend on the speed of the machine; it simulates the audio port as
  * Input and Sound's test build does, prints no timing lines (the frame time shows on screen only), and at the race's
- * end prints kart: hash <16 hex digits> (race_hash, the same as tests/kart/replay1_hash.h) and exits.
+ * end prints kart: hash <16 hex digits> (race_hash, the same as tests/kart/replay1_hash.h) and exits. It skips the
+ * select, uses the default pack's drivers 1 to 4, and neither scans for packs nor prints pack lines.
+ * KART_PACKS_TEST=1 (the emulator lane's packs test) makes its own pack folders under /dev_hdd0/game (packs.h),
+ * scans and prints them, draws the select screen with 4 players, confirms the first driver for each, draws a few
+ * race frames without running the race, removes its folders and exits; it opens no audio port.
  * Byte order: vertices, matrices, texels and audio floats are PPU values, big-endian, the order the RSX and the audio
  * port read; nothing is swapped. */
 #include <inttypes.h>
@@ -33,6 +44,9 @@
 #include <sysutil/sysutil.h>
 
 /* Written by the build (bin2o) after ppu-types.h, whose u8 and u32 they use. */
+#include "default_kpk.h"
+#include "kartlit_fpo.h"
+#include "kartlit_vpo.h"
 #include "lit_fpo.h"
 #include "lit_vpo.h"
 #include "sprite_fpo.h"
@@ -49,6 +63,7 @@
 #include "kart/replay.h"
 #include "kart/track.h"
 #include "kart/trig.h"
+#include "packs.h"
 #include "pad.h" /* engine/ps3/extra/pad.h */
 #include "scene.h"
 #include "video.h" /* engine/ps3/video.h */
@@ -60,9 +75,19 @@ static const struct replay_event replay1[] = {
 };
 #define KART_REPLAY_TICKS_PER_FRAME 8
 #endif
+/* The normal build reads pads for the select and the race; the two test builds script them. */
+#if !defined(KART_REPLAY) && !defined(KART_PACKS_TEST)
+#define KART_PADS 1
+#endif
+#ifdef KART_PACKS_TEST
+#include "pack_test.h" /* tests/kart, on the include path: the test pack */
+#define PACKS_TEST_SELECT_FRAMES 3
+#define PACKS_TEST_RACE_FRAMES 3
+#endif
 
-#define TEXT_CHARS 640
-#define TEXT_VERTICES (TEXT_CHARS * SPRITE_QUAD_VERTICES)
+#define TEXT_CHARS 800
+#define PORTRAITS RACE_MAX_KARTS /* one portrait quad per view, at the start of the text buffer */
+#define TEXT_VERTICES ((TEXT_CHARS + PORTRAITS) * SPRITE_QUAD_VERTICES)
 #define TEXT_BUFFERS 2 /* one per colour buffer */
 #define LOGIC_HZ 60
 #define MAX_STEPS 5
@@ -74,6 +99,11 @@ static const struct replay_event replay1[] = {
 #define SIM_LEAD 14
 #define SIM_ADVANCE 3
 #define GO_SHOWN_TICKS 60 /* "GO" stays on screen this long after the countdown */
+#define HUD_PORTRAIT 64
+#define SELECT_PORTRAIT 128
+#define SELECT_BACKGROUND 0xff1c2030u
+#define STICK_EDGE 600 /* stick travel (of 1000) that counts as a left or right press in the select */
+#define PACK_VERTEX_STRIDE 32 /* .pmsh: position 3, normal 3, UV 2 floats */
 
 #define BEEP_SAMPLES (RATE * 12 / 100)   /* 0.12 s at 660 Hz: 3, 2, 1 */
 #define GO_SAMPLES (RATE * 35 / 100)     /* 0.35 s at 1320 Hz */
@@ -98,7 +128,9 @@ typedef struct {
 typedef struct {
   sprite_vertex *vertices;
   u32 position_offset, texcoord_offset, color_offset;
-  int count;
+  int portraits;                                    /* quads at the start, one per entry of portrait */
+  const struct kart_texture *portrait[PORTRAITS];
+  int count;                                        /* all vertices, portraits included */
 } text_buffer;
 
 typedef struct {
@@ -112,13 +144,14 @@ typedef struct {
 
 static volatile int running = 1;
 
-static programs lit, sprite;
+static programs lit, sprite, kartlit;
 static rsxProgramConst *mvp_param, *model_param, *color_param, *light_param, *screen_param;
-static u8 texture_unit;
+static rsxProgramConst *kart_mvp_param, *kart_model_param, *kart_light_param;
+static u8 texture_unit, kart_texture_unit;
 static texture_info font_texture;
 static text_buffer texts[TEXT_BUFFERS];
 static f32 screen_uniform[4];
-static lit_buffer track_buffer, body_buffer, top_buffer;
+static lit_buffer track_buffer;
 static scene_range ranges[SCENE_LAYERS];
 static float light[4];
 
@@ -131,6 +164,14 @@ static int pad_of[RACE_MAX_KARTS]; /* the pad that drives each player */
 #endif
 static int players;
 static int paused;
+static int choice[RACE_MAX_KARTS]; /* each player's driver, an index in packs_drivers; kept between races */
+#ifndef KART_REPLAY
+static int selecting;               /* the driver select is on screen */
+static int ready[RACE_MAX_KARTS];   /* the player has confirmed its driver */
+#endif
+#ifdef KART_PADS
+static int stick_dir[INPUT_PLAYERS]; /* each pad's last stick direction in the select: -1, 0 or 1 */
+#endif
 static viewport_rect rects[VIEWPORT_MAX];
 
 static struct mixer mixer;
@@ -146,7 +187,7 @@ static void sysutil_callback(u64 status, u64 param, void *usrdata) {
   if (status == SYSUTIL_EXIT_GAME) running = 0;
 }
 
-#ifndef KART_REPLAY
+#ifdef KART_PADS
 static uint64_t now_us(u64 freq) {
   const u64 t = __gettime();
   return (t / freq) * 1000000u + (t % freq) * 1000000u / freq;
@@ -194,24 +235,30 @@ static int lit_alloc(lit_buffer *b, int count, const char *what) {
 
 /* Programs, uniforms, the track and kart meshes, the font and the text buffers, all once. */
 static int screen_init(void) {
-  if (programs_load(&lit, lit_vpo, lit_fpo, "lit") != 0 || programs_load(&sprite, sprite_vpo, sprite_fpo, "sprite") != 0)
+  if (programs_load(&lit, lit_vpo, lit_fpo, "lit") != 0 || programs_load(&sprite, sprite_vpo, sprite_fpo, "sprite") != 0 ||
+      programs_load(&kartlit, kartlit_vpo, kartlit_fpo, "kartlit") != 0)
     return -1;
   if ((mvp_param = uniform(lit.vertex, "mvp")) == NULL || (model_param = uniform(lit.vertex, "model")) == NULL ||
       (color_param = uniform(lit.vertex, "color")) == NULL || (light_param = uniform(lit.vertex, "light")) == NULL ||
-      (screen_param = uniform(sprite.vertex, "screen")) == NULL)
+      (screen_param = uniform(sprite.vertex, "screen")) == NULL ||
+      (kart_mvp_param = uniform(kartlit.vertex, "mvp")) == NULL ||
+      (kart_model_param = uniform(kartlit.vertex, "model")) == NULL ||
+      (kart_light_param = uniform(kartlit.vertex, "light")) == NULL)
     return -1;
 
-  if (lit_alloc(&track_buffer, SCENE_TRACK_VERTICES, "track") != 0 ||
-      lit_alloc(&body_buffer, SCENE_BOX_VERTICES, "kart body") != 0 ||
-      lit_alloc(&top_buffer, SCENE_BOX_VERTICES, "kart top") != 0)
-    return -1;
+  if (lit_alloc(&track_buffer, SCENE_TRACK_VERTICES, "track") != 0) return -1;
   if (scene_build_track(&track, track_buffer.vertices, SCENE_TRACK_VERTICES, ranges) < 0) {
     printf("kart: error the track does not fit its vertex buffer\n");
     return -1;
   }
-  scene_kart_body(body_buffer.vertices);
-  scene_kart_top(top_buffer.vertices);
   scene_light(light);
+
+  rsxProgramAttrib *kart_sampler = rsxFragmentProgramGetAttrib(kartlit.fragment, "texture");
+  if (kart_sampler == NULL) {
+    printf("kart: error no texture sampler in the kartlit fragment program\n");
+    return -1;
+  }
+  kart_texture_unit = (u8)kart_sampler->index;
 
   rsxProgramAttrib *sampler = rsxFragmentProgramGetAttrib(sprite.fragment, "texture");
   if (sampler == NULL) {
@@ -244,6 +291,7 @@ static int screen_init(void) {
       return -1;
     }
     t->count = 0;
+    t->portraits = 0;
   }
   screen_uniform[0] = 2.0f / (f32)video_width();
   screen_uniform[1] = -2.0f / (f32)video_height();
@@ -252,7 +300,8 @@ static int screen_init(void) {
   return 0;
 }
 
-static void set_font_texture(gcmContextData *context) {
+/* Binds a linear A8R8G8B8 texture to a unit, nearest filtering, clamped. */
+static void set_texture(gcmContextData *context, u8 unit, u32 offset, u32 width, u32 height) {
   gcmTexture tex;
   memset(&tex, 0, sizeof tex);
   tex.format = GCM_TEXTURE_FORMAT_A8R8G8B8 | GCM_TEXTURE_FORMAT_LIN;
@@ -267,17 +316,17 @@ static void set_font_texture(gcmContextData *context) {
                (GCM_TEXTURE_REMAP_COLOR_G << GCM_TEXTURE_REMAP_COLOR_G_SHIFT) |
                (GCM_TEXTURE_REMAP_COLOR_R << GCM_TEXTURE_REMAP_COLOR_R_SHIFT) |
                (GCM_TEXTURE_REMAP_COLOR_A << GCM_TEXTURE_REMAP_COLOR_A_SHIFT));
-  tex.width = (u16)font_texture.width;
-  tex.height = (u16)font_texture.height;
+  tex.width = (u16)width;
+  tex.height = (u16)height;
   tex.depth = 1;
   tex.location = GCM_LOCATION_RSX;
-  tex.pitch = font_texture.width * 4;
-  tex.offset = font_texture.offset;
-  rsxLoadTexture(context, texture_unit, &tex);
-  rsxTextureControl(context, texture_unit, GCM_TRUE, 0 << 8, 12 << 8, GCM_TEXTURE_MAX_ANISO_1);
-  rsxTextureFilter(context, texture_unit, 0, GCM_TEXTURE_NEAREST, GCM_TEXTURE_NEAREST, GCM_TEXTURE_CONVOLUTION_QUINCUNX);
-  rsxTextureWrapMode(context, texture_unit, GCM_TEXTURE_CLAMP_TO_EDGE, GCM_TEXTURE_CLAMP_TO_EDGE,
-                     GCM_TEXTURE_CLAMP_TO_EDGE, GCM_TEXTURE_UNSIGNED_REMAP_NORMAL, GCM_TEXTURE_ZFUNC_NEVER, 0);
+  tex.pitch = width * 4;
+  tex.offset = offset;
+  rsxLoadTexture(context, unit, &tex);
+  rsxTextureControl(context, unit, GCM_TRUE, 0 << 8, 12 << 8, GCM_TEXTURE_MAX_ANISO_1);
+  rsxTextureFilter(context, unit, 0, GCM_TEXTURE_NEAREST, GCM_TEXTURE_NEAREST, GCM_TEXTURE_CONVOLUTION_QUINCUNX);
+  rsxTextureWrapMode(context, unit, GCM_TEXTURE_CLAMP_TO_EDGE, GCM_TEXTURE_CLAMP_TO_EDGE, GCM_TEXTURE_CLAMP_TO_EDGE,
+                     GCM_TEXTURE_UNSIGNED_REMAP_NORMAL, GCM_TEXTURE_ZFUNC_NEVER, 0);
 }
 
 /* Binds a lit buffer: position (attribute 0) and normal (attribute 2), 24-byte vertices. The texcoord and colour
@@ -330,46 +379,76 @@ static int text_centred(sprite_vertex *out, int max, const char *s, int cx, int 
   return text_layout(out, max, s, (float)(cx - w / 2), (float)y, scale, rgba);
 }
 
-/* Every view's HUD, the countdown, the pause and race-over messages and the frame counter, into one buffer. */
+/* Adds text to t (nothing when it does not fit). */
+static void add_text(text_buffer *t, const char *s, int x, int y, int scale, const float rgba[4]) {
+  const int k = text_layout(t->vertices + t->count, TEXT_VERTICES - t->count, s, (float)x, (float)y, scale, rgba);
+  if (k > 0) t->count += k;
+}
+
+static void add_centred(text_buffer *t, const char *s, int cx, int y, int scale, const float rgba[4]) {
+  const int k = text_centred(t->vertices + t->count, TEXT_VERTICES - t->count, s, cx, y, scale, rgba);
+  if (k > 0) t->count += k;
+}
+
+/* Starts a frame's text buffer with one portrait quad per entry of tex at the given places and sizes. Portraits come
+ * first, so they are drawn first and text may lie over them. */
+static void begin_text(text_buffer *t, int n, const struct kart_texture *const tex[], const int x[], const int y[],
+                       int size) {
+  t->count = 0;
+  t->portraits = 0;
+  for (int i = 0; i < n && i < PORTRAITS; i++) {
+    if (sprite_quad(t->vertices + t->count, TEXT_VERTICES - t->count, (float)x[i], (float)y[i], (float)size,
+                    (float)size, 0.0f, 0.0f, 1.0f, 1.0f, white) != SPRITE_QUAD_VERTICES)
+      break;
+    t->count += SPRITE_QUAD_VERTICES;
+    t->portrait[t->portraits++] = tex[i];
+  }
+}
+
+static const struct kart_driver *driver_of(int p) { return &packs_drivers[choice[p]]; }
+
+/* Every view's HUD (portrait, driver name, lap, time, position), the countdown, the pause and race-over messages and
+ * the frame counter, into one buffer. */
 static void layout_text(text_buffer *t, const char *counter) {
-  int n = 0, k;
   char line[96], time[16];
+  const struct kart_texture *tex[PORTRAITS];
+  int px[PORTRAITS], py[PORTRAITS];
+  for (int p = 0; p < players; p++) {
+    tex[p] = &driver_of(p)->portrait;
+    px[p] = rects[p].x + 12;
+    py[p] = rects[p].y + 12;
+  }
+  begin_text(t, players, tex, px, py, HUD_PORTRAIT);
   for (int p = 0; p < players; p++) {
     const viewport_rect *r = &rects[p];
     const struct kart *kt = &race.karts[p];
     const int lap = kt->lap < 1 ? 1 : kt->lap > RACE_LAPS ? RACE_LAPS : kt->lap;
+    const int tx = r->x + 12 + HUD_PORTRAIT + 10, ty = r->y + 12;
     format_time(time, sizeof time, kt->finished ? kt->finish_time : race.timer);
+    snprintf(line, sizeof line, "P%d", p + 1);
+    add_text(t, line, tx, ty, 2, white);
+    add_text(t, driver_of(p)->name, tx + 4 * 16, ty, 2, driver_of(p)->color);
     if (kt->finished)
-      snprintf(line, sizeof line, "P%d  LAP %d/%d\nTIME %s\nFINISHED %s", p + 1, lap, RACE_LAPS, time,
-               ordinal(kt->place));
+      snprintf(line, sizeof line, "LAP %d/%d\nTIME %s\nFINISHED %s", lap, RACE_LAPS, time, ordinal(kt->place));
     else
-      snprintf(line, sizeof line, "P%d  LAP %d/%d\nTIME %s\nPOS %s", p + 1, lap, RACE_LAPS, time, ordinal(kt->place));
-    k = text_layout(t->vertices + n, TEXT_VERTICES - n, line, (float)(r->x + 12), (float)(r->y + 12), 2, white);
-    if (k > 0) n += k;
+      snprintf(line, sizeof line, "LAP %d/%d\nTIME %s\nPOS %s", lap, RACE_LAPS, time, ordinal(kt->place));
+    add_text(t, line, tx, ty + 20, 2, white);
     const int cx = r->x + r->w / 2, cy = r->y + r->h / 2;
     const int number = race_countdown_number(&race);
     if (number > 0) {
       snprintf(line, sizeof line, "%d", number);
-      k = text_centred(t->vertices + n, TEXT_VERTICES - n, line, cx, cy - 64, 8, yellow);
-      if (k > 0) n += k;
+      add_centred(t, line, cx, cy - 64, 8, yellow);
     } else if (race.state == RACE_RACING && race.timer < GO_SHOWN_TICKS) {
-      k = text_centred(t->vertices + n, TEXT_VERTICES - n, "GO", cx, cy - 64, 8, yellow);
-      if (k > 0) n += k;
+      add_centred(t, "GO", cx, cy - 64, 8, yellow);
     }
     if (race.state == RACE_OVER) {
-      k = text_centred(t->vertices + n, TEXT_VERTICES - n, "RACE OVER", cx, cy - 40, 3, yellow);
-      if (k > 0) n += k;
-      k = text_centred(t->vertices + n, TEXT_VERTICES - n, "START: RACE AGAIN", cx, cy, 2, white);
-      if (k > 0) n += k;
+      add_centred(t, "RACE OVER", cx, cy - 40, 3, yellow);
+      add_centred(t, "START: RACE AGAIN", cx, cy, 2, white);
     } else if (paused) {
-      k = text_centred(t->vertices + n, TEXT_VERTICES - n, "PAUSED", cx, cy - 40, 3, yellow);
-      if (k > 0) n += k;
+      add_centred(t, "PAUSED", cx, cy - 40, 3, yellow);
     }
   }
-  k = text_layout(t->vertices + n, TEXT_VERTICES - n, counter, (float)(video_width() - 13 * 16 - 12),
-                  (float)(video_height() - 28), 2, white);
-  if (k > 0) n += k;
-  t->count = n;
+  add_text(t, counter, video_width() - 13 * 16 - 12, video_height() - 28, 2, white);
 }
 
 static void draw_dividers(void) {
@@ -379,62 +458,9 @@ static void draw_dividers(void) {
   if (players == 3) video_clear_rect(rects[1].x, rects[2].y, w - rects[1].x, h - rects[2].y, SCENE_DIVIDER);
 }
 
-/* One frame: clears; per player the flat layers (no depth test, in order) and the karts (depth test); the dividers;
- * the text. The text goes into the buffer of this frame's colour buffer, which the RSX finished reading two frames
- * ago (video_flip waits for the previous flip). */
-static void draw_frame(const char *counter, int buffer, int alpha) {
-  gcmContextData *context = video_context();
-  text_buffer *t = &texts[buffer];
-  layout_text(t, counter);
-  kart_pose poses[RACE_MAX_KARTS];
-  for (int i = 0; i < race.karts_count; i++) poses[i] = pose(i, alpha);
-  const mat4 identity = mat4_identity();
-
-  video_begin_frame();
-  video_clear_screen(SCENE_SKY);
-  video_clear_depth();
-  rsxLoadVertexProgram(context, lit.vertex, lit.vertex_ucode);
-  rsxLoadFragmentProgramLocation(context, lit.fragment, lit.fragment_offset, GCM_LOCATION_RSX);
-  rsxSetVertexProgramParameter(context, lit.vertex, light_param, light);
-
-  for (int p = 0; p < players; p++) {
-    video_set_viewport(rects[p].x, rects[p].y, rects[p].w, rects[p].h);
-    const mat4 view_proj = scene_camera(poses[p].x, poses[p].z, poses[p].heading, viewport_aspect(&rects[p]));
-
-    /* The ground, the asphalt, the kerbs and the finish line, each over the one before. */
-    rsxSetDepthTestEnable(context, GCM_FALSE);
-    rsxSetDepthWriteEnable(context, GCM_FALSE);
-    bind_lit(context, &track_buffer);
-    rsxSetVertexProgramParameter(context, lit.vertex, mvp_param, view_proj.m);
-    rsxSetVertexProgramParameter(context, lit.vertex, model_param, identity.m);
-    for (int l = 0; l < SCENE_LAYERS; l++) {
-      if (ranges[l].count == 0) continue;
-      rsxSetVertexProgramParameter(context, lit.vertex, color_param, scene_layer_colors[l]);
-      rsxDrawVertexArray(context, GCM_TYPE_TRIANGLES, (u32)ranges[l].first, (u32)ranges[l].count);
-    }
-
-    /* The karts, with depth. */
-    rsxSetDepthTestEnable(context, GCM_TRUE);
-    rsxSetDepthFunc(context, GCM_LESS);
-    rsxSetDepthWriteEnable(context, GCM_TRUE);
-    for (int part = 0; part < 2; part++) {
-      bind_lit(context, part == 0 ? &body_buffer : &top_buffer);
-      for (int i = 0; i < race.karts_count; i++) {
-        const mat4 model = scene_kart_model(poses[i].x, poses[i].z, poses[i].heading);
-        const mat4 mvp = mat4_mul(view_proj, model);
-        rsxSetVertexProgramParameter(context, lit.vertex, mvp_param, mvp.m);
-        rsxSetVertexProgramParameter(context, lit.vertex, model_param, model.m);
-        rsxSetVertexProgramParameter(context, lit.vertex, color_param,
-                                     part == 0 ? scene_kart_colors[i] : scene_kart_top_colors[i]);
-        rsxDrawVertexArray(context, GCM_TYPE_TRIANGLES, 0, SCENE_BOX_VERTICES);
-      }
-    }
-  }
-  video_reset_viewport();
-  draw_dividers();
-
-  /* The text: depth off, blending on, the sprite programs, texture and attributes (the normal moved onto the text's
-   * own vertices). */
+/* The text pass: depth off, blending on, the sprite programs and attributes (the normal moved onto the text's own
+ * vertices); the portrait quads, each with its own texture, then the text with the font. */
+static void draw_text(gcmContextData *context, const text_buffer *t) {
   rsxSetDepthTestEnable(context, GCM_FALSE);
   rsxSetDepthWriteEnable(context, GCM_FALSE);
   rsxSetBlendEnable(context, GCM_TRUE);
@@ -451,11 +477,132 @@ static void draw_frame(const char *counter, int buffer, int alpha) {
   rsxLoadVertexProgram(context, sprite.vertex, sprite.vertex_ucode);
   rsxSetVertexProgramParameter(context, sprite.vertex, screen_param, screen_uniform);
   rsxLoadFragmentProgramLocation(context, sprite.fragment, sprite.fragment_offset, GCM_LOCATION_RSX);
-  set_font_texture(context);
   rsxInvalidateVertexCache(context);
-  if (t->count > 0) rsxDrawVertexArray(context, GCM_TYPE_TRIANGLES, 0, (u32)t->count);
+  for (int i = 0; i < t->portraits; i++) {
+    const struct kart_texture *pt = t->portrait[i];
+    set_texture(context, texture_unit, pt->offset, pt->width, pt->height);
+    rsxDrawVertexArray(context, GCM_TYPE_TRIANGLES, (u32)(i * SPRITE_QUAD_VERTICES), SPRITE_QUAD_VERTICES);
+  }
+  const int first = t->portraits * SPRITE_QUAD_VERTICES;
+  set_texture(context, texture_unit, font_texture.offset, font_texture.width, font_texture.height);
+  if (t->count > first) rsxDrawVertexArray(context, GCM_TYPE_TRIANGLES, (u32)first, (u32)(t->count - first));
   rsxSetBlendEnable(context, GCM_FALSE);
 }
+
+/* One kart: its driver's mesh and texture from packs.c, with the kartlit programs (already loaded). One 32-byte
+ * .pmsh vertex: position (attribute 0, offset 0), normal (attribute 2, offset 12), UV (attribute 8, offset 24); the
+ * colour attribute the text pass uses is pointed at the same vertex (16 bytes, inside it). */
+static void draw_kart(gcmContextData *context, const struct kart_driver *d, const mat4 *mvp, const mat4 *model) {
+  rsxBindVertexArrayAttrib(context, GCM_VERTEX_ATTRIB_POS, 0, d->vertex_offset, PACK_VERTEX_STRIDE, 3,
+                           GCM_VERTEX_DATA_TYPE_F32, GCM_LOCATION_RSX);
+  rsxBindVertexArrayAttrib(context, GCM_VERTEX_ATTRIB_NORMAL, 0, d->vertex_offset + 12, PACK_VERTEX_STRIDE, 3,
+                           GCM_VERTEX_DATA_TYPE_F32, GCM_LOCATION_RSX);
+  rsxBindVertexArrayAttrib(context, GCM_VERTEX_ATTRIB_TEX0, 0, d->vertex_offset + 24, PACK_VERTEX_STRIDE, 2,
+                           GCM_VERTEX_DATA_TYPE_F32, GCM_LOCATION_RSX);
+  rsxBindVertexArrayAttrib(context, GCM_VERTEX_ATTRIB_COLOR0, 0, d->vertex_offset, PACK_VERTEX_STRIDE, 4,
+                           GCM_VERTEX_DATA_TYPE_F32, GCM_LOCATION_RSX);
+  set_texture(context, kart_texture_unit, d->texture.offset, d->texture.width, d->texture.height);
+  rsxSetVertexProgramParameter(context, kartlit.vertex, kart_mvp_param, mvp->m);
+  rsxSetVertexProgramParameter(context, kartlit.vertex, kart_model_param, model->m);
+  rsxDrawIndexArray(context, GCM_TYPE_TRIANGLES, d->index_offset, d->index_count, GCM_INDEX_TYPE_16B,
+                    GCM_LOCATION_RSX);
+}
+
+/* One frame: clears; per player the flat layers (no depth test, in order) and the karts (depth test); the dividers;
+ * the text. The text goes into the buffer of this frame's colour buffer, which the RSX finished reading two frames
+ * ago (video_flip waits for the previous flip). */
+static void draw_frame(const char *counter, int buffer, int alpha) {
+  gcmContextData *context = video_context();
+  text_buffer *t = &texts[buffer];
+  layout_text(t, counter);
+  kart_pose poses[RACE_MAX_KARTS];
+  for (int i = 0; i < race.karts_count; i++) poses[i] = pose(i, alpha);
+  const mat4 identity = mat4_identity();
+
+  video_begin_frame();
+  video_clear_screen(SCENE_SKY);
+  video_clear_depth();
+
+  for (int p = 0; p < players; p++) {
+    video_set_viewport(rects[p].x, rects[p].y, rects[p].w, rects[p].h);
+    const mat4 view_proj = scene_camera(poses[p].x, poses[p].z, poses[p].heading, viewport_aspect(&rects[p]));
+
+    /* The ground, the asphalt, the kerbs and the finish line, each over the one before. */
+    rsxLoadVertexProgram(context, lit.vertex, lit.vertex_ucode);
+    rsxLoadFragmentProgramLocation(context, lit.fragment, lit.fragment_offset, GCM_LOCATION_RSX);
+    rsxSetVertexProgramParameter(context, lit.vertex, light_param, light);
+    rsxSetDepthTestEnable(context, GCM_FALSE);
+    rsxSetDepthWriteEnable(context, GCM_FALSE);
+    bind_lit(context, &track_buffer);
+    rsxSetVertexProgramParameter(context, lit.vertex, mvp_param, view_proj.m);
+    rsxSetVertexProgramParameter(context, lit.vertex, model_param, identity.m);
+    for (int l = 0; l < SCENE_LAYERS; l++) {
+      if (ranges[l].count == 0) continue;
+      rsxSetVertexProgramParameter(context, lit.vertex, color_param, scene_layer_colors[l]);
+      rsxDrawVertexArray(context, GCM_TYPE_TRIANGLES, (u32)ranges[l].first, (u32)ranges[l].count);
+    }
+
+    /* The karts, with depth: each driver's mesh and texture. */
+    rsxSetDepthTestEnable(context, GCM_TRUE);
+    rsxSetDepthFunc(context, GCM_LESS);
+    rsxSetDepthWriteEnable(context, GCM_TRUE);
+    rsxLoadVertexProgram(context, kartlit.vertex, kartlit.vertex_ucode);
+    rsxLoadFragmentProgramLocation(context, kartlit.fragment, kartlit.fragment_offset, GCM_LOCATION_RSX);
+    rsxSetVertexProgramParameter(context, kartlit.vertex, kart_light_param, light);
+    for (int i = 0; i < race.karts_count; i++) {
+      const mat4 model = scene_kart_model(poses[i].x, poses[i].z, poses[i].heading);
+      const mat4 mvp = mat4_mul(view_proj, model);
+      draw_kart(context, driver_of(i), &mvp, &model);
+    }
+  }
+  video_reset_viewport();
+  draw_dividers();
+  draw_text(context, t);
+}
+
+#ifndef KART_REPLAY
+/* The driver select: one panel per player, in its view, with the portrait, "< name >" in the driver's colour, the
+ * pack's name, the driver's number of all, and whether the player has confirmed. */
+static void layout_select(text_buffer *t, const char *counter) {
+  char line[64];
+  const struct kart_texture *tex[PORTRAITS];
+  int px[PORTRAITS], py[PORTRAITS], top[PORTRAITS];
+  for (int p = 0; p < players; p++) {
+    const viewport_rect *r = &rects[p];
+    top[p] = r->y + (r->h > 340 ? (r->h - 340) / 2 : 4);
+    tex[p] = &driver_of(p)->portrait;
+    px[p] = r->x + r->w / 2 - SELECT_PORTRAIT / 2;
+    py[p] = top[p] + 40;
+  }
+  begin_text(t, players, tex, px, py, SELECT_PORTRAIT);
+  for (int p = 0; p < players; p++) {
+    const viewport_rect *r = &rects[p];
+    const struct kart_driver *d = driver_of(p);
+    const int cx = r->x + r->w / 2, y = top[p];
+    snprintf(line, sizeof line, "PLAYER %d", p + 1);
+    add_centred(t, line, cx, y, 3, white);
+    snprintf(line, sizeof line, "< %s >", d->name);
+    add_centred(t, line, cx, y + 40 + SELECT_PORTRAIT + 12, 3, d->color);
+    add_centred(t, packs_list[d->pack].name, cx, y + 40 + SELECT_PORTRAIT + 48, 2, white);
+    snprintf(line, sizeof line, "DRIVER %d/%d", choice[p] + 1, packs_driver_count);
+    add_centred(t, line, cx, y + 40 + SELECT_PORTRAIT + 72, 2, white);
+    if (ready[p]) add_centred(t, "READY  CIRCLE: CHANGE", cx, y + 40 + SELECT_PORTRAIT + 108, 2, yellow);
+    else add_centred(t, "CROSS: READY", cx, y + 40 + SELECT_PORTRAIT + 108, 2, white);
+  }
+  add_text(t, counter, video_width() - 13 * 16 - 12, video_height() - 28, 2, white);
+}
+
+static void draw_select(const char *counter, int buffer) {
+  gcmContextData *context = video_context();
+  text_buffer *t = &texts[buffer];
+  layout_select(t, counter);
+  video_begin_frame();
+  video_clear_screen(SELECT_BACKGROUND);
+  video_clear_depth();
+  draw_dividers();
+  draw_text(context, t);
+}
+#endif
 
 /* Each player's sound pan: the side of the screen its view is on. */
 static int pan_of(int p) {
@@ -515,10 +662,14 @@ static void start_race(int n, const int map[RACE_MAX_KARTS]) {
   set_layout(n);
   paused = 0;
   printf("kart: players %d\n", n);
+#ifndef KART_REPLAY
+  for (int p = 0; p < n; p++)
+    printf("kart: player %d drives %s (%s)\n", p + 1, driver_of(p)->name, packs_list[driver_of(p)->pack].name);
+#endif
   fflush(stdout);
 }
 
-#ifndef KART_REPLAY
+#ifdef KART_PADS
 /* The connected pads, in order, as players (pad 1 alone when none is connected), into map; returns how many. Only
  * counts: pad_of changes in start_race. */
 static int choose_players(int map[RACE_MAX_KARTS]) {
@@ -558,6 +709,61 @@ static struct kart_input pad_input(const struct input_player *pl) {
   if (steer > 127) steer = 127;
   in.steer = (int8_t)steer;
   return in;
+}
+
+/* Starts the driver select with the connected pads in order (pad 1 alone when none), each player on its last
+ * choice, nobody confirmed. */
+static void begin_select(void) {
+  int map[RACE_MAX_KARTS];
+  const int n = choose_players(map);
+  for (int p = 0; p < RACE_MAX_KARTS; p++) {
+    pad_of[p] = p < n ? map[p] : 0;
+    ready[p] = 0;
+  }
+  for (int i = 0; i < INPUT_PLAYERS; i++) stick_dir[i] = 0;
+  players = n;
+  set_layout(n);
+  paused = 0;
+  selecting = 1;
+}
+
+/* -1 or 1 when pad i's stick has just moved left or right past STICK_EDGE, else 0. */
+static int stick_press(int i) {
+  const int dir = pads[i].lx < -STICK_EDGE ? -1 : pads[i].lx > STICK_EDGE ? 1 : 0;
+  const int edge = dir != 0 && dir != stick_dir[i] ? dir : 0;
+  stick_dir[i] = dir;
+  return edge;
+}
+
+/* One frame of the select: pads that connect join with the first driver (as during the countdown, no player moves
+ * to another pad or view); left and right change the driver across all packs, Cross confirms, Circle un-confirms.
+ * Returns 1 when every player has confirmed. */
+static int select_step(void) {
+  int map[RACE_MAX_KARTS];
+  const int n = join_players(map);
+  if (n > players || (n == players && map[0] != pad_of[0])) {
+    for (int p = 0; p < n; p++) {
+      if (p >= players) {
+        choice[p] = 0;
+        ready[p] = 0;
+      }
+      pad_of[p] = map[p];
+    }
+    players = n;
+    set_layout(n);
+  }
+  int all = players > 0;
+  for (int p = 0; p < players; p++) {
+    const struct input_player *pl = &pads[pad_of[p]];
+    int move = stick_press(pad_of[p]);
+    if (pl->pressed & INPUT_LEFT) move = -1;
+    if (pl->pressed & INPUT_RIGHT) move = 1;
+    if (!ready[p] && move != 0) choice[p] = (choice[p] + move + packs_driver_count) % packs_driver_count;
+    if (pl->pressed & INPUT_CROSS) ready[p] = 1;
+    if (pl->pressed & INPUT_CIRCLE) ready[p] = 0;
+    if (!ready[p]) all = 0;
+  }
+  return all;
 }
 #endif
 
@@ -601,15 +807,28 @@ int main(void) {
     fflush(stdout);
     sysProcessExit(1);
   }
-  if (video_init("kart") != 0 || screen_init() != 0) {
+  if (video_init("kart") != 0 || screen_init() != 0 || packs_load_default(default_kpk, default_kpk_size) != 0) {
     fflush(stdout);
     sysProcessExit(1);
   }
+#ifdef KART_PACKS_TEST
+  packs_test_setup(pack_test_kpk, (uint32_t)pack_test_kpk_size);
+#endif
+#ifndef KART_REPLAY
+  packs_scan();
+  packs_print();
+#endif
+#ifdef KART_PACKS_TEST
+  packs_test_cleanup();
+  printf("kart: test folders left %d\n", packs_test_left());
+#endif
+  /* Player p starts on driver p (the default pack's four karts in 017's colours). */
+  for (int p = 0; p < RACE_MAX_KARTS; p++) choice[p] = p % packs_driver_count;
   make_sounds();
 #ifdef KART_REPLAY
   audio_ring_init(&sim_ring, SIM_BLOCKS, SIM_LEAD);
   printf("kart: audio simulated\n");
-#else
+#elif !defined(KART_PACKS_TEST)
   const int audio = audio_open(&mixer) == 0;
   if (audio) printf("kart: audio port open\n");
 #endif
@@ -626,13 +845,19 @@ int main(void) {
   replay_start(&replay, replay1, (int32_t)(sizeof replay1 / sizeof replay1[0]));
   pad_read(pads);
   start_race(4, NULL);
+#elif defined(KART_PACKS_TEST)
+  /* A scripted select: 4 players, whatever pads there are. */
+  pad_read(pads);
+  for (int p = 0; p < RACE_MAX_KARTS; p++) {
+    pad_of[p] = p;
+    ready[p] = 0;
+  }
+  players = RACE_MAX_KARTS;
+  set_layout(players);
+  selecting = 1;
 #else
   pad_read(pads);
-  {
-    int map[RACE_MAX_KARTS];
-    const int n = choose_players(map);
-    start_race(n, map);
-  }
+  begin_select();
 #endif
 
   const u64 freq = sysGetTimebaseFrequency();
@@ -656,32 +881,53 @@ int main(void) {
       tick(replay_inputs(&replay, race.tick));
     const int alpha = 0;
     sim_pump(frames);
+#elif defined(KART_PACKS_TEST)
+    /* Everyone confirms the first driver after a few frames of the select; the race is drawn but never run. */
+    if (selecting && frames == PACKS_TEST_SELECT_FRAMES) {
+      for (int p = 0; p < players; p++) {
+        choice[p] = 0;
+        ready[p] = 1;
+      }
+      selecting = 0;
+      start_race(players, pad_of);
+    }
+    if (frames == PACKS_TEST_SELECT_FRAMES + PACKS_TEST_RACE_FRAMES) break;
+    if (!selecting) {
+      const struct kart_input none[RACE_MAX_KARTS] = {{0, 0, 0}, {0, 0, 0}, {0, 0, 0}, {0, 0, 0}};
+      tick(none); /* one countdown tick a frame: no GO, no TTY line */
+    }
+    const int alpha = 0;
 #else
-    int start_pressed = 0;
-    for (int p = 0; p < INPUT_PLAYERS; p++)
-      if ((pads[p].pressed & INPUT_START) && !(pads[p].held & INPUT_SELECT)) start_pressed = 1;
+    const int steps = fixedstep_advance(&step, now_us(freq));
     int map[RACE_MAX_KARTS];
-    if (start_pressed) {
-      if (race.state == RACE_OVER) {
-        const int n = choose_players(map);
-        start_race(n, map);
-      } else {
-        paused = !paused;
+    if (selecting) {
+      /* The select: logic ticks are not run (the steps are dropped), so the race starts with no backlog. */
+      if (select_step()) {
+        selecting = 0;
+        start_race(players, pad_of);
+      }
+    } else {
+      int start_pressed = 0;
+      for (int p = 0; p < INPUT_PLAYERS; p++)
+        if ((pads[p].pressed & INPUT_START) && !(pads[p].held & INPUT_SELECT)) start_pressed = 1;
+      if (start_pressed) {
+        if (race.state == RACE_OVER) begin_select();
+        else paused = !paused;
       }
     }
-    /* Pads that connect during the countdown join after the players already in; a pad that drops changes nothing
-     * until the next race; pads that connect after GO wait for the next race. */
-    if (race.state == RACE_COUNTDOWN && !paused) {
+    /* Pads that connect during the countdown join after the players already in, with the first driver; a pad that
+     * drops changes nothing until the next race; pads that connect after GO wait for the next race. */
+    if (!selecting && race.state == RACE_COUNTDOWN && !paused) {
       const int n = join_players(map);
       if (n > players || (n == players && map[0] != pad_of[0])) {
         const int32_t countdown = race.countdown, ticks = race.tick;
+        for (int p = players; p < n; p++) choice[p] = 0;
         start_race(n, map);
         race.countdown = countdown;
         race.tick = ticks;
       }
     }
-    const int steps = fixedstep_advance(&step, now_us(freq));
-    if (!paused) {
+    if (!paused && !selecting) {
       for (int s = 0; s < steps; s++) {
         struct kart_input inputs[RACE_MAX_KARTS];
         for (int p = 0; p < RACE_MAX_KARTS; p++) {
@@ -696,7 +942,11 @@ int main(void) {
 #endif
 
     counter_text(counter, sizeof counter, recent_sum, freq, recent_count);
-    draw_frame(counter, (int)(frames % TEXT_BUFFERS), alpha);
+#ifndef KART_REPLAY
+    if (selecting) draw_select(counter, (int)(frames % TEXT_BUFFERS));
+    else
+#endif
+      draw_frame(counter, (int)(frames % TEXT_BUFFERS), alpha);
     video_flip();
     const u64 now = __gettime(), dt = now - last_flip;
     last_flip = now;
@@ -713,7 +963,7 @@ int main(void) {
       fflush(stdout);
     }
     if (window == TIME_WINDOW) {
-#ifndef KART_REPLAY
+#if !defined(KART_REPLAY) && !defined(KART_PACKS_TEST)
       printf("kart: frame time avg %llu us over %u frames, dropped %llu\n",
              (unsigned long long)(window_ticks * 1000000ull / (freq * window)), (unsigned)window,
              (unsigned long long)step.dropped);
@@ -733,12 +983,12 @@ int main(void) {
 #endif
   }
 
-#ifndef KART_REPLAY
+#if !defined(KART_REPLAY) && !defined(KART_PACKS_TEST)
   printf("kart: dropped %llu\n", (unsigned long long)step.dropped);
 #endif
   printf("kart: done after %u frames\n", (unsigned)frames);
   video_finish();
-#ifndef KART_REPLAY
+#if !defined(KART_REPLAY) && !defined(KART_PACKS_TEST)
   audio_close();
 #endif
   sysUtilUnregisterCallback(0);

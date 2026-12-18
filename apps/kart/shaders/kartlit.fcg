@@ -1,0 +1,9 @@
+// Kart Racer's textured lit fragment shader, written for this project (ticket 018): the kart's texel at the UV times
+// the light factor from the vertex shader, opaque.
+float4 main(float2 texcoord : TEXCOORD0,
+            float4 color : COLOR,
+            uniform sampler2D texture) : COLOR
+{
+  float4 t = tex2D(texture, texcoord);
+  return float4(t.rgb * color.rgb, 1.0f);
+}

@@ -1,5 +1,6 @@
-# Kart Racer, built with PSL1GHT (source tools/ps3dev-env.sh first).
-#   make            kart.self (compiles Split-Screen's Cg shaders, apps/split/shaders, in place with cgcomp)
+# Kart Racer, built with PSL1GHT (source tools/ps3dev-env.sh first) and Python 3.
+#   make            kart.self (compiles Split-Screen's Cg shaders, apps/split/shaders, in place with cgcomp, and Kart
+#                   Racer's own, shaders/)
 #   make pkg        kart.pkg and kart.gnpdrm.pkg
 #   make clean
 # Another Makefile can include this one (tests/ps3-emulator/kart_frames does): sources are found from this file's own
@@ -13,6 +14,11 @@
 # players at 8 ticks a frame instead of reading pads, simulates the audio port, prints the race hash and exits at
 # the race's end (see source/main.c). Its title is "Kart Racer Replay", with the same APPID, so installing one
 # package replaces the other. Run make clean before building with another value.
+# KART_PACKS_TEST=1 builds the emulator lane's packs test (tests/ps3-emulator/kart_packs_frames): it makes its own
+# pack folders under /dev_hdd0/game, scans them, prints the packs, confirms the first driver for 4 players, draws a
+# few frames, removes its folders and exits.
+# The default pack (assets/packs/default) is built into build/default.kpk with python3 -B tools/make-pack.py and
+# linked in with bin2o (default_kpk, default_kpk_size; header default_kpk.h).
 #---------------------------------------------------------------------------------
 # Clear the implicit built in rules
 #---------------------------------------------------------------------------------
@@ -37,7 +43,9 @@ TARGET		:=	$(notdir $(CURDIR))
 BUILD		:=	build
 SOURCES		:=	$(KART_DIR)/source $(KART_DIR)/../../game/kart/src $(KART_DIR)/../../engine/src \
 				$(KART_DIR)/../../engine/ps3 $(KART_DIR)/../../engine/ps3/extra
-SHADERS		:=	$(KART_DIR)/../split/shaders
+SHADERS		:=	$(KART_DIR)/../split/shaders $(KART_DIR)/shaders
+PACK_DIR	:=	$(KART_DIR)/../../assets/packs/default
+MAKE_PACK	:=	$(KART_DIR)/../../tools/make-pack.py
 INCLUDES	:=	$(KART_DIR)/source $(KART_DIR)/../../game/kart/include $(KART_DIR)/../../tests/kart \
 				$(KART_DIR)/../../engine/include $(KART_DIR)/../../engine/ps3 $(KART_DIR)/../../engine/ps3/extra
 
@@ -49,6 +57,11 @@ KART_REPLAY ?=
 ifneq ($(strip $(KART_REPLAY)),)
 TESTFLAGS	:=	-DKART_REPLAY=1
 TITLE		:=	Kart Racer Replay
+endif
+KART_PACKS_TEST ?=
+ifneq ($(strip $(KART_PACKS_TEST)),)
+TESTFLAGS	:=	-DKART_PACKS_TEST=1
+TITLE		:=	Kart Racer Packs Test
 endif
 
 #---------------------------------------------------------------------------------
@@ -101,9 +114,11 @@ export LD	:=	$(CC)
 # Shader objects first: building each one (bin2o in the SDK's data_rules) also writes the header the C code
 # includes, <name>_vpo.h or <name>_fpo.h.
 export OFILES_SHADERS	:=	$(VPOFILES:=.o) $(FPOFILES:=.o)
+# The default pack, built from assets/packs/default into the build folder, then linked in (bin2o).
+export OFILES_DATA	:=	default.kpk.o
 export OFILES_SOURCES	:=	$(CFILES:.c=.o)
-export OFILES	:=	$(OFILES_SHADERS) $(OFILES_SOURCES)
-export HFILES	:=	$(addsuffix .h,$(subst .,_,$(VPOFILES) $(FPOFILES)))
+export OFILES	:=	$(OFILES_SHADERS) $(OFILES_DATA) $(OFILES_SOURCES)
+export HFILES	:=	$(addsuffix .h,$(subst .,_,$(VPOFILES) $(FPOFILES))) default_kpk.h
 
 #---------------------------------------------------------------------------------
 # build a list of include paths
@@ -157,6 +172,17 @@ $(OFILES_SOURCES) : $(HFILES)
 %_vpo.h: %.vpo.o
 	@test -f $@
 %_fpo.h: %.fpo.o
+	@test -f $@
+
+# The default pack: made by tools/make-pack.py (python3 -B, so no __pycache__ is written in the repo), linked in
+# with bin2o, which also writes default_kpk.h.
+default.kpk: $(wildcard $(PACK_DIR)/*) $(MAKE_PACK) $(KART_DIR)/../../tools/assetc.py
+	@echo $(notdir $@)
+	@python3 -B $(MAKE_PACK) $(PACK_DIR) $@
+%.kpk.o: %.kpk
+	@echo $(notdir $<)
+	@$(bin2o)
+default_kpk.h: default.kpk.o
 	@test -f $@
 
 -include $(DEPENDS)
