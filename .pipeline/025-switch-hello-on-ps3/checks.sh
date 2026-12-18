@@ -45,13 +45,14 @@ grep -q 'nxhello' "$L/ps3.log" && bad "the ps3-emulator lane runs an nxhello tes
 
 # 3. The build without devkitPro fails with a message naming the volume; the package builds with it
 REPO=$PWD
+before=$(git status --porcelain --untracked-files=all --ignored apps/nxhello)
 for d in novol pkg; do mkdir -p "$L/$d" && printf 'include %s/apps/nxhello/Makefile\n' "$REPO" > "$L/$d/Makefile"; done
 ( source tools/ps3dev-env.sh > /dev/null 2>&1; cd "$L/novol" && DEVKITPRO=/nonexistent make > "$L/novol.log" 2>&1 ) \
   && bad "make in apps/nxhello succeeded without devkitPro"
 grep -q 'devkitpro-opt' "$L/novol.log" || bad "make without devkitPro does not name the devkitpro-opt volume (log: $L/novol.log)"
 ( source tools/ps3dev-env.sh > /dev/null 2>&1; cd "$L/pkg" && make pkg > "$L/pkg.log" 2>&1 ) || bad "make pkg failed (log: $L/pkg.log)"
 ls "$L/pkg"/*.pkg > /dev/null 2>&1 || bad "make pkg made no package"
-test -z "$(git status --porcelain --untracked-files=all apps/nxhello)" || bad "building apps/nxhello wrote files in the repo"
+test "$(git status --porcelain --untracked-files=all --ignored apps/nxhello)" = "$before" || bad "building apps/nxhello wrote files in the repo"
 
 # 4. The reference script draws the committed image
 python3 tools/nxhello-reference.py draw "$L/ref.png" > "$L/ref.log" 2>&1 || bad "nxhello-reference.py draw failed (log: $L/ref.log)"
