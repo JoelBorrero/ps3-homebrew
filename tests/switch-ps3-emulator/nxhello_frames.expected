@@ -1,0 +1,4 @@
+hello from libnx
+press + to exit
+[4;1Hframe 0[4;1Hframe 1[4;1Hframe 2
+nxhello: done after 3 frames

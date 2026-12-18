@@ -109,6 +109,7 @@ translated into C, and `qemu-aarch64` is the oracle for their output: see [trans
 ## Switch homebrew toolchain
 
 devkitA64 and libnx are not installed here. devkitPro's servers answer 403 to this cloud machine and its Docker image
-is rate-limited on Docker Hub (see Hosts). The owner split that out of ticket 004 into a later ticket, needed only by
-ticket 024; tickets 020 to 023 use plain ARM64 Linux programs, built as above. Its route is decided in that ticket.
-The three devkitPro hosts added to the environment for this ticket can be removed.
+is rate-limited on Docker Hub (see Hosts). Ticket 005 builds libnx programs instead with devkitPro's Docker image,
+pinned by digest, on the owner's Mac: `bash tools/switch-build.sh <dir>`. The route, versions, what a cloud agent can
+do and what the ELF looks like are in [switch-toolchain.md](switch-toolchain.md). Tickets 020 to 023 use plain ARM64
+Linux programs, built as above.
