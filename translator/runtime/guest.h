@@ -147,6 +147,19 @@ void rt_nx_padInitializeWithMask(guest_cpu *cpu, uint64_t at);
 void rt_nx_padUpdate(guest_cpu *cpu, uint64_t at);
 void rt_nx_appletMainLoop(guest_cpu *cpu, uint64_t at);
 
+/* The host hooks (ticket 025; docs/translator.md, "Host hooks (025)"): what the platform does for the libnx
+ * wrappers. nx.c defines them as the lanes' behaviour (the scripted pad, always running, no output) unless
+ * RT_NX_HOST_HOOKS is defined, in which case the program that includes runtime.c defines them (apps/nxhello). */
+uint64_t rt_nx_host_buttons(void); /* the Switch button bits (HidNpadButton) held at this padUpdate */
+int rt_nx_host_running(void);      /* appletMainLoop's result: 0 once the platform asks the program to quit */
+void rt_nx_host_present(void);     /* consoleUpdate: show what the program wrote */
+void rt_nx_host_exit(void);        /* consoleExit */
+
+/* The output hook (ticket 025): NULL by default. When set, every byte the runtime writes for the guest's stdout
+ * (the write system call on fd 1, and the C library wrappers when they write to stdout) is also passed to it, in
+ * order, after it has gone to the host's stdout. */
+extern void (*rt_out_hook)(const unsigned char *bytes, size_t len);
+
 /* A host pointer to guest bytes [addr, addr+len), len >= 1, or NULL when they are not all in the arena. One base
  * and bound check; unsigned arithmetic, so addresses that wrap around 2^64 are outside too. */
 static inline unsigned char *rt_ptr(uint64_t addr, uint64_t len)

@@ -33,6 +33,7 @@ The checks are the test lanes. A plan names the lanes its ticket must pass, in i
 | Switch host | `switch-host` | Agents, in the lanes container with devkitPro's volume (see [docs/switch-toolchain.md](docs/switch-toolchain.md)): the host's `gcc` | `HOST_TESTS_DIR=tests/switch-host bash tools/host-lane.sh` |
 | Big-endian | `big-endian` | Agents: 64-bit PowerPC GCC and QEMU user mode | `bash tools/big-endian-lane.sh` |
 | PS3 emulator | `ps3-emulator` | Agents: RPCS3 headless with HLE libraries (see [docs/rpcs3.md](docs/rpcs3.md)); the owner for anything visual | `bash tools/ps3-emulator-lane.sh` |
+| Switch PS3 emulator | `switch-ps3-emulator` | Agents, in the lanes container with `ps3dev-opt` and devkitPro's volume (see [docs/nxhello.md](docs/nxhello.md)): RPCS3 headless, as `ps3-emulator` | `PS3_TESTS_DIR=tests/switch-ps3-emulator bash tools/ps3-emulator-lane.sh` |
 | Real PS3 | `real-ps3` | The owner, on a PS3 running HEN | a checklist in each plan, first in 010 |
 
 - `lanes:` is a comma-separated list of those names, or `none` for a ticket with no code.

@@ -591,6 +591,9 @@ wrappers, which write to the host's `stdout`. The libnx wrappers do only what th
   its loop on the 4th;
 - `appletMainLoop` returns 1.
 
+Since ticket 025 the pad script and `appletMainLoop`'s result come from the runtime's default host hooks, and
+`consoleUpdate` and `consoleExit` call hooks that do nothing by default (see "Host hooks (025)").
+
 `python3 translator/recomp.py --nx-list` prints the list; it must equal the lines below.
 
 <!-- nx-list -->
@@ -615,13 +618,36 @@ the ELF's debug paths and build id differ from run to run, but the translated co
 generated C compiles with `ppu-gcc -std=c11 -O2 -Wall -Wextra -Werror` (ticket 024's `checks.sh`); the big-endian
 lane and the PS3 come in 025.
 
+## Host hooks (025)
+
+Ticket 025 runs the hello world on the PS3 (`apps/nxhello`, see [nxhello.md](nxhello.md)). The libnx wrappers in
+`nx.c` no longer decide the platform's behaviour themselves; they call four host hooks declared in `guest.h`:
+
+| Hook | Called by | Default (the lanes) |
+|---|---|---|
+| `uint64_t rt_nx_host_buttons(void)` | `padUpdate`: the Switch button bits for `buttons_cur` | the scripted pad: 0 for the first 3 calls, `HidNpadButton_Plus` from the 4th on |
+| `int rt_nx_host_running(void)` | `appletMainLoop`: its result, as 1 or 0 | 1 |
+| `void rt_nx_host_present(void)` | `consoleUpdate` | nothing |
+| `void rt_nx_host_exit(void)` | `consoleExit` | nothing |
+
+Unless `RT_NX_HOST_HOOKS` is defined, `nx.c` defines the defaults, so 024's `switch-host` test is unchanged. A
+program that defines `RT_NX_HOST_HOOKS` before including `runtime.c` defines the four hooks itself
+(`apps/nxhello/source/guest.c` and `main.c`).
+
+**The output hook.** `rt_out_hook`, a function pointer `void (*)(const unsigned char *bytes, size_t len)` defined in
+`runtime.c`, is NULL by default, which changes nothing. When it is set, every byte the runtime writes for the
+guest's stdout also goes to it, in order, after it has been written to the host's stdout: the `write` system call on
+fd 1, and 023's `printf`, `puts`, `putchar`, `fputs`, `fputc` and `fwrite` wrappers (and `fprintf`) when they write
+to stdout. stderr never goes to it. The PS3 program sets it to feed its text console; the bytes still go to stdout,
+which RPCS3 prints to its TTY log.
+
 ## System calls
 
 `SVC #0` at address `addr` calls `rt_syscall(cpu, addr)`. The number is in `x8`:
 
 | Number | Call | Behaviour |
 |---|---|---|
-| 64 | `write(fd, buf, count)` | fd 1 and 2 only. The bytes come from `rt_ptr(buf, count)` and are written with `write(2)` in a loop until done. The guest gets `count`. If a write returns an error or 0, the guest gets -5 (`EIO`). Any other fd gives -9 (`EBADF`). The numbers are Linux's, written as constants. |
+| 64 | `write(fd, buf, count)` | fd 1 and 2 only. The bytes come from `rt_ptr(buf, count)` and are written with `write(2)` in a loop until done. Bytes written to fd 1 also go to `rt_out_hook` when it is set (025). The guest gets `count`. If a write returns an error or 0, the guest gets -5 (`EIO`). Any other fd gives -9 (`EBADF`). The numbers are Linux's, written as constants. |
 | 93, 94 | `exit`, `exit_group` | `fflush`, then `exit(x0 & 0xff)` |
 | other | - | `recomp: unsupported system call <n> at 0x<addr>` on stderr, exit 3 |
 
