@@ -4,9 +4,10 @@ round: 1
 ---
 # Implementation report
 
-**Blocking problem first:** the ps3-emulator lane's `kart_frames` fails intermittently with the new default pack
-(RPCS3's RSX thread dies with a FIFO fetch error). The base commit's build passed 3 of 3 runs; this branch's passed 3 of 12. Everything else passes.
-Details and evidence in "Known gaps". `checks.sh` therefore ends `CHECKS FAILED` on its ps3-emulator lines only.
+**Round 1 fix:** the intermittent `kart_frames` hang is fixed at the root in `engine/ps3/video.c` (see "Round 1
+fix" at the end). `kart_frames` now passes 10 of 10 lane runs, the full ps3-emulator lane passes 9 of 9, and the hash
+is still `918beea687f5881f`. `checks.sh` now fails only on the scope line for `engine/ps3/video.c`, which the main
+session said it would allow. The sections below describe round 0 as it was written then.
 
 ## Done (map to acceptance criteria)
 - [x] `tools/drivers.py` (new, standard library only): primitives (box, bevelled box, octagonal box, tapered box,
@@ -126,3 +127,35 @@ All in the lanes container (`docker run --rm --platform linux/amd64 -v ps3dev-op
   (Null renderer, amd64 container): 9 of 12 runs there.
 - Decision: the lane must pass at the root (AGENTS.md); a fix round is opened with `engine/ps3/video.c` added to
   this ticket's scope for that purpose.
+
+## Round 1 fix
+
+**Cause.** `video_flip()` queued the flip with `gcmSetFlip()` before it flushed the frame's commands with `rsxFlushBuffer()`. The system's flip call writes its own commands at the write position, then sets PUT to *the old PUT plus the size of what it wrote*. PUT has not been flushed for this frame yet, so that value lands inside the frame's earlier commands. Very often it lands in the middle of a method: on the header word, with the method's arguments past PUT. RPCS3's FIFO reader then fetches an argument beyond PUT and the RSX thread stops with "Verification failed (object: 0x0)" in `fetch_u32`. The later `rsxFlushBuffer()` sets PUT correctly, so whether the run dies depends on whether the RSX thread reads during that short window. That is why the hang was intermittent and timing-dependent: it showed up in the slow headless container, and not on the Mac. The new pack's larger draws made the window more likely to be hit, but the bug is in the order of the calls, not in the meshes. It was not caused by the ring wrapping, by the PPU running ahead of the RSX, by label reuse, or by vertex data being rewritten (see the evidence below).
+
+**Evidence.**
+- Instrumented build (the fix removed, PUT and the write position printed around `gcmSetFlip`; scratch only, not in the repo):
+  - Every flip moves PUT from the old PUT to old PUT + 8, not to the write position + 8. For example, flip 34: PUT before 0x71994, write position 0x74e70, PUT after the flip **0x7199c**.
+  - Flip 36: PUT after the flip 0x78374. The next flush sets PUT to 0x7b850.
+- The failure logs (`/scratch/impl019/kf/rpcs3-2.log` and three more in `/scratch/impl019/var/A-kf/`) all stop at the same place:
+  - GET = EXEC = 0x74e88, which is a `0xfeed0000` word (a header whose arguments lie beyond PUT), just after the semaphore acquire at 0x74e7c, address 0x40300010. That acquire is the `gcmSetWaitFlip` of flip 34.
+  - PUT 0x7b850/0x7b85c, which is flip 36's flushed PUT.
+  - The 0x74e70 + 8 = 0x74e78 region matches flip 34 exactly.
+- The ring wrap is not the cause:
+  - The buffer is 512 KiB and wraps every ~38 flips, but the stop happens mid-ring.
+  - Variant A (one more `rsxFlushBuffer` *after* `gcmSetWaitFlip`, PUT still wrong during the flip) still failed 3 of 4 runs with the same signature.
+- The PPU running ahead is not the cause either: `video_flip` already waits for the previous flip, and the stop happens while the RSX is only a frame behind.
+
+**Fix.** `engine/ps3/video.c`, `video_flip()`: call `rsxFlushBuffer(context)` before `gcmSetFlip()`, so that PUT equals the write position when the system's flip call advances it. A comment explains why. The flush after the flip stays. No mesh, test or timeout changed.
+
+**Run counts** (lanes container, Null renderer, 60 s timeout):
+- Before: 3 of 12 manual runs ok in round 0; variant A 1 of 4.
+- Fix as a scratch variant (`rsxFlushBuffer` before `gcmSetFlip`): 10 of 10 runs ok, every one `hash 918beea687f5881f`, 15-20 s each.
+- Fix in the repo: `bash tools/ps3-emulator-lane.sh tests/ps3-emulator/kart_frames` run 10 times: **10 of 10 PASS**.
+- Full `bash tools/ps3-emulator-lane.sh`: **9 passed, 0 failed** (basics3d, hello, input, kart, kart_packs, lane_selftest, split, sprites, triangle).
+- `PRIVATE_WORDS=/scratch/private-words.txt bash .pipeline/019-original-drivers/checks.sh`: `CHECKS FAILED` with one line only, `FAIL: files outside scope: engine/ps3/video.c`. The main session said it will widen the scope regex at close. Exact fix: in `checks.sh` line 76, add `|engine/ps3/video\.c` inside the `^(...)` alternation of `allowed=`.
+
+**Builds left for the owner:**
+- `/scratch/impl019/kart.pkg`: the normal build of `apps/kart`.
+- `/scratch/impl019/kart-replay.pkg`: `tests/ps3-emulator/kart_frames`, the KART_REPLAY build.
+
+Both include the fix. Worth re-running the replay on the Mac to confirm the hash there too; it should not change, since the fix only reorders a flush.

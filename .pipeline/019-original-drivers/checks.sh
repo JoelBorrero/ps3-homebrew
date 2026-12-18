@@ -73,7 +73,7 @@ test -z "$(find apps game tests assets -name build -type d 2> /dev/null)" || bad
 test -z "$(find . -name __pycache__ -not -path './.git/*' 2> /dev/null)" || bad "__pycache__ left in the repo"
 
 # 8. Only files in scope changed since base_sha (this ticket's folder, close files and the plan doc excluded)
-allowed='^(tools/(drivers|pack-preview|default-pack)\.py|assets/packs/default/.+|apps/kart/Makefile|tests/host/kart_default_pack/(main\.c|generate\.sh)|tests/ps3-emulator/kart_packs_frames\.expected|docs/(drivers|kart|packs|plan)\.md|docs/images/drivers\.png|\.pipeline/(backlog\.md|summaries/019-original-drivers\.md))$'
+allowed='^(tools/(drivers|pack-preview|default-pack)\.py|engine/ps3/video\.c|assets/packs/default/.+|apps/kart/Makefile|tests/host/kart_default_pack/(main\.c|generate\.sh)|tests/ps3-emulator/kart_packs_frames\.expected|docs/(drivers|kart|packs|plan)\.md|docs/images/drivers\.png|\.pipeline/(backlog\.md|summaries/019-original-drivers\.md))$'
 if test -n "$BASE" && git rev-parse -q --verify "$BASE^{commit}" > /dev/null; then
   changed=$( { git diff --name-only "$BASE" -- . ":(exclude)$T"; git ls-files --others --exclude-standard -- . ":(exclude)$T"; } | sort -u)
   out=$(printf '%s\n' "$changed" | grep -vE "$allowed" | tr '\n' ' ' | sed 's/ *$//')
