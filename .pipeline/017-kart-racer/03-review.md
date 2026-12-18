@@ -1,8 +1,10 @@
 ---
-verdict: CHANGES_REQUESTED
-round: 1
+verdict: APPROVE
+round: 2
 ---
 # Code review
+
+Round 1 (verdict CHANGES_REQUESTED) is kept below; round 2 is at the end.
 
 Reviewed `git diff d446f52 -- . ':(exclude).pipeline/017-kart-racer'` (empty: no tracked file changed) and the 27
 untracked files, against `01-plan.md` with its triage, `00-plan-review.md` and `02-impl-report.md`.
@@ -106,3 +108,62 @@ untracked files, against `01-plan.md` with its triage, `00-plan-review.md` and `
 ### nit: the audio error line still says `input:` (as reported)
 - Where: `engine/ps3/extra/audio.c` (013, out of scope)
 - Suggested fix: the backlog item the report already proposes.
+
+## Round 2
+
+Verdict: **APPROVE**. Every finding from round 1 is fixed or deferred by the triage, and I found no new blocker or
+major. I reviewed the round-2 working tree: `race_update_progress` and the new `track_on_asphalt`, the off-line
+cases in `kart_laps_test`, and `choose_players`, `join_players` and `start_race` in `main.c`. The deferred `input:`
+prefix nit stays in the backlog.
+
+### Lanes run again
+- checks.sh: `PRIVATE_WORDS=/scratch/private-words.txt bash .pipeline/017-kart-racer/checks.sh` in the lanes container
+  ends `ALL CHECKS PASSED`. That run includes the host, big-endian and ps3-emulator lanes, gcc UBSan, the
+  `-mgeneral-regs-only` build and the regenerated replay.
+- Native arm64 clang, built with `-fsanitize=address,undefined,integer` (unsigned wrap excluded):
+  - `kart_replay_test`: all passed;
+  - `kart_laps_test`: 47 checks, 0 failed;
+  - `kart_track_test`: 19 checks, 0 failed.
+- `tools/kart-replay.py` with `HOST_CC=cc` on arm64: byte-identical to the committed headers. The hash is unchanged,
+  `918beea687f5881f`.
+
+### Cut and resync probes (the round-2 code, with harnesses that drive the real `race.c` and `track.c`)
+- **Round 1's lost-tracker cuts are fixed.** I re-ran 9 to 14, 10 to 14, 6 to 14, 5 to 15, 1 to 15 and 8 to 18.
+  - In each, the tracker lands on the segment the kart reached (14, 15 or 18).
+  - No asphalt is ever flagged as grass (round 1 had up to 243 units).
+  - Each cut gains nothing: 9 to 14 ends at quarter 2 with checkpoint 1, so the next crossing counts no lap.
+- **New sweep of 2694 straight cuts.** Each cut runs from one point on the centre line to another, sampled every 4
+  units (20 units of track to half a lap apart, chord up to 70 units), then follows the centre line on through the
+  line. Results:
+  - Throughout, `on_track` agrees with the whole-track check at every step on the centre line.
+  - No credited cut saves time even under a generous grass model: an average of 15 units/s on the grass, more than
+    the 8 units/s cap.
+  - The credited cut that saves the most distance is 120 units of track for a 51-unit chord (d 202 to 322). The
+    local window follows it in order, as in round 1, so the resync is not involved, and it is about 1.4 s slower
+    than driving.
+  - A separate estimate over every pair of points on the track found only one cut that might save time, from d 193
+    to d 347. It crosses the quarter-2 checkpoint at 313, so with the resync it loses the lap.
+- **The resync cannot jump across the infield.**
+  - It runs only when the kart is on some segment's asphalt (`track_on_asphalt`, within `half_width`).
+  - `track_init` keeps segments that share no point more than 16 units apart (21.5 at the closest) and the asphalt
+    is 12 wide, so the asphalt the kart is on belongs to one place on the track.
+  - A resync sets only `seg`, `dist` and `quarter`: no checkpoint and no lap.
+  - A kart left in a quarter above its checkpoint count ranks as behind the line. That is the right outcome for a
+    lap it will not get credit for.
+
+### Pads (`apps/kart/source/main.c`)
+- `pad_of` is now written only in `start_race`.
+- `join_players` keeps the current players' pads in order and appends newly connected pads after them. I walked
+  through these cases:
+  - A pad drops with 2 or more players: nothing changes.
+  - The single player's pad drops: nothing happens, unless another pad connects and takes over player 1.
+  - The pad 1 stand-in is replaced by the first pad to connect.
+  - A late lower-numbered pad is added after the existing players instead of reordering them.
+  - `n` is bounded by `RACE_MAX_KARTS`.
+- The round-1 minor is fixed.
+
+### Findings (round 2)
+- None at blocker, major or minor level.
+- The `input:` audio prefix nit stays deferred by the triage.
+- The owner's checks still have a gap: four controllers and the real PS3 are not done. That keeps the ticket In
+  review but does not affect this verdict.

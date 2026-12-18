@@ -27,3 +27,16 @@ decision: fix
 
 ## Usage
 - Rounds used: 1 of 3.
+
+# Round 2
+---
+round: 2
+decision: close
+---
+The adversary approved round 2 (`03-review.md`, Round 2): the off-line tracker and the countdown pads are fixed, no
+cut gains a checkpoint or a lap (2694 cuts swept), and the replay hash is unchanged (`918beea687f5881f`), so the
+round-1 RPCS3 replay result still holds for the logic. The `input:` audio prefix stays deferred (backlog).
+
+## Usage
+- Rounds used: 2 of 3.
+- Notes on quota cost: one plan review, two implementation rounds, two code reviews, two RPCS3 sessions on the Mac.
