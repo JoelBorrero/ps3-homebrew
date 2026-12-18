@@ -17,7 +17,7 @@ fail=0
 bad() { echo "FAIL: $*"; fail=1; }
 
 # 1. Files exist; the expected TTY output is the planned one
-for f in apps/nxhello/Makefile apps/nxhello/source/main.c apps/nxhello/source/console.c apps/nxhello/source/console.h \
+for f in apps/nxhello/Makefile apps/nxhello/source/main.c apps/nxhello/source/guest.c apps/nxhello/source/draw.c apps/nxhello/source/console.c apps/nxhello/source/console.h \
   tests/switch-ps3-emulator/nxhello_frames/Makefile tests/switch-ps3-emulator/nxhello_frames.expected \
   tests/host/nx_console_test.c tools/nxhello-reference.py docs/images/nxhello-reference.png docs/nxhello.md; do
   test -s "$f" || bad "missing or empty: $f"
@@ -44,13 +44,14 @@ bash tools/ps3-emulator-lane.sh > "$L/ps3.log" 2>&1 || bad "the ps3-emulator lan
 grep -q 'nxhello' "$L/ps3.log" && bad "the ps3-emulator lane runs an nxhello test (it must not need devkitPro)"
 
 # 3. The build without devkitPro fails with a message naming the volume; the package builds with it
-rm -rf "$L/app" && cp -R apps/nxhello "$L/app"
-( source tools/ps3dev-env.sh > /dev/null 2>&1; cd "$L/app" && DEVKITPRO=/nonexistent make > "$L/novol.log" 2>&1 ) \
+REPO=$PWD
+for d in novol pkg; do mkdir -p "$L/$d" && printf 'include %s/apps/nxhello/Makefile\n' "$REPO" > "$L/$d/Makefile"; done
+( source tools/ps3dev-env.sh > /dev/null 2>&1; cd "$L/novol" && DEVKITPRO=/nonexistent make > "$L/novol.log" 2>&1 ) \
   && bad "make in apps/nxhello succeeded without devkitPro"
 grep -q 'devkitpro-opt' "$L/novol.log" || bad "make without devkitPro does not name the devkitpro-opt volume (log: $L/novol.log)"
-rm -rf "$L/pkg" && mkdir -p "$L/pkg" && cp -R apps/nxhello/. "$L/pkg/"
 ( source tools/ps3dev-env.sh > /dev/null 2>&1; cd "$L/pkg" && make pkg > "$L/pkg.log" 2>&1 ) || bad "make pkg failed (log: $L/pkg.log)"
 ls "$L/pkg"/*.pkg > /dev/null 2>&1 || bad "make pkg made no package"
+test -z "$(git status --porcelain --untracked-files=all apps/nxhello)" || bad "building apps/nxhello wrote files in the repo"
 
 # 4. The reference script draws the committed image
 python3 tools/nxhello-reference.py draw "$L/ref.png" > "$L/ref.log" 2>&1 || bad "nxhello-reference.py draw failed (log: $L/ref.log)"
@@ -76,7 +77,7 @@ test -z "$(find apps tests translator -name build -type d 2> /dev/null)" || bad 
 test -z "$(find . -name __pycache__ -not -path './.git/*' 2> /dev/null)" || bad "__pycache__ left in the repo"
 
 # 7. Only files in scope changed since base_sha (this ticket's folder excluded); 023's and 024's tests unchanged
-allowed='^(translator/runtime/(nx|runtime|libc)\.c|translator/runtime/guest\.h|apps/nxhello/(Makefile|source/(main|console)\.c|source/console\.h)|tests/switch-ps3-emulator/nxhello_frames(/Makefile|\.expected)|tests/host/nx_console_test\.c|tools/nxhello-reference\.py|docs/images/nxhello-reference\.png|docs/(nxhello|translator)\.md|AGENTS\.md)$'
+allowed='^(translator/runtime/(nx|runtime|libc)\.c|translator/runtime/guest\.h|apps/nxhello/(Makefile|source/(main|guest|draw|console)\.c|source/(draw|console)\.h)|tests/switch-ps3-emulator/nxhello_frames(/Makefile|\.expected)|tests/host/nx_console_test\.c|tools/nxhello-reference\.py|docs/images/nxhello-reference\.png|docs/(nxhello|translator)\.md|AGENTS\.md)$'
 if test -n "$BASE" && git rev-parse -q --verify "$BASE^{commit}" > /dev/null; then
   changed=$( { git diff --name-only "$BASE" -- . ":(exclude)$T"; git ls-files --others --exclude-standard -- . ":(exclude)$T"; } | sort -u)
   out=$(printf '%s\n' "$changed" | grep -vE "$allowed" | tr '\n' ' ' | sed 's/ *$//')

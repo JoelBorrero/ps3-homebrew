@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 ticket: 025
 base_sha: 8fcb17b
 lanes: switch-host, switch-ps3-emulator
@@ -83,7 +83,7 @@ owner's Mac.
 ## Files in scope
 - `translator/runtime/nx.c`, `translator/runtime/guest.h`, `translator/runtime/runtime.c`,
   `translator/runtime/libc.c` (the output hook only)
-- `apps/nxhello/Makefile`, `apps/nxhello/source/{main.c,console.c,console.h}`
+- `apps/nxhello/Makefile`, `apps/nxhello/source/{main.c,guest.c,draw.c,draw.h,console.c,console.h}`
 - `tests/switch-ps3-emulator/nxhello_frames/Makefile`, `tests/switch-ps3-emulator/nxhello_frames.expected`
 - `tests/host/nx_console_test.c`
 - `tools/nxhello-reference.py`, `docs/images/nxhello-reference.png`
@@ -112,3 +112,28 @@ owner's Mac.
 ## Checks for the owner
 1. Real PS3 (HEN): install `nxhello.pkg`, see the two lines and the counting frame line, press START to exit.
    (Waits for the HEN question, like 010 to 016.) The RPCS3 check on the Mac is done by the main session.
+
+## Plan review triage
+The adversary's review (`00-plan-review.md`, PLAN_CHANGES) was accepted in full. These amendments override the
+decisions above where they differ:
+- **Drawing (major 1):** `apps/nxhello/source/draw.c` follows 016's counter: the sprite shaders are
+  `apps/sprites/shaders` (`SHADERS := $(NXHELLO_DIR)/../sprites/shaders`, nothing copied), the font atlas is
+  uploaded to RSX memory once, and two vertex buffers of 21,600 vertices (80x45 glyphs) are used in turn, so the
+  CPU never rewrites a buffer the RSX may still read.
+- **Compile layout (major 2):** `apps/nxhello/source/guest.c` is the only file that sees the runtime: it defines
+  `RT_NX_HOST_HOOKS`, includes `runtime.c`, then `#define main nxhello_guest_main`, `#include "nxhello.c"`,
+  `#undef main`, and exposes one function that `main.c` calls. `translator/runtime` and `build/gen` are on the
+  include path only, never in `SOURCES`; the Makefile adds `-std=c11`.
+- **checks.sh section 3 (major 3):** both builds go through a wrapper folder whose Makefile is
+  `include <repo>/apps/nxhello/Makefile`, as the lane's test folder does.
+- **Frame time (minor 4):** the program prints an average frame time every 600 frames when `NXHELLO_TEST_FRAMES` is
+  unset, as 012 and 016 do; the main session records it from the RPCS3 run.
+- **Sysutil (minor 5):** `sysUtilCheckCallback` runs in `rt_nx_host_running` and `rt_nx_host_present`.
+- **Screen size (minor 6):** the console is laid out on a fixed 1280x720 virtual screen and that size goes to the
+  shader, which maps it to the video mode; no whole-number fitting.
+- **Console state (minor 7):** the console keeps its parser state between calls; the host test feeds the bytes one
+  at a time too, with a split inside `ESC[4;1H`.
+- **DEVKITPRO (minor 8):** `DEVKITPRO ?= /opt/devkitpro`; the Makefile tests for the compiler file and stops with a
+  message naming `devkitpro-opt`.
+- **Nits:** the atexit handler prints the `\n` before the done line; generated files go to `$(CURDIR)/build/gen`,
+  never next to the sources; the reference PNG is made in the lanes container (zlib version).
