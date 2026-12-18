@@ -16,10 +16,11 @@ export TMPDIR="$L/tmp" PYTHONDONTWRITEBYTECODE=1
 fail=0
 bad() { echo "FAIL: $*"; fail=1; }
 mkdir -p "$TMPDIR"
-X=tests/host/xlat_nxhello
+X=tests/switch-host/xlat_nxhello
+export DEVKITPRO=/opt/devkitpro
 
 # 1. Files exist
-for f in translator/runtime/nx.c tools/devkitpro-volume.sh "$X/main.c" "$X/generate.sh" tests/host/xlat_nxhello.expected; do
+for f in translator/runtime/nx.c tools/devkitpro-volume.sh "$X/main.c" "$X/generate.sh" tests/switch-host/xlat_nxhello.expected; do
   test -s "$f" || bad "missing or empty: $f"
 done
 test -x /opt/devkitpro/devkitA64/bin/aarch64-none-elf-gcc || bad "devkitPro's volume is not mounted at /opt/devkitpro"
@@ -27,17 +28,21 @@ grep -q -- '--pull=never' tools/devkitpro-volume.sh || bad "tools/devkitpro-volu
 grep -q 'sha256:1fc388c3a0d34bd2045a6dadcb1020e069d5f876a187fd705de14b4440c00282' tools/devkitpro-volume.sh \
   || bad "tools/devkitpro-volume.sh does not pin 005's digest"
 printf 'hello from libnx\npress + to exit\n\033[4;1Hframe 0\033[4;1Hframe 1\033[4;1Hframe 2' \
-  | cmp -s - tests/host/xlat_nxhello.expected || bad "tests/host/xlat_nxhello.expected is not the planned output"
+  | cmp -s - tests/switch-host/xlat_nxhello.expected || bad "tests/switch-host/xlat_nxhello.expected is not the planned output"
 
-# 2. Host lane: every test, xlat_nxhello included; and without the volume, only xlat_nxhello fails (generate)
+# 2. Lanes: switch-host passes with the toolchain and fails (generate) without it; host passes either way
+HOST_TESTS_DIR=tests/switch-host bash tools/host-lane.sh > "$L/sw.log" 2>&1
+tail -n 1 "$L/sw.log" | grep -qx 'host lane: 1 passed, 0 failed' || bad "the switch-host lane does not end 'host lane: 1 passed, 0 failed' (log: $L/sw.log)"
+grep -qE '^PASS .*xlat_nxhello$' "$L/sw.log" || bad "the switch-host lane did not pass xlat_nxhello"
+DEVKITPRO=/nonexistent HOST_TESTS_DIR=tests/switch-host bash tools/host-lane.sh > "$L/sw-novol.log" 2>&1
+grep -qE '^FAIL .*xlat_nxhello \(generate\)$' "$L/sw-novol.log" || bad "without the toolchain xlat_nxhello does not fail '(generate)'"
 n=$( { find tests/host -mindepth 1 -maxdepth 1 -type f -name '*.c'; find tests/host -mindepth 1 -maxdepth 1 -type d; } | wc -l | tr -d ' ')
-bash tools/host-lane.sh > "$L/host.log" 2>&1
-tail -n 1 "$L/host.log" | grep -qx "host lane: $n passed, 0 failed" || bad "the host lane does not end 'host lane: $n passed, 0 failed' (log: $L/host.log)"
-grep -qE '^PASS .*xlat_nxhello$' "$L/host.log" || bad "the host lane did not pass xlat_nxhello"
-DEVKITPRO=/nonexistent bash tools/host-lane.sh > "$L/host-novol.log" 2>&1
-tail -n 1 "$L/host-novol.log" | grep -qx "host lane: $((n - 1)) passed, 1 failed" || bad "without the toolchain the lane does not fail exactly one test (log: $L/host-novol.log)"
-grep -qE '^FAIL .*xlat_nxhello \(generate\)$' "$L/host-novol.log" || bad "without the toolchain xlat_nxhello does not fail '(generate)'"
+for v in /opt/devkitpro /nonexistent; do
+  DEVKITPRO=$v bash tools/host-lane.sh > "$L/host.log" 2>&1
+  tail -n 1 "$L/host.log" | grep -qx "host lane: $n passed, 0 failed" || bad "the host lane does not end 'host lane: $n passed, 0 failed' with DEVKITPRO=$v (log: $L/host.log)"
+done
 grep -q 'generate.sh' tools/host-lane.sh || bad "tools/host-lane.sh has no generate.sh rule"
+grep -q 'switch-host' AGENTS.md || bad "AGENTS.md's lane table has no switch-host lane"
 
 # 3. The translator on the libnx program: build it, translate, the listings, refusals, ppu-gcc
 mkdir -p "$L/g"
@@ -53,23 +58,53 @@ if bash "$X/generate.sh" "$L/g" > "$L/gen.log" 2>&1; then
     while IFS= read -r s; do
       grep -qx "$s" "$L/nx.txt" "$L/lib.txt" || bad "main calls $s, which is in neither --nx-list nor --lib-list"
     done < "$L/calls.txt"
-    for s in consoleInit padUpdate appletMainLoop; do grep -qx "$s" "$L/calls.txt" || bad "--lib-calls does not list $s"; done
+    for s in consoleInit padUpdate appletMainLoop padInitializeWithMask puts printf; do grep -qx "$s" "$L/calls.txt" || bad "--lib-calls does not list $s"; done
+    # Relocations: --relocs against readelf -rW, each value the original word plus 0x10000000
+    python3 translator/recomp.py --relocs "$E" > "$L/relocs.txt" 2> "$L/relocs.err" || bad "--relocs failed"
+    /opt/devkitpro/devkitA64/bin/aarch64-none-elf-readelf -rW "$E" | awk '$1 ~ /^[0-9a-f]+$/ {print $1}' | sort > "$L/re.addr"
+    test "$(wc -l < "$L/re.addr" | tr -d ' ')" -gt 0 || bad "readelf -rW lists no relocations (checks.sh needs fixing)"
+    python3 - "$E" "$L/relocs.txt" "$L/re.addr" > "$L/relcmp.log" 2>&1 <<'PY' || bad "--relocs does not match readelf and the base (log: $L/relcmp.log)"
+import struct, sys
+data = open(sys.argv[1], 'rb').read()
+ph = struct.unpack_from('<Q', data, 0x20)[0]; n = struct.unpack_from('<H', data, 0x38)[0]
+segs = []
+for i in range(n):
+    t, f, off, va, pa, fs, ms, al = struct.unpack_from('<IIQQQQQQ', data, ph + i * 56)
+    if t == 1: segs.append((va, off, fs))
+def word(a):
+    for va, off, fs in segs:
+        if va <= a and a + 8 <= va + fs: return struct.unpack_from('<Q', data, off + a - va)[0]
+    raise SystemExit('address %x not in file bytes' % a)
+got = {}
+for line in open(sys.argv[2]):
+    a, v = line.split()[:2]; got[int(a, 16)] = int(v, 16)
+want = sorted(int(x, 16) for x in open(sys.argv[3]))
+B = 0x10000000
+if sorted(a - B if a >= B else a for a in got) != want and sorted(got) != want:
+    raise SystemExit('addresses differ: %d listed, %d in readelf' % (len(got), len(want)))
+for a, v in got.items():
+    la = a - B if a >= B else a
+    if v != word(la) + B: raise SystemExit('value at %x is %x, want %x' % (a, v, word(la) + B))
+print('ok', len(got))
+PY
     # A static non-PIE ELF is refused with --nx-map
     printf 'int main(void){return 0;}\n' > "$L/s.c"
     aarch64-linux-gnu-gcc -static -no-pie -Wl,-Map="$L/s.map" -o "$L/s.elf" "$L/s.c" 2> /dev/null
     python3 translator/recomp.py "$L/s.elf" "$L/s.out.c" --nx-map "$L/s.map" > "$L/s.log" 2>&1
-    test "$?" = 1 || bad "--nx-map on a static non-PIE ELF does not exit 1"
+    test "$?" = 2 || bad "--nx-map on a static non-PIE ELF does not exit 2"
+    test -s "$L/s.log" || bad "--nx-map on a static non-PIE ELF prints no message"
     # An ELF with RELA relocations is refused: the hello world linked without pack-relative-relocs
     cp -R tests/switch/hello "$L/rela"
     ( cd "$L/rela" && DEVKITPRO=/opt/devkitpro PATH=/opt/devkitpro/tools/bin:/opt/devkitpro/devkitA64/bin:$PATH \
       make > /dev/null 2>&1 )
     if test -s "$L/rela/hello.elf"; then
-      ( cd "$L/rela" && /opt/devkitpro/devkitA64/bin/aarch64-none-elf-gcc -specs=/opt/devkitpro/libnx/switch.specs \
+      ( cd "$L/rela" && DEVKITPRO=/opt/devkitpro /opt/devkitpro/devkitA64/bin/aarch64-none-elf-gcc -specs=/opt/devkitpro/libnx/switch.specs \
         -march=armv8-a+crc+crypto -mtune=cortex-a57 -mtp=soft -fPIE -Wl,-z,nopack-relative-relocs \
         -Wl,-Map,build/rela.map build/main.o -L/opt/devkitpro/libnx/lib -lnx -o rela.elf > /dev/null 2>&1 )
       if test -s "$L/rela/rela.elf"; then
         python3 translator/recomp.py "$L/rela/rela.elf" "$L/rela.c" --nx-map "$L/rela/build/rela.map" > "$L/rela.log" 2>&1
-        test "$?" = 1 || bad "--nx-map on an ELF with RELA relocations does not exit 1"
+        test "$?" = 2 || bad "--nx-map on an ELF with RELA relocations does not exit 2"
+        test -s "$L/rela.log" || bad "--nx-map on an ELF with RELA relocations prints no message"
       else
         bad "could not link the RELA variant of the hello world (checks.sh needs fixing)"
       fi
@@ -106,7 +141,7 @@ test -z "$(find tests translator -name build -type d 2> /dev/null)" || bad "buil
 test -z "$(find . -name __pycache__ -not -path './.git/*' 2> /dev/null)" || bad "__pycache__ left in the repo"
 
 # 6. Only files in scope changed since base_sha (this ticket's folder excluded)
-allowed='^(translator/recomp\.py|translator/runtime/(nx|runtime)\.c|translator/runtime/guest\.h|tools/(host-lane|devkitpro-volume)\.sh|tests/host/xlat_nxhello/(main\.c|generate\.sh)|tests/host/xlat_nxhello\.expected|docs/(translator|switch-toolchain)\.md|AGENTS\.md)$'
+allowed='^(translator/recomp\.py|translator/runtime/(nx|runtime)\.c|translator/runtime/guest\.h|tools/(host-lane|devkitpro-volume)\.sh|tests/switch-host/xlat_nxhello/(main\.c|generate\.sh)|tests/switch-host/xlat_nxhello\.expected|docs/(translator|switch-toolchain)\.md|AGENTS\.md)$'
 if test -n "$BASE" && git rev-parse -q --verify "$BASE^{commit}" > /dev/null; then
   changed=$( { git diff --name-only "$BASE" -- . ":(exclude)$T"; git ls-files --others --exclude-standard -- . ":(exclude)$T"; } | sort -u)
   out=$(printf '%s\n' "$changed" | grep -vE "$allowed" | tr '\n' ' ' | sed 's/ *$//')
