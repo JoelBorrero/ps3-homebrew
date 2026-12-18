@@ -135,6 +135,13 @@ Findings deferred at ticket close, and questions for later tickets. Add the tick
 - Owner's checks still open: the select screen and a race with the example pack on a real PS3 (HEN), and whether the
   XMB shows a pack under Game Data Utility; a 4-player select.
 
+## From 019
+- The owner's eye on the drivers: Bolt's key bow can read like goggles from straight behind; Basalt's crystals are dark
+  from behind (the light comes from the front); Vera's pennant counts towards her antenna's visible pixels.
+- `engine/ps3/video.c` now flushes before `gcmSetFlip`; confirm on a real PS3 (HEN) with a 4-player race.
+- RPCS3 on the Mac sometimes stalls or crashes at boot when relaunched seconds after closing; wait about 10 s.
+- Owner's checks still open: four players with the new drivers; a real PS3.
+
 ## Decided
 - 001 (decided at 003's close): the owner gives check results in the chat; the main session writes them into the
   ticket's report on its branch (the pull request stays open, so the ticket stays In review), and the close copies
