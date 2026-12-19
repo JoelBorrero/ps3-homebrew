@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 ticket: 026
 base_sha: 349d095
 lanes: host, switch-host, big-endian, ps3-emulator, switch-ps3-emulator
@@ -110,3 +110,42 @@ This is the first program not written for this project to run through the transl
 ## Checks for the owner
 1. RPCS3 or a real PS3: play a game of Switch Breakout with a controller; note the frame rate line in the TTY.
 2. Real PS3 (HEN): the same.
+
+## Plan review triage
+The adversary's review (`00-plan-review.md`, PLAN_CHANGES) was accepted in full. Its scratch port already ran 900
+frames with matching hashes on x86-64 and in RPCS3. These amendments override the plan above where they differ.
+- **SIMD (M1):** the game is built with `make DEFINES=-fno-tree-vectorize` (upstream's Makefile passes `$(DEFINES)`
+  into `CFLAGS`; no patch hunk). `generate.sh` runs `recomp.py --stats` and fails unless it reports
+  `unsupported: 0`. The four SIMD forms GCC's vectoriser produced (INS, ZIP1 4S, UMOV, LD1 single lane) go to the
+  backlog for 027's assessment, not this ticket.
+- **`itoa` (M2):** `LIB_COMMON` gains `itoa` and `translator/runtime/libc.c` gains `rt_c_itoa` (base 2 to 36, as
+  newlib), with a host test. Upstream's `char ballCountChar[1]` makes `itoa` write 2 bytes into 1: the wrapper writes
+  what newlib writes (guest stack, deterministic) and must not reject it; `docs/breakout.md` notes it. Decision 2's
+  "only `NX_LIB` grows" is replaced by "`NX_LIB` and `LIB_COMMON` grow by exactly what the map shows".
+- **No `patch` in the container (M3):** every apply uses `git apply -p1` (and `git apply -p1 --check` in checks).
+- **Reference image (M4, m11):** the switch-host test writes a raw dump only when `BREAKOUT_DUMP=<path>` is set
+  (never a relative path into the repo). checks.sh builds and runs the test itself with that variable and calls
+  `tools/breakout-reference.py --check <png> <dump>`, which compares decoded pixels. The PNG is written with zlib
+  level 9 (it is checked by pixels, not bytes).
+- **Framebuffer semantics (m5):** `nwindowGetDefault` returns a non-null guest pointer to a dummy window;
+  `framebufferCreate` accepts 1280x720 `PIXEL_FORMAT_RGBA_8888` with 1 or 2 buffers but allocates one zeroed linear
+  buffer (stride 5120); `framebufferMakeLinear` is required before `framebufferBegin` (else the error path);
+  `framebufferBegin` returns the same buffer every frame; `framebufferEnd` calls the host hook; `framebufferClose`
+  frees it. `translator/runtime/nx.c` has a default `rt_nx_host_framebuffer` (does nothing) so 024's and 025's
+  programs still link.
+- **Test length and lines (m6, m7):** the scripted run is 600 frames, with hash lines at frames 1, 150, 300, 450 and
+  600, and the input script keeps a game in play through frame 600 (each checkpoint's hash differs from the last).
+  No score or balls lines.
+- **Big-endian conversion (m8):** the RGBA-to-A8R8G8B8 conversion lives in a portable file and is tested in both
+  `tests/host/nx_framebuffer_test.c` and `tests/big-endian/nx_framebuffer.c`.
+- **Play speed (m9):** the PS3 host paces the guest's main loop at 60 iterations a second from the time base; when it
+  falls behind, `framebufferEnd` skips that frame's upload (frame skip), so the game's update cadence (every 3
+  iterations) matches upstream's speed. The test build never skips. The frame-time line reports both shown and
+  skipped frames.
+- **Texture reuse (m10):** two linear A8R8G8B8 textures (pitch 5120) used in turn, so the RSX never reads a texture
+  the PPU is writing.
+- **Scope (m11):** `docs/translator.md` and `tests/big-endian/nx_framebuffer.c` are in scope; `translator/runtime/libc.c`
+  is covered by the runtime line.
+- **Nits:** START maps to + which quits the game at once, as upstream's + does; `docs/breakout.md` says so and maps
+  the D-pad, SELECT (-) and Cross. `ports/breakout/README.md` points to `third_party/switch-breakout/UPSTREAM.md`
+  instead of repeating the upstream URL.
