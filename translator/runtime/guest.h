@@ -209,63 +209,111 @@ static inline unsigned char *rt_ptr(uint64_t addr, uint64_t len)
 #error "guest.h needs __BYTE_ORDER__ to be big- or little-endian"
 #endif
 
-static inline unsigned char *g_at(uint64_t addr, uint64_t len, uint64_t pc)
+/* G_INLINE: the helpers the generated C calls for every guest instruction are always inlined, so that the guest
+ * registers and flags they get as pointers to the chunk's locals stay in host registers (ticket 028). */
+#define G_INLINE static inline __attribute__((always_inline))
+
+/* The arena as the generated C passes it (ticket 028): its base, the guest address of its first byte and its size,
+ * read once per chunk into locals (mem, mem_lo, mem_n). The access is checked as rt_ptr checks it. */
+G_INLINE unsigned char *g_atm(unsigned char *mem, uint64_t lo, uint64_t size, uint64_t addr, uint64_t len,
+                              uint64_t pc)
 {
-  unsigned char *p = rt_ptr(addr, len);
-  if (!p)
+  uint64_t off = addr - lo;
+  if (off >= size || len > size - off)
     rt_bad_address(addr, pc);
-  return p;
+  return mem + (size_t)off;
 }
 
+G_INLINE uint64_t g_ld8m(unsigned char *mem, uint64_t lo, uint64_t size, uint64_t addr, uint64_t pc)
+{
+  return *g_atm(mem, lo, size, addr, 1, pc);
+}
+
+G_INLINE uint64_t g_ld16m(unsigned char *mem, uint64_t lo, uint64_t size, uint64_t addr, uint64_t pc)
+{
+  uint16_t v;
+  memcpy(&v, g_atm(mem, lo, size, addr, 2, pc), 2);
+  return (uint16_t)G_LE16(v);
+}
+
+G_INLINE uint64_t g_ld32m(unsigned char *mem, uint64_t lo, uint64_t size, uint64_t addr, uint64_t pc)
+{
+  uint32_t v;
+  memcpy(&v, g_atm(mem, lo, size, addr, 4, pc), 4);
+  return (uint32_t)G_LE32(v);
+}
+
+G_INLINE uint64_t g_ld64m(unsigned char *mem, uint64_t lo, uint64_t size, uint64_t addr, uint64_t pc)
+{
+  uint64_t v;
+  memcpy(&v, g_atm(mem, lo, size, addr, 8, pc), 8);
+  return G_LE64(v);
+}
+
+G_INLINE void g_st8m(unsigned char *mem, uint64_t lo, uint64_t size, uint64_t addr, uint64_t v, uint64_t pc)
+{
+  *g_atm(mem, lo, size, addr, 1, pc) = (unsigned char)(v & 0xffu);
+}
+
+G_INLINE void g_st16m(unsigned char *mem, uint64_t lo, uint64_t size, uint64_t addr, uint64_t v, uint64_t pc)
+{
+  uint16_t x = (uint16_t)(v & 0xffffu);
+  x = (uint16_t)G_LE16(x);
+  memcpy(g_atm(mem, lo, size, addr, 2, pc), &x, 2);
+}
+
+G_INLINE void g_st32m(unsigned char *mem, uint64_t lo, uint64_t size, uint64_t addr, uint64_t v, uint64_t pc)
+{
+  uint32_t x = (uint32_t)(v & 0xffffffffu);
+  x = (uint32_t)G_LE32(x);
+  memcpy(g_atm(mem, lo, size, addr, 4, pc), &x, 4);
+}
+
+G_INLINE void g_st64m(unsigned char *mem, uint64_t lo, uint64_t size, uint64_t addr, uint64_t v, uint64_t pc)
+{
+  v = G_LE64(v);
+  memcpy(g_atm(mem, lo, size, addr, 8, pc), &v, 8);
+}
+
+/* The same accesses on the global arena, for the runtime's wrappers. */
 static inline uint64_t g_ld8(uint64_t addr, uint64_t pc)
 {
-  return *g_at(addr, 1, pc);
+  return g_ld8m(rt_mem, rt_mem_start, rt_mem_size, addr, pc);
 }
 
 static inline uint64_t g_ld16(uint64_t addr, uint64_t pc)
 {
-  uint16_t v;
-  memcpy(&v, g_at(addr, 2, pc), 2);
-  return (uint16_t)G_LE16(v);
+  return g_ld16m(rt_mem, rt_mem_start, rt_mem_size, addr, pc);
 }
 
 static inline uint64_t g_ld32(uint64_t addr, uint64_t pc)
 {
-  uint32_t v;
-  memcpy(&v, g_at(addr, 4, pc), 4);
-  return (uint32_t)G_LE32(v);
+  return g_ld32m(rt_mem, rt_mem_start, rt_mem_size, addr, pc);
 }
 
 static inline uint64_t g_ld64(uint64_t addr, uint64_t pc)
 {
-  uint64_t v;
-  memcpy(&v, g_at(addr, 8, pc), 8);
-  return G_LE64(v);
+  return g_ld64m(rt_mem, rt_mem_start, rt_mem_size, addr, pc);
 }
 
 static inline void g_st8(uint64_t addr, uint64_t v, uint64_t pc)
 {
-  *g_at(addr, 1, pc) = (unsigned char)(v & 0xffu);
+  g_st8m(rt_mem, rt_mem_start, rt_mem_size, addr, v, pc);
 }
 
 static inline void g_st16(uint64_t addr, uint64_t v, uint64_t pc)
 {
-  uint16_t x = (uint16_t)(v & 0xffffu);
-  x = (uint16_t)G_LE16(x);
-  memcpy(g_at(addr, 2, pc), &x, 2);
+  g_st16m(rt_mem, rt_mem_start, rt_mem_size, addr, v, pc);
 }
 
 static inline void g_st32(uint64_t addr, uint64_t v, uint64_t pc)
 {
-  uint32_t x = (uint32_t)(v & 0xffffffffu);
-  x = (uint32_t)G_LE32(x);
-  memcpy(g_at(addr, 4, pc), &x, 4);
+  g_st32m(rt_mem, rt_mem_start, rt_mem_size, addr, v, pc);
 }
 
 static inline void g_st64(uint64_t addr, uint64_t v, uint64_t pc)
 {
-  v = G_LE64(v);
-  memcpy(g_at(addr, 8, pc), &v, 8);
+  g_st64m(rt_mem, rt_mem_start, rt_mem_size, addr, v, pc);
 }
 
 /* Floating point and vectors, out of line in runtime.c (docs/translator.md). Values are bits: uint32_t for single
@@ -324,13 +372,21 @@ void rt_v_fadd_4s(uint64_t *d, const uint64_t *n, const uint64_t *m);
 void rt_v_fmul_4s(uint64_t *d, const uint64_t *n, const uint64_t *m);
 void rt_v_fmul_elem_4s(uint64_t *d, const uint64_t *n, const uint64_t *m, unsigned index);
 
+/* The flag helpers (ticket 028) write N, Z, C and V through n, z, c and v: pointers to the chunk's flag locals, or
+ * 0 for a flag no later instruction reads before it is written again (docs/translator.md, "Locals and flags (028)");
+ * after inlining, a flag passed as 0 is not computed at all. */
+
 /* Sets NZCV from a 4-bit value (N is bit 3). */
-static inline void g_setnzcv(guest_cpu *cpu, uint32_t f)
+G_INLINE void g_setnzcv(uint32_t *n, uint32_t *z, uint32_t *c, uint32_t *v, uint32_t f)
 {
-  cpu->nf = (f >> 3) & 1u;
-  cpu->zf = (f >> 2) & 1u;
-  cpu->cf = (f >> 1) & 1u;
-  cpu->vf = f & 1u;
+  if (n)
+    *n = (f >> 3) & 1u;
+  if (z)
+    *z = (f >> 2) & 1u;
+  if (c)
+    *c = (f >> 1) & 1u;
+  if (v)
+    *v = f & 1u;
 }
 
 /* Sign extension of the low 8, 16 or 32 bits of x to 64 bits. */
@@ -345,42 +401,58 @@ static inline uint64_t g_sext16(uint64_t x)
 }
 
 /* AddWithCarry (ARM DDI 0487): returns a + b + cin and sets NZCV. */
-static inline uint64_t g_adc64(guest_cpu *cpu, uint64_t a, uint64_t b, uint32_t cin)
+G_INLINE uint64_t g_adc64(uint32_t *n, uint32_t *z, uint32_t *c, uint32_t *v, uint64_t a, uint64_t b, uint32_t cin)
 {
   uint64_t r = a + b + cin;
-  cpu->nf = (uint32_t)(r >> 63);
-  cpu->zf = r == 0;
-  cpu->cf = cin ? r <= a : r < a;
-  cpu->vf = (uint32_t)(((a ^ r) & (b ^ r)) >> 63);
+  if (n)
+    *n = (uint32_t)(r >> 63);
+  if (z)
+    *z = r == 0;
+  if (c)
+    *c = cin ? r <= a : r < a;
+  if (v)
+    *v = (uint32_t)(((a ^ r) & (b ^ r)) >> 63);
   return r;
 }
 
-static inline uint32_t g_adc32(guest_cpu *cpu, uint32_t a, uint32_t b, uint32_t cin)
+G_INLINE uint32_t g_adc32(uint32_t *n, uint32_t *z, uint32_t *c, uint32_t *v, uint32_t a, uint32_t b, uint32_t cin)
 {
   uint32_t r = (uint32_t)(a + b + cin);
-  cpu->nf = r >> 31;
-  cpu->zf = r == 0;
-  cpu->cf = cin ? r <= a : r < a;
-  cpu->vf = ((a ^ r) & (b ^ r)) >> 31;
+  if (n)
+    *n = r >> 31;
+  if (z)
+    *z = r == 0;
+  if (c)
+    *c = cin ? r <= a : r < a;
+  if (v)
+    *v = ((a ^ r) & (b ^ r)) >> 31;
   return r;
 }
 
 /* Flags of the logical operations (ANDS, BICS): N and Z from the result, C and V cleared. */
-static inline uint64_t g_nz64(guest_cpu *cpu, uint64_t r)
+G_INLINE uint64_t g_nz64(uint32_t *n, uint32_t *z, uint32_t *c, uint32_t *v, uint64_t r)
 {
-  cpu->nf = (uint32_t)(r >> 63);
-  cpu->zf = r == 0;
-  cpu->cf = 0;
-  cpu->vf = 0;
+  if (n)
+    *n = (uint32_t)(r >> 63);
+  if (z)
+    *z = r == 0;
+  if (c)
+    *c = 0;
+  if (v)
+    *v = 0;
   return r;
 }
 
-static inline uint32_t g_nz32(guest_cpu *cpu, uint32_t r)
+G_INLINE uint32_t g_nz32(uint32_t *n, uint32_t *z, uint32_t *c, uint32_t *v, uint32_t r)
 {
-  cpu->nf = r >> 31;
-  cpu->zf = r == 0;
-  cpu->cf = 0;
-  cpu->vf = 0;
+  if (n)
+    *n = r >> 31;
+  if (z)
+    *z = r == 0;
+  if (c)
+    *c = 0;
+  if (v)
+    *v = 0;
   return r;
 }
 

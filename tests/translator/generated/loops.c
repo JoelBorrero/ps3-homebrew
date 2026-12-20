@@ -60,975 +60,791 @@ static const rt_segment guest_segments[1] = {
 
 static void chunk_400078(guest_cpu *cpu)
 {
+  uint64_t x0 = cpu->x[0];
+  uint64_t x1 = cpu->x[1];
+  uint64_t x2 = cpu->x[2];
+  uint64_t x8 = cpu->x[8];
+  uint64_t x9 = cpu->x[9];
+  uint64_t x13 = cpu->x[13];
+  uint64_t x14 = cpu->x[14];
+  uint64_t x15 = cpu->x[15];
+  uint64_t x16 = cpu->x[16];
+  uint64_t x20 = cpu->x[20];
+  uint64_t x21 = cpu->x[21];
+  uint64_t x22 = cpu->x[22];
+  uint64_t x23 = cpu->x[23];
+  uint64_t x24 = cpu->x[24];
+  uint64_t x25 = cpu->x[25];
+  uint64_t x30 = cpu->x[30];
+  uint32_t nf = cpu->nf;
+  uint32_t zf = cpu->zf;
+  uint32_t cf = cpu->cf;
+  uint32_t vf = cpu->vf;
   switch (cpu->pc) {
   case UINT64_C(0x400078): goto L_400078;
-  case UINT64_C(0x40007c): goto L_40007c;
-  case UINT64_C(0x400080): goto L_400080;
-  case UINT64_C(0x400084): goto L_400084;
-  case UINT64_C(0x400088): goto L_400088;
-  case UINT64_C(0x40008c): goto L_40008c;
-  case UINT64_C(0x400090): goto L_400090;
-  case UINT64_C(0x400094): goto L_400094;
-  case UINT64_C(0x400098): goto L_400098;
-  case UINT64_C(0x40009c): goto L_40009c;
-  case UINT64_C(0x4000a0): goto L_4000a0;
-  case UINT64_C(0x4000a4): goto L_4000a4;
-  case UINT64_C(0x4000a8): goto L_4000a8;
-  case UINT64_C(0x4000ac): goto L_4000ac;
-  case UINT64_C(0x4000b0): goto L_4000b0;
-  case UINT64_C(0x4000b4): goto L_4000b4;
   case UINT64_C(0x4000b8): goto L_4000b8;
-  case UINT64_C(0x4000bc): goto L_4000bc;
-  case UINT64_C(0x4000c0): goto L_4000c0;
   case UINT64_C(0x4000c4): goto L_4000c4;
-  case UINT64_C(0x4000c8): goto L_4000c8;
-  case UINT64_C(0x4000cc): goto L_4000cc;
-  case UINT64_C(0x4000d0): goto L_4000d0;
   case UINT64_C(0x4000d4): goto L_4000d4;
-  case UINT64_C(0x4000d8): goto L_4000d8;
   case UINT64_C(0x4000dc): goto L_4000dc;
-  case UINT64_C(0x4000e0): goto L_4000e0;
-  case UINT64_C(0x4000e4): goto L_4000e4;
-  case UINT64_C(0x4000e8): goto L_4000e8;
-  case UINT64_C(0x4000ec): goto L_4000ec;
-  case UINT64_C(0x4000f0): goto L_4000f0;
-  case UINT64_C(0x4000f4): goto L_4000f4;
-  case UINT64_C(0x4000f8): goto L_4000f8;
-  case UINT64_C(0x4000fc): goto L_4000fc;
-  case UINT64_C(0x400100): goto L_400100;
-  case UINT64_C(0x400104): goto L_400104;
-  case UINT64_C(0x400108): goto L_400108;
-  case UINT64_C(0x40010c): goto L_40010c;
-  case UINT64_C(0x400110): goto L_400110;
-  case UINT64_C(0x400114): goto L_400114;
-  case UINT64_C(0x400118): goto L_400118;
-  case UINT64_C(0x40011c): goto L_40011c;
-  case UINT64_C(0x400120): goto L_400120;
-  case UINT64_C(0x400124): goto L_400124;
-  case UINT64_C(0x400128): goto L_400128;
-  case UINT64_C(0x40012c): goto L_40012c;
-  case UINT64_C(0x400130): goto L_400130;
-  case UINT64_C(0x400134): goto L_400134;
-  case UINT64_C(0x400138): goto L_400138;
-  case UINT64_C(0x40013c): goto L_40013c;
   case UINT64_C(0x400140): goto L_400140;
-  case UINT64_C(0x400144): goto L_400144;
   case UINT64_C(0x400148): goto L_400148;
-  case UINT64_C(0x40014c): goto L_40014c;
-  case UINT64_C(0x400150): goto L_400150;
-  case UINT64_C(0x400154): goto L_400154;
   case UINT64_C(0x400158): goto L_400158;
-  case UINT64_C(0x40015c): goto L_40015c;
   case UINT64_C(0x400160): goto L_400160;
-  case UINT64_C(0x400164): goto L_400164;
-  case UINT64_C(0x400168): goto L_400168;
-  case UINT64_C(0x40016c): goto L_40016c;
   case UINT64_C(0x400170): goto L_400170;
-  case UINT64_C(0x400174): goto L_400174;
   case UINT64_C(0x400178): goto L_400178;
-  case UINT64_C(0x40017c): goto L_40017c;
-  case UINT64_C(0x400180): goto L_400180;
-  case UINT64_C(0x400184): goto L_400184;
-  case UINT64_C(0x400188): goto L_400188;
-  case UINT64_C(0x40018c): goto L_40018c;
-  case UINT64_C(0x400190): goto L_400190;
-  case UINT64_C(0x400194): goto L_400194;
-  case UINT64_C(0x400198): goto L_400198;
-  case UINT64_C(0x40019c): goto L_40019c;
-  case UINT64_C(0x4001a0): goto L_4001a0;
-  case UINT64_C(0x4001a4): goto L_4001a4;
-  case UINT64_C(0x4001a8): goto L_4001a8;
-  case UINT64_C(0x4001ac): goto L_4001ac;
-  case UINT64_C(0x4001b0): goto L_4001b0;
-  case UINT64_C(0x4001b4): goto L_4001b4;
-  case UINT64_C(0x4001b8): goto L_4001b8;
   case UINT64_C(0x4001bc): goto L_4001bc;
-  case UINT64_C(0x4001c0): goto L_4001c0;
   case UINT64_C(0x4001c4): goto L_4001c4;
-  case UINT64_C(0x4001c8): goto L_4001c8;
-  case UINT64_C(0x4001cc): goto L_4001cc;
-  case UINT64_C(0x4001d0): goto L_4001d0;
   case UINT64_C(0x4001d4): goto L_4001d4;
-  case UINT64_C(0x4001d8): goto L_4001d8;
   case UINT64_C(0x4001dc): goto L_4001dc;
-  case UINT64_C(0x4001e0): goto L_4001e0;
-  case UINT64_C(0x4001e4): goto L_4001e4;
   default: rt_stop_dispatch(cpu->pc);
   }
   /* 400078: d280002d  movz x13, #0x1, lsl #0 */
 L_400078:
   {
-    cpu->x[13] = UINT64_C(0x1);
+    x13 = UINT64_C(0x1);
   }
   /* 40007c: aa0d03ee  orr x14, xzr, x13, lsl #0 */
 L_40007c:
   {
-    cpu->x[14] = UINT64_C(0) | cpu->x[13];
+    x14 = UINT64_C(0) | x13;
   }
   /* 400080: d280000f  movz x15, #0x0, lsl #0 */
-L_400080:
   {
-    cpu->x[15] = UINT64_C(0x0);
+    x15 = UINT64_C(0x0);
   }
   /* 400084: f10005df  subs xzr, x14, #0x1 */
 L_400084:
   {
-    (void)g_adc64(cpu, cpu->x[14], UINT64_C(0xfffffffffffffffe), 1);
+    (void)g_adc64(&nf, &zf, &cf, &vf, x14, UINT64_C(0xfffffffffffffffe), 1);
   }
   /* 400088: 54000100  b.eq 0x4000a8 */
-L_400088:
   {
-    if (cpu->zf)
-      goto L_4000a8;
+    if (zf)
+    goto L_4000a8;
   }
   /* 40008c: 3700006e  tbnz w14, #0, 0x400098 */
-L_40008c:
   {
-    if ((((uint32_t)cpu->x[14] >> 0) & 1) != 0)
-      goto L_400098;
+    if ((((uint32_t)x14 >> 0) & 1) != 0)
+    goto L_400098;
   }
   /* 400090: d341fdce  ubfm x14, x14, #1, #63 */
-L_400090:
   {
-    cpu->x[14] = g_ror64(cpu->x[14], 1) & UINT64_C(0x7fffffffffffffff);
+    x14 = g_ror64(x14, 1) & UINT64_C(0x7fffffffffffffff);
   }
   /* 400094: 14000003  b 0x4000a0 */
-L_400094:
   {
     goto L_4000a0;
   }
   /* 400098: 8b0e05ce  add x14, x14, x14, lsl #1 */
 L_400098:
   {
-    cpu->x[14] = cpu->x[14] + (cpu->x[14] << 1);
+    x14 = x14 + (x14 << 1);
   }
   /* 40009c: 910005ce  add x14, x14, #0x1 */
-L_40009c:
   {
-    cpu->x[14] = cpu->x[14] + UINT64_C(0x1);
+    x14 = x14 + UINT64_C(0x1);
   }
   /* 4000a0: 910005ef  add x15, x15, #0x1 */
 L_4000a0:
   {
-    cpu->x[15] = cpu->x[15] + UINT64_C(0x1);
+    x15 = x15 + UINT64_C(0x1);
   }
   /* 4000a4: 17fffff8  b 0x400084 */
-L_4000a4:
   {
     goto L_400084;
   }
   /* 4000a8: 90000001  adrp x1, 0x400000 */
 L_4000a8:
   {
-    cpu->x[1] = UINT64_C(0x400000);
+    x1 = UINT64_C(0x400000);
   }
   /* 4000ac: 910bc021  add x1, x1, #0x2f0 */
-L_4000ac:
   {
-    cpu->x[1] = cpu->x[1] + UINT64_C(0x2f0);
+    x1 = x1 + UINT64_C(0x2f0);
   }
   /* 4000b0: d2800102  movz x2, #0x8, lsl #0 */
-L_4000b0:
   {
-    cpu->x[2] = UINT64_C(0x8);
+    x2 = UINT64_C(0x8);
   }
   /* 4000b4: 9400004d  bl 0x4001e8 */
-L_4000b4:
   {
-    cpu->x[30] = UINT64_C(0x4000b8);
-    { cpu->pc = UINT64_C(0x4001e8); return; }
+    x30 = UINT64_C(0x4000b8);
+    { cpu->x[0] = x0; cpu->x[1] = x1; cpu->x[2] = x2; cpu->x[8] = x8; cpu->x[9] = x9; cpu->x[13] = x13; cpu->x[14] = x14; cpu->x[15] = x15; cpu->x[16] = x16; cpu->x[20] = x20; cpu->x[21] = x21; cpu->x[22] = x22; cpu->x[23] = x23; cpu->x[24] = x24; cpu->x[25] = x25; cpu->x[30] = x30; cpu->nf = nf; cpu->zf = zf; cpu->cf = cf; cpu->vf = vf; cpu->pc = UINT64_C(0x4001e8); return; }
   }
   /* 4000b8: aa0d03f0  orr x16, xzr, x13, lsl #0 */
 L_4000b8:
   {
-    cpu->x[16] = UINT64_C(0) | cpu->x[13];
+    x16 = UINT64_C(0) | x13;
   }
   /* 4000bc: aa1003e9  orr x9, xzr, x16, lsl #0 */
-L_4000bc:
   {
-    cpu->x[9] = UINT64_C(0) | cpu->x[16];
+    x9 = UINT64_C(0) | x16;
   }
   /* 4000c0: 9400004e  bl 0x4001f8 */
-L_4000c0:
   {
-    cpu->x[30] = UINT64_C(0x4000c4);
-    { cpu->pc = UINT64_C(0x4001f8); return; }
+    x30 = UINT64_C(0x4000c4);
+    { cpu->x[0] = x0; cpu->x[1] = x1; cpu->x[2] = x2; cpu->x[8] = x8; cpu->x[9] = x9; cpu->x[13] = x13; cpu->x[14] = x14; cpu->x[15] = x15; cpu->x[16] = x16; cpu->x[20] = x20; cpu->x[21] = x21; cpu->x[22] = x22; cpu->x[23] = x23; cpu->x[24] = x24; cpu->x[25] = x25; cpu->x[30] = x30; cpu->nf = nf; cpu->zf = zf; cpu->cf = cf; cpu->vf = vf; cpu->pc = UINT64_C(0x4001f8); return; }
   }
   /* 4000c4: 90000001  adrp x1, 0x400000 */
 L_4000c4:
   {
-    cpu->x[1] = UINT64_C(0x400000);
+    x1 = UINT64_C(0x400000);
   }
   /* 4000c8: 910be021  add x1, x1, #0x2f8 */
-L_4000c8:
   {
-    cpu->x[1] = cpu->x[1] + UINT64_C(0x2f8);
+    x1 = x1 + UINT64_C(0x2f8);
   }
   /* 4000cc: d28000c2  movz x2, #0x6, lsl #0 */
-L_4000cc:
   {
-    cpu->x[2] = UINT64_C(0x6);
+    x2 = UINT64_C(0x6);
   }
   /* 4000d0: 94000046  bl 0x4001e8 */
-L_4000d0:
   {
-    cpu->x[30] = UINT64_C(0x4000d4);
-    { cpu->pc = UINT64_C(0x4001e8); return; }
+    x30 = UINT64_C(0x4000d4);
+    { cpu->x[0] = x0; cpu->x[1] = x1; cpu->x[2] = x2; cpu->x[8] = x8; cpu->x[9] = x9; cpu->x[13] = x13; cpu->x[14] = x14; cpu->x[15] = x15; cpu->x[16] = x16; cpu->x[20] = x20; cpu->x[21] = x21; cpu->x[22] = x22; cpu->x[23] = x23; cpu->x[24] = x24; cpu->x[25] = x25; cpu->x[30] = x30; cpu->nf = nf; cpu->zf = zf; cpu->cf = cf; cpu->vf = vf; cpu->pc = UINT64_C(0x4001e8); return; }
   }
   /* 4000d4: aa0f03e9  orr x9, xzr, x15, lsl #0 */
 L_4000d4:
   {
-    cpu->x[9] = UINT64_C(0) | cpu->x[15];
+    x9 = UINT64_C(0) | x15;
   }
   /* 4000d8: 94000048  bl 0x4001f8 */
-L_4000d8:
   {
-    cpu->x[30] = UINT64_C(0x4000dc);
-    { cpu->pc = UINT64_C(0x4001f8); return; }
+    x30 = UINT64_C(0x4000dc);
+    { cpu->x[0] = x0; cpu->x[1] = x1; cpu->x[2] = x2; cpu->x[8] = x8; cpu->x[9] = x9; cpu->x[13] = x13; cpu->x[14] = x14; cpu->x[15] = x15; cpu->x[16] = x16; cpu->x[20] = x20; cpu->x[21] = x21; cpu->x[22] = x22; cpu->x[23] = x23; cpu->x[24] = x24; cpu->x[25] = x25; cpu->x[30] = x30; cpu->nf = nf; cpu->zf = zf; cpu->cf = cf; cpu->vf = vf; cpu->pc = UINT64_C(0x4001f8); return; }
   }
   /* 4000dc: 910005ad  add x13, x13, #0x1 */
 L_4000dc:
   {
-    cpu->x[13] = cpu->x[13] + UINT64_C(0x1);
+    x13 = x13 + UINT64_C(0x1);
   }
   /* 4000e0: f10079bf  subs xzr, x13, #0x1e */
-L_4000e0:
   {
-    (void)g_adc64(cpu, cpu->x[13], UINT64_C(0xffffffffffffffe1), 1);
+    (void)g_adc64(0, &zf, &cf, 0, x13, UINT64_C(0xffffffffffffffe1), 1);
   }
   /* 4000e4: 54fffcc9  b.ls 0x40007c */
-L_4000e4:
   {
-    if (!(cpu->cf && !cpu->zf))
-      goto L_40007c;
+    if (!(cf && !zf))
+    goto L_40007c;
   }
   /* 4000e8: d2800154  movz x20, #0xa, lsl #0 */
-L_4000e8:
   {
-    cpu->x[20] = UINT64_C(0xa);
+    x20 = UINT64_C(0xa);
   }
   /* 4000ec: d28085f5  movz x21, #0x42f, lsl #0 */
-L_4000ec:
   {
-    cpu->x[21] = UINT64_C(0x42f);
+    x21 = UINT64_C(0x42f);
   }
   /* 4000f0: f2a00015  movk x21, #0x0, lsl #16 */
-L_4000f0:
   {
-    cpu->x[21] = (cpu->x[21] & UINT64_C(0xffffffff0000ffff)) | UINT64_C(0x0);
+    x21 = (x21 & UINT64_C(0xffffffff0000ffff)) | UINT64_C(0x0);
   }
   /* 4000f4: f2c00015  movk x21, #0x0, lsl #32 */
-L_4000f4:
   {
-    cpu->x[21] = (cpu->x[21] & UINT64_C(0xffff0000ffffffff)) | UINT64_C(0x0);
+    x21 = (x21 & UINT64_C(0xffff0000ffffffff)) | UINT64_C(0x0);
   }
   /* 4000f8: f2e00015  movk x21, #0x0, lsl #48 */
-L_4000f8:
   {
-    cpu->x[21] = (cpu->x[21] & UINT64_C(0xffffffffffff)) | UINT64_C(0x0);
+    x21 = (x21 & UINT64_C(0xffffffffffff)) | UINT64_C(0x0);
   }
   /* 4000fc: d28039d6  movz x22, #0x1ce, lsl #0 */
-L_4000fc:
   {
-    cpu->x[22] = UINT64_C(0x1ce);
+    x22 = UINT64_C(0x1ce);
   }
   /* 400100: f2a00016  movk x22, #0x0, lsl #16 */
-L_400100:
   {
-    cpu->x[22] = (cpu->x[22] & UINT64_C(0xffffffff0000ffff)) | UINT64_C(0x0);
+    x22 = (x22 & UINT64_C(0xffffffff0000ffff)) | UINT64_C(0x0);
   }
   /* 400104: f2c00016  movk x22, #0x0, lsl #32 */
-L_400104:
   {
-    cpu->x[22] = (cpu->x[22] & UINT64_C(0xffff0000ffffffff)) | UINT64_C(0x0);
+    x22 = (x22 & UINT64_C(0xffff0000ffffffff)) | UINT64_C(0x0);
   }
   /* 400108: f2e00016  movk x22, #0x0, lsl #48 */
-L_400108:
   {
-    cpu->x[22] = (cpu->x[22] & UINT64_C(0xffffffffffff)) | UINT64_C(0x0);
+    x22 = (x22 & UINT64_C(0xffffffffffff)) | UINT64_C(0x0);
   }
   /* 40010c: aa1503ed  orr x13, xzr, x21, lsl #0 */
 L_40010c:
   {
-    cpu->x[13] = UINT64_C(0) | cpu->x[21];
+    x13 = UINT64_C(0) | x21;
   }
   /* 400110: aa1603ee  orr x14, xzr, x22, lsl #0 */
-L_400110:
   {
-    cpu->x[14] = UINT64_C(0) | cpu->x[22];
+    x14 = UINT64_C(0) | x22;
   }
   /* 400114: eb0e01bf  subs xzr, x13, x14, lsl #0 */
 L_400114:
   {
-    (void)g_adc64(cpu, cpu->x[13], ~cpu->x[14], 1);
+    (void)g_adc64(&nf, &zf, &cf, &vf, x13, ~x14, 1);
   }
   /* 400118: 540000c0  b.eq 0x400130 */
-L_400118:
   {
-    if (cpu->zf)
-      goto L_400130;
+    if (zf)
+    goto L_400130;
   }
   /* 40011c: 54000068  b.hi 0x400128 */
-L_40011c:
   {
-    if ((cpu->cf && !cpu->zf))
-      goto L_400128;
+    if ((cf && !zf))
+    goto L_400128;
   }
   /* 400120: cb0d01ce  sub x14, x14, x13, lsl #0 */
-L_400120:
   {
-    cpu->x[14] = cpu->x[14] - cpu->x[13];
+    x14 = x14 - x13;
   }
   /* 400124: 17fffffc  b 0x400114 */
-L_400124:
   {
     goto L_400114;
   }
   /* 400128: cb0e01ad  sub x13, x13, x14, lsl #0 */
 L_400128:
   {
-    cpu->x[13] = cpu->x[13] - cpu->x[14];
+    x13 = x13 - x14;
   }
   /* 40012c: 17fffffa  b 0x400114 */
-L_40012c:
   {
     goto L_400114;
   }
   /* 400130: 90000001  adrp x1, 0x400000 */
 L_400130:
   {
-    cpu->x[1] = UINT64_C(0x400000);
+    x1 = UINT64_C(0x400000);
   }
   /* 400134: 910bf821  add x1, x1, #0x2fe */
-L_400134:
   {
-    cpu->x[1] = cpu->x[1] + UINT64_C(0x2fe);
+    x1 = x1 + UINT64_C(0x2fe);
   }
   /* 400138: d28000c2  movz x2, #0x6, lsl #0 */
-L_400138:
   {
-    cpu->x[2] = UINT64_C(0x6);
+    x2 = UINT64_C(0x6);
   }
   /* 40013c: 9400002b  bl 0x4001e8 */
-L_40013c:
   {
-    cpu->x[30] = UINT64_C(0x400140);
-    { cpu->pc = UINT64_C(0x4001e8); return; }
+    x30 = UINT64_C(0x400140);
+    { cpu->x[0] = x0; cpu->x[1] = x1; cpu->x[2] = x2; cpu->x[8] = x8; cpu->x[9] = x9; cpu->x[13] = x13; cpu->x[14] = x14; cpu->x[15] = x15; cpu->x[16] = x16; cpu->x[20] = x20; cpu->x[21] = x21; cpu->x[22] = x22; cpu->x[23] = x23; cpu->x[24] = x24; cpu->x[25] = x25; cpu->x[30] = x30; cpu->nf = nf; cpu->zf = zf; cpu->cf = cf; cpu->vf = vf; cpu->pc = UINT64_C(0x4001e8); return; }
   }
   /* 400140: aa1503e9  orr x9, xzr, x21, lsl #0 */
 L_400140:
   {
-    cpu->x[9] = UINT64_C(0) | cpu->x[21];
+    x9 = UINT64_C(0) | x21;
   }
   /* 400144: 9400002d  bl 0x4001f8 */
-L_400144:
   {
-    cpu->x[30] = UINT64_C(0x400148);
-    { cpu->pc = UINT64_C(0x4001f8); return; }
+    x30 = UINT64_C(0x400148);
+    { cpu->x[0] = x0; cpu->x[1] = x1; cpu->x[2] = x2; cpu->x[8] = x8; cpu->x[9] = x9; cpu->x[13] = x13; cpu->x[14] = x14; cpu->x[15] = x15; cpu->x[16] = x16; cpu->x[20] = x20; cpu->x[21] = x21; cpu->x[22] = x22; cpu->x[23] = x23; cpu->x[24] = x24; cpu->x[25] = x25; cpu->x[30] = x30; cpu->nf = nf; cpu->zf = zf; cpu->cf = cf; cpu->vf = vf; cpu->pc = UINT64_C(0x4001f8); return; }
   }
   /* 400148: 90000001  adrp x1, 0x400000 */
 L_400148:
   {
-    cpu->x[1] = UINT64_C(0x400000);
+    x1 = UINT64_C(0x400000);
   }
   /* 40014c: 910c1021  add x1, x1, #0x304 */
-L_40014c:
   {
-    cpu->x[1] = cpu->x[1] + UINT64_C(0x304);
+    x1 = x1 + UINT64_C(0x304);
   }
   /* 400150: d28000c2  movz x2, #0x6, lsl #0 */
-L_400150:
   {
-    cpu->x[2] = UINT64_C(0x6);
+    x2 = UINT64_C(0x6);
   }
   /* 400154: 94000025  bl 0x4001e8 */
-L_400154:
   {
-    cpu->x[30] = UINT64_C(0x400158);
-    { cpu->pc = UINT64_C(0x4001e8); return; }
+    x30 = UINT64_C(0x400158);
+    { cpu->x[0] = x0; cpu->x[1] = x1; cpu->x[2] = x2; cpu->x[8] = x8; cpu->x[9] = x9; cpu->x[13] = x13; cpu->x[14] = x14; cpu->x[15] = x15; cpu->x[16] = x16; cpu->x[20] = x20; cpu->x[21] = x21; cpu->x[22] = x22; cpu->x[23] = x23; cpu->x[24] = x24; cpu->x[25] = x25; cpu->x[30] = x30; cpu->nf = nf; cpu->zf = zf; cpu->cf = cf; cpu->vf = vf; cpu->pc = UINT64_C(0x4001e8); return; }
   }
   /* 400158: aa1603e9  orr x9, xzr, x22, lsl #0 */
 L_400158:
   {
-    cpu->x[9] = UINT64_C(0) | cpu->x[22];
+    x9 = UINT64_C(0) | x22;
   }
   /* 40015c: 94000027  bl 0x4001f8 */
-L_40015c:
   {
-    cpu->x[30] = UINT64_C(0x400160);
-    { cpu->pc = UINT64_C(0x4001f8); return; }
+    x30 = UINT64_C(0x400160);
+    { cpu->x[0] = x0; cpu->x[1] = x1; cpu->x[2] = x2; cpu->x[8] = x8; cpu->x[9] = x9; cpu->x[13] = x13; cpu->x[14] = x14; cpu->x[15] = x15; cpu->x[16] = x16; cpu->x[20] = x20; cpu->x[21] = x21; cpu->x[22] = x22; cpu->x[23] = x23; cpu->x[24] = x24; cpu->x[25] = x25; cpu->x[30] = x30; cpu->nf = nf; cpu->zf = zf; cpu->cf = cf; cpu->vf = vf; cpu->pc = UINT64_C(0x4001f8); return; }
   }
   /* 400160: 90000001  adrp x1, 0x400000 */
 L_400160:
   {
-    cpu->x[1] = UINT64_C(0x400000);
+    x1 = UINT64_C(0x400000);
   }
   /* 400164: 910c2821  add x1, x1, #0x30a */
-L_400164:
   {
-    cpu->x[1] = cpu->x[1] + UINT64_C(0x30a);
+    x1 = x1 + UINT64_C(0x30a);
   }
   /* 400168: d2800082  movz x2, #0x4, lsl #0 */
-L_400168:
   {
-    cpu->x[2] = UINT64_C(0x4);
+    x2 = UINT64_C(0x4);
   }
   /* 40016c: 9400001f  bl 0x4001e8 */
-L_40016c:
   {
-    cpu->x[30] = UINT64_C(0x400170);
-    { cpu->pc = UINT64_C(0x4001e8); return; }
+    x30 = UINT64_C(0x400170);
+    { cpu->x[0] = x0; cpu->x[1] = x1; cpu->x[2] = x2; cpu->x[8] = x8; cpu->x[9] = x9; cpu->x[13] = x13; cpu->x[14] = x14; cpu->x[15] = x15; cpu->x[16] = x16; cpu->x[20] = x20; cpu->x[21] = x21; cpu->x[22] = x22; cpu->x[23] = x23; cpu->x[24] = x24; cpu->x[25] = x25; cpu->x[30] = x30; cpu->nf = nf; cpu->zf = zf; cpu->cf = cf; cpu->vf = vf; cpu->pc = UINT64_C(0x4001e8); return; }
   }
   /* 400170: aa0d03e9  orr x9, xzr, x13, lsl #0 */
 L_400170:
   {
-    cpu->x[9] = UINT64_C(0) | cpu->x[13];
+    x9 = UINT64_C(0) | x13;
   }
   /* 400174: 94000021  bl 0x4001f8 */
-L_400174:
   {
-    cpu->x[30] = UINT64_C(0x400178);
-    { cpu->pc = UINT64_C(0x4001f8); return; }
+    x30 = UINT64_C(0x400178);
+    { cpu->x[0] = x0; cpu->x[1] = x1; cpu->x[2] = x2; cpu->x[8] = x8; cpu->x[9] = x9; cpu->x[13] = x13; cpu->x[14] = x14; cpu->x[15] = x15; cpu->x[16] = x16; cpu->x[20] = x20; cpu->x[21] = x21; cpu->x[22] = x22; cpu->x[23] = x23; cpu->x[24] = x24; cpu->x[25] = x25; cpu->x[30] = x30; cpu->nf = nf; cpu->zf = zf; cpu->cf = cf; cpu->vf = vf; cpu->pc = UINT64_C(0x4001f8); return; }
   }
   /* 400178: 8b1506b5  add x21, x21, x21, lsl #1 */
 L_400178:
   {
-    cpu->x[21] = cpu->x[21] + (cpu->x[21] << 1);
+    x21 = x21 + (x21 << 1);
   }
   /* 40017c: 910032b5  add x21, x21, #0xc */
-L_40017c:
   {
-    cpu->x[21] = cpu->x[21] + UINT64_C(0xc);
+    x21 = x21 + UINT64_C(0xc);
   }
   /* 400180: 8b1602d6  add x22, x22, x22, lsl #0 */
-L_400180:
   {
-    cpu->x[22] = cpu->x[22] + cpu->x[22];
+    x22 = x22 + x22;
   }
   /* 400184: 91004ad6  add x22, x22, #0x12 */
-L_400184:
   {
-    cpu->x[22] = cpu->x[22] + UINT64_C(0x12);
+    x22 = x22 + UINT64_C(0x12);
   }
   /* 400188: f1000694  subs x20, x20, #0x1 */
-L_400188:
   {
-    cpu->x[20] = g_adc64(cpu, cpu->x[20], UINT64_C(0xfffffffffffffffe), 1);
+    x20 = g_adc64(0, &zf, 0, 0, x20, UINT64_C(0xfffffffffffffffe), 1);
   }
   /* 40018c: 54fffc01  b.ne 0x40010c */
-L_40018c:
   {
-    if (!cpu->zf)
-      goto L_40010c;
+    if (!zf)
+    goto L_40010c;
   }
   /* 400190: 128001f7  movn w23, #0xf, lsl #0 */
-L_400190:
   {
-    cpu->x[23] = (uint32_t)(0xfffffff0u);
+    x23 = (uint32_t)(0xfffffff0u);
   }
   /* 400194: d2800518  movz x24, #0x28, lsl #0 */
-L_400194:
   {
-    cpu->x[24] = UINT64_C(0x28);
+    x24 = UINT64_C(0x28);
   }
   /* 400198: d2800019  movz x25, #0x0, lsl #0 */
-L_400198:
   {
-    cpu->x[25] = UINT64_C(0x0);
+    x25 = UINT64_C(0x0);
   }
   /* 40019c: 110006f7  add w23, w23, #0x1 */
 L_40019c:
   {
-    cpu->x[23] = (uint32_t)((uint32_t)cpu->x[23] + 0x1u);
+    x23 = (uint32_t)((uint32_t)x23 + 0x1u);
   }
   /* 4001a0: 8b170339  add x25, x25, x23, lsl #0 */
-L_4001a0:
   {
-    cpu->x[25] = cpu->x[25] + cpu->x[23];
+    x25 = x25 + x23;
   }
   /* 4001a4: f1000718  subs x24, x24, #0x1 */
-L_4001a4:
   {
-    cpu->x[24] = g_adc64(cpu, cpu->x[24], UINT64_C(0xfffffffffffffffe), 1);
+    x24 = g_adc64(&nf, &zf, &cf, &vf, x24, UINT64_C(0xfffffffffffffffe), 1);
   }
   /* 4001a8: 54ffffa1  b.ne 0x40019c */
-L_4001a8:
   {
-    if (!cpu->zf)
-      goto L_40019c;
+    if (!zf)
+    goto L_40019c;
   }
   /* 4001ac: 90000001  adrp x1, 0x400000 */
-L_4001ac:
   {
-    cpu->x[1] = UINT64_C(0x400000);
+    x1 = UINT64_C(0x400000);
   }
   /* 4001b0: 910c3821  add x1, x1, #0x30e */
-L_4001b0:
   {
-    cpu->x[1] = cpu->x[1] + UINT64_C(0x30e);
+    x1 = x1 + UINT64_C(0x30e);
   }
   /* 4001b4: d2800102  movz x2, #0x8, lsl #0 */
-L_4001b4:
   {
-    cpu->x[2] = UINT64_C(0x8);
+    x2 = UINT64_C(0x8);
   }
   /* 4001b8: 9400000c  bl 0x4001e8 */
-L_4001b8:
   {
-    cpu->x[30] = UINT64_C(0x4001bc);
-    { cpu->pc = UINT64_C(0x4001e8); return; }
+    x30 = UINT64_C(0x4001bc);
+    { cpu->x[0] = x0; cpu->x[1] = x1; cpu->x[2] = x2; cpu->x[8] = x8; cpu->x[9] = x9; cpu->x[13] = x13; cpu->x[14] = x14; cpu->x[15] = x15; cpu->x[16] = x16; cpu->x[20] = x20; cpu->x[21] = x21; cpu->x[22] = x22; cpu->x[23] = x23; cpu->x[24] = x24; cpu->x[25] = x25; cpu->x[30] = x30; cpu->nf = nf; cpu->zf = zf; cpu->cf = cf; cpu->vf = vf; cpu->pc = UINT64_C(0x4001e8); return; }
   }
   /* 4001bc: aa1703e9  orr x9, xzr, x23, lsl #0 */
 L_4001bc:
   {
-    cpu->x[9] = UINT64_C(0) | cpu->x[23];
+    x9 = UINT64_C(0) | x23;
   }
   /* 4001c0: 9400000e  bl 0x4001f8 */
-L_4001c0:
   {
-    cpu->x[30] = UINT64_C(0x4001c4);
-    { cpu->pc = UINT64_C(0x4001f8); return; }
+    x30 = UINT64_C(0x4001c4);
+    { cpu->x[0] = x0; cpu->x[1] = x1; cpu->x[2] = x2; cpu->x[8] = x8; cpu->x[9] = x9; cpu->x[13] = x13; cpu->x[14] = x14; cpu->x[15] = x15; cpu->x[16] = x16; cpu->x[20] = x20; cpu->x[21] = x21; cpu->x[22] = x22; cpu->x[23] = x23; cpu->x[24] = x24; cpu->x[25] = x25; cpu->x[30] = x30; cpu->nf = nf; cpu->zf = zf; cpu->cf = cf; cpu->vf = vf; cpu->pc = UINT64_C(0x4001f8); return; }
   }
   /* 4001c4: 90000001  adrp x1, 0x400000 */
 L_4001c4:
   {
-    cpu->x[1] = UINT64_C(0x400000);
+    x1 = UINT64_C(0x400000);
   }
   /* 4001c8: 910c5821  add x1, x1, #0x316 */
-L_4001c8:
   {
-    cpu->x[1] = cpu->x[1] + UINT64_C(0x316);
+    x1 = x1 + UINT64_C(0x316);
   }
   /* 4001cc: d2800142  movz x2, #0xa, lsl #0 */
-L_4001cc:
   {
-    cpu->x[2] = UINT64_C(0xa);
+    x2 = UINT64_C(0xa);
   }
   /* 4001d0: 94000006  bl 0x4001e8 */
-L_4001d0:
   {
-    cpu->x[30] = UINT64_C(0x4001d4);
-    { cpu->pc = UINT64_C(0x4001e8); return; }
+    x30 = UINT64_C(0x4001d4);
+    { cpu->x[0] = x0; cpu->x[1] = x1; cpu->x[2] = x2; cpu->x[8] = x8; cpu->x[9] = x9; cpu->x[13] = x13; cpu->x[14] = x14; cpu->x[15] = x15; cpu->x[16] = x16; cpu->x[20] = x20; cpu->x[21] = x21; cpu->x[22] = x22; cpu->x[23] = x23; cpu->x[24] = x24; cpu->x[25] = x25; cpu->x[30] = x30; cpu->nf = nf; cpu->zf = zf; cpu->cf = cf; cpu->vf = vf; cpu->pc = UINT64_C(0x4001e8); return; }
   }
   /* 4001d4: aa1903e9  orr x9, xzr, x25, lsl #0 */
 L_4001d4:
   {
-    cpu->x[9] = UINT64_C(0) | cpu->x[25];
+    x9 = UINT64_C(0) | x25;
   }
   /* 4001d8: 94000008  bl 0x4001f8 */
-L_4001d8:
   {
-    cpu->x[30] = UINT64_C(0x4001dc);
-    { cpu->pc = UINT64_C(0x4001f8); return; }
+    x30 = UINT64_C(0x4001dc);
+    { cpu->x[0] = x0; cpu->x[1] = x1; cpu->x[2] = x2; cpu->x[8] = x8; cpu->x[9] = x9; cpu->x[13] = x13; cpu->x[14] = x14; cpu->x[15] = x15; cpu->x[16] = x16; cpu->x[20] = x20; cpu->x[21] = x21; cpu->x[22] = x22; cpu->x[23] = x23; cpu->x[24] = x24; cpu->x[25] = x25; cpu->x[30] = x30; cpu->nf = nf; cpu->zf = zf; cpu->cf = cf; cpu->vf = vf; cpu->pc = UINT64_C(0x4001f8); return; }
   }
   /* 4001dc: d2800000  movz x0, #0x0, lsl #0 */
 L_4001dc:
   {
-    cpu->x[0] = UINT64_C(0x0);
+    x0 = UINT64_C(0x0);
   }
   /* 4001e0: d2800ba8  movz x8, #0x5d, lsl #0 */
-L_4001e0:
   {
-    cpu->x[8] = UINT64_C(0x5d);
+    x8 = UINT64_C(0x5d);
   }
   /* 4001e4: d4000001  svc #0 */
-L_4001e4:
   {
+    cpu->x[0] = x0; cpu->x[1] = x1; cpu->x[2] = x2; cpu->x[8] = x8; cpu->x[9] = x9; cpu->x[13] = x13; cpu->x[14] = x14; cpu->x[15] = x15; cpu->x[16] = x16; cpu->x[20] = x20; cpu->x[21] = x21; cpu->x[22] = x22; cpu->x[23] = x23; cpu->x[24] = x24; cpu->x[25] = x25; cpu->x[30] = x30; cpu->nf = nf; cpu->zf = zf; cpu->cf = cf; cpu->vf = vf;
     rt_syscall(cpu, UINT64_C(0x4001e4));
+    x0 = cpu->x[0]; x1 = cpu->x[1]; x2 = cpu->x[2]; x8 = cpu->x[8]; x9 = cpu->x[9]; x13 = cpu->x[13]; x14 = cpu->x[14]; x15 = cpu->x[15]; x16 = cpu->x[16]; x20 = cpu->x[20]; x21 = cpu->x[21]; x22 = cpu->x[22]; x23 = cpu->x[23]; x24 = cpu->x[24]; x25 = cpu->x[25]; x30 = cpu->x[30]; nf = cpu->nf; zf = cpu->zf; cf = cpu->cf; vf = cpu->vf;
   }
+  cpu->x[0] = x0; cpu->x[1] = x1; cpu->x[2] = x2; cpu->x[8] = x8; cpu->x[9] = x9; cpu->x[13] = x13; cpu->x[14] = x14; cpu->x[15] = x15; cpu->x[16] = x16; cpu->x[20] = x20; cpu->x[21] = x21; cpu->x[22] = x22; cpu->x[23] = x23; cpu->x[24] = x24; cpu->x[25] = x25; cpu->x[30] = x30; cpu->nf = nf; cpu->zf = zf; cpu->cf = cf; cpu->vf = vf;
   cpu->pc = UINT64_C(0x4001e8);
 }
 
 static void chunk_4001e8(guest_cpu *cpu)
 {
+  uint64_t x0 = cpu->x[0];
+  uint64_t x8 = cpu->x[8];
+  uint64_t x30 = cpu->x[30];
   switch (cpu->pc) {
   case UINT64_C(0x4001e8): goto L_4001e8;
-  case UINT64_C(0x4001ec): goto L_4001ec;
-  case UINT64_C(0x4001f0): goto L_4001f0;
-  case UINT64_C(0x4001f4): goto L_4001f4;
   default: rt_stop_dispatch(cpu->pc);
   }
   /* 4001e8: d2800020  movz x0, #0x1, lsl #0 */
 L_4001e8:
   {
-    cpu->x[0] = UINT64_C(0x1);
+    x0 = UINT64_C(0x1);
   }
   /* 4001ec: d2800808  movz x8, #0x40, lsl #0 */
-L_4001ec:
   {
-    cpu->x[8] = UINT64_C(0x40);
+    x8 = UINT64_C(0x40);
   }
   /* 4001f0: d4000001  svc #0 */
-L_4001f0:
   {
+    cpu->x[0] = x0; cpu->x[8] = x8;
     rt_syscall(cpu, UINT64_C(0x4001f0));
+    x0 = cpu->x[0]; x8 = cpu->x[8]; x30 = cpu->x[30];
   }
   /* 4001f4: d65f03c0  ret x30 */
-L_4001f4:
   {
-    uint64_t t = cpu->x[30];
+    uint64_t t = x30;
+    cpu->x[0] = x0; cpu->x[8] = x8;
     cpu->pc = t;
     return;
   }
+  cpu->x[0] = x0; cpu->x[8] = x8;
   cpu->pc = UINT64_C(0x4001f8);
 }
 
 static void chunk_4001f8(guest_cpu *cpu)
 {
+  uint64_t x0 = cpu->x[0];
+  uint64_t x1 = cpu->x[1];
+  uint64_t x2 = cpu->x[2];
+  uint64_t x8 = cpu->x[8];
+  uint64_t x9 = cpu->x[9];
+  uint64_t x10 = cpu->x[10];
+  uint64_t x11 = cpu->x[11];
+  uint64_t x30 = cpu->x[30];
+  uint32_t nf = cpu->nf;
+  uint32_t zf = cpu->zf;
+  uint32_t cf = cpu->cf;
+  uint32_t vf = cpu->vf;
   switch (cpu->pc) {
   case UINT64_C(0x4001f8): goto L_4001f8;
-  case UINT64_C(0x4001fc): goto L_4001fc;
-  case UINT64_C(0x400200): goto L_400200;
-  case UINT64_C(0x400204): goto L_400204;
-  case UINT64_C(0x400208): goto L_400208;
-  case UINT64_C(0x40020c): goto L_40020c;
-  case UINT64_C(0x400210): goto L_400210;
-  case UINT64_C(0x400214): goto L_400214;
-  case UINT64_C(0x400218): goto L_400218;
-  case UINT64_C(0x40021c): goto L_40021c;
-  case UINT64_C(0x400220): goto L_400220;
-  case UINT64_C(0x400224): goto L_400224;
-  case UINT64_C(0x400228): goto L_400228;
-  case UINT64_C(0x40022c): goto L_40022c;
-  case UINT64_C(0x400230): goto L_400230;
-  case UINT64_C(0x400234): goto L_400234;
-  case UINT64_C(0x400238): goto L_400238;
-  case UINT64_C(0x40023c): goto L_40023c;
-  case UINT64_C(0x400240): goto L_400240;
   default: rt_stop_dispatch(cpu->pc);
   }
   /* 4001f8: d280078a  movz x10, #0x3c, lsl #0 */
 L_4001f8:
   {
-    cpu->x[10] = UINT64_C(0x3c);
+    x10 = UINT64_C(0x3c);
   }
   /* 4001fc: 9aca252b  lsrv x11, x9, x10 */
 L_4001fc:
   {
-    cpu->x[11] = cpu->x[9] >> (unsigned)(cpu->x[10] & 63);
+    x11 = x9 >> (unsigned)(x10 & 63);
   }
   /* 400200: 92400d6b  and x11, x11, #0xf */
-L_400200:
   {
-    cpu->x[11] = cpu->x[11] & UINT64_C(0xf);
+    x11 = x11 & UINT64_C(0xf);
   }
   /* 400204: 90000001  adrp x1, 0x400000 */
-L_400204:
   {
-    cpu->x[1] = UINT64_C(0x400000);
+    x1 = UINT64_C(0x400000);
   }
   /* 400208: 910b6021  add x1, x1, #0x2d8 */
-L_400208:
   {
-    cpu->x[1] = cpu->x[1] + UINT64_C(0x2d8);
+    x1 = x1 + UINT64_C(0x2d8);
   }
   /* 40020c: 8b0b0021  add x1, x1, x11, lsl #0 */
-L_40020c:
   {
-    cpu->x[1] = cpu->x[1] + cpu->x[11];
+    x1 = x1 + x11;
   }
   /* 400210: d2800020  movz x0, #0x1, lsl #0 */
-L_400210:
   {
-    cpu->x[0] = UINT64_C(0x1);
+    x0 = UINT64_C(0x1);
   }
   /* 400214: d2800022  movz x2, #0x1, lsl #0 */
-L_400214:
   {
-    cpu->x[2] = UINT64_C(0x1);
+    x2 = UINT64_C(0x1);
   }
   /* 400218: d2800808  movz x8, #0x40, lsl #0 */
-L_400218:
   {
-    cpu->x[8] = UINT64_C(0x40);
+    x8 = UINT64_C(0x40);
   }
   /* 40021c: d4000001  svc #0 */
-L_40021c:
   {
+    cpu->x[0] = x0; cpu->x[1] = x1; cpu->x[2] = x2; cpu->x[8] = x8; cpu->x[10] = x10; cpu->x[11] = x11; cpu->nf = nf; cpu->zf = zf; cpu->cf = cf; cpu->vf = vf;
     rt_syscall(cpu, UINT64_C(0x40021c));
+    x0 = cpu->x[0]; x1 = cpu->x[1]; x2 = cpu->x[2]; x8 = cpu->x[8]; x9 = cpu->x[9]; x10 = cpu->x[10]; x11 = cpu->x[11]; x30 = cpu->x[30]; nf = cpu->nf; zf = cpu->zf; cf = cpu->cf; vf = cpu->vf;
   }
   /* 400220: f100114a  subs x10, x10, #0x4 */
-L_400220:
   {
-    cpu->x[10] = g_adc64(cpu, cpu->x[10], UINT64_C(0xfffffffffffffffb), 1);
+    x10 = g_adc64(&nf, &zf, &cf, &vf, x10, UINT64_C(0xfffffffffffffffb), 1);
   }
   /* 400224: 54fffec5  b.pl 0x4001fc */
-L_400224:
   {
-    if (!cpu->nf)
-      goto L_4001fc;
+    if (!nf)
+    goto L_4001fc;
   }
   /* 400228: 90000001  adrp x1, 0x400000 */
-L_400228:
   {
-    cpu->x[1] = UINT64_C(0x400000);
+    x1 = UINT64_C(0x400000);
   }
   /* 40022c: 910ba021  add x1, x1, #0x2e8 */
-L_40022c:
   {
-    cpu->x[1] = cpu->x[1] + UINT64_C(0x2e8);
+    x1 = x1 + UINT64_C(0x2e8);
   }
   /* 400230: d2800022  movz x2, #0x1, lsl #0 */
-L_400230:
   {
-    cpu->x[2] = UINT64_C(0x1);
+    x2 = UINT64_C(0x1);
   }
   /* 400234: d2800020  movz x0, #0x1, lsl #0 */
-L_400234:
   {
-    cpu->x[0] = UINT64_C(0x1);
+    x0 = UINT64_C(0x1);
   }
   /* 400238: d2800808  movz x8, #0x40, lsl #0 */
-L_400238:
   {
-    cpu->x[8] = UINT64_C(0x40);
+    x8 = UINT64_C(0x40);
   }
   /* 40023c: d4000001  svc #0 */
-L_40023c:
   {
+    cpu->x[0] = x0; cpu->x[1] = x1; cpu->x[2] = x2; cpu->x[8] = x8; cpu->x[10] = x10; cpu->x[11] = x11; cpu->nf = nf; cpu->zf = zf; cpu->cf = cf; cpu->vf = vf;
     rt_syscall(cpu, UINT64_C(0x40023c));
+    x0 = cpu->x[0]; x1 = cpu->x[1]; x2 = cpu->x[2]; x8 = cpu->x[8]; x9 = cpu->x[9]; x10 = cpu->x[10]; x11 = cpu->x[11]; x30 = cpu->x[30]; nf = cpu->nf; zf = cpu->zf; cf = cpu->cf; vf = cpu->vf;
   }
   /* 400240: d65f03c0  ret x30 */
-L_400240:
   {
-    uint64_t t = cpu->x[30];
+    uint64_t t = x30;
+    cpu->x[0] = x0; cpu->x[1] = x1; cpu->x[2] = x2; cpu->x[8] = x8; cpu->x[10] = x10; cpu->x[11] = x11; cpu->nf = nf; cpu->zf = zf; cpu->cf = cf; cpu->vf = vf;
     cpu->pc = t;
     return;
   }
+  cpu->x[0] = x0; cpu->x[1] = x1; cpu->x[2] = x2; cpu->x[8] = x8; cpu->x[10] = x10; cpu->x[11] = x11; cpu->nf = nf; cpu->zf = zf; cpu->cf = cf; cpu->vf = vf;
   cpu->pc = UINT64_C(0x400244);
 }
 
 static void chunk_400244(guest_cpu *cpu)
 {
+  uint64_t x0 = cpu->x[0];
+  uint64_t x1 = cpu->x[1];
+  uint64_t x2 = cpu->x[2];
+  uint64_t x8 = cpu->x[8];
+  uint64_t x9 = cpu->x[9];
+  uint64_t x10 = cpu->x[10];
+  uint64_t x11 = cpu->x[11];
+  uint64_t x12 = cpu->x[12];
+  uint64_t x30 = cpu->x[30];
+  uint32_t nf = cpu->nf;
+  uint32_t zf = cpu->zf;
+  uint32_t cf = cpu->cf;
+  uint32_t vf = cpu->vf;
   switch (cpu->pc) {
   case UINT64_C(0x400244): goto L_400244;
-  case UINT64_C(0x400248): goto L_400248;
-  case UINT64_C(0x40024c): goto L_40024c;
-  case UINT64_C(0x400250): goto L_400250;
-  case UINT64_C(0x400254): goto L_400254;
-  case UINT64_C(0x400258): goto L_400258;
-  case UINT64_C(0x40025c): goto L_40025c;
-  case UINT64_C(0x400260): goto L_400260;
-  case UINT64_C(0x400264): goto L_400264;
-  case UINT64_C(0x400268): goto L_400268;
-  case UINT64_C(0x40026c): goto L_40026c;
-  case UINT64_C(0x400270): goto L_400270;
-  case UINT64_C(0x400274): goto L_400274;
-  case UINT64_C(0x400278): goto L_400278;
-  case UINT64_C(0x40027c): goto L_40027c;
-  case UINT64_C(0x400280): goto L_400280;
-  case UINT64_C(0x400284): goto L_400284;
-  case UINT64_C(0x400288): goto L_400288;
-  case UINT64_C(0x40028c): goto L_40028c;
-  case UINT64_C(0x400290): goto L_400290;
-  case UINT64_C(0x400294): goto L_400294;
-  case UINT64_C(0x400298): goto L_400298;
-  case UINT64_C(0x40029c): goto L_40029c;
-  case UINT64_C(0x4002a0): goto L_4002a0;
-  case UINT64_C(0x4002a4): goto L_4002a4;
-  case UINT64_C(0x4002a8): goto L_4002a8;
-  case UINT64_C(0x4002ac): goto L_4002ac;
-  case UINT64_C(0x4002b0): goto L_4002b0;
-  case UINT64_C(0x4002b4): goto L_4002b4;
-  case UINT64_C(0x4002b8): goto L_4002b8;
-  case UINT64_C(0x4002bc): goto L_4002bc;
-  case UINT64_C(0x4002c0): goto L_4002c0;
-  case UINT64_C(0x4002c4): goto L_4002c4;
-  case UINT64_C(0x4002c8): goto L_4002c8;
-  case UINT64_C(0x4002cc): goto L_4002cc;
-  case UINT64_C(0x4002d0): goto L_4002d0;
-  case UINT64_C(0x4002d4): goto L_4002d4;
   default: rt_stop_dispatch(cpu->pc);
   }
   /* 400244: d280078a  movz x10, #0x3c, lsl #0 */
 L_400244:
   {
-    cpu->x[10] = UINT64_C(0x3c);
+    x10 = UINT64_C(0x3c);
   }
   /* 400248: 9aca252b  lsrv x11, x9, x10 */
 L_400248:
   {
-    cpu->x[11] = cpu->x[9] >> (unsigned)(cpu->x[10] & 63);
+    x11 = x9 >> (unsigned)(x10 & 63);
   }
   /* 40024c: 92400d6b  and x11, x11, #0xf */
-L_40024c:
   {
-    cpu->x[11] = cpu->x[11] & UINT64_C(0xf);
+    x11 = x11 & UINT64_C(0xf);
   }
   /* 400250: 90000001  adrp x1, 0x400000 */
-L_400250:
   {
-    cpu->x[1] = UINT64_C(0x400000);
+    x1 = UINT64_C(0x400000);
   }
   /* 400254: 910b6021  add x1, x1, #0x2d8 */
-L_400254:
   {
-    cpu->x[1] = cpu->x[1] + UINT64_C(0x2d8);
+    x1 = x1 + UINT64_C(0x2d8);
   }
   /* 400258: 8b0b0021  add x1, x1, x11, lsl #0 */
-L_400258:
   {
-    cpu->x[1] = cpu->x[1] + cpu->x[11];
+    x1 = x1 + x11;
   }
   /* 40025c: d2800020  movz x0, #0x1, lsl #0 */
-L_40025c:
   {
-    cpu->x[0] = UINT64_C(0x1);
+    x0 = UINT64_C(0x1);
   }
   /* 400260: d2800022  movz x2, #0x1, lsl #0 */
-L_400260:
   {
-    cpu->x[2] = UINT64_C(0x1);
+    x2 = UINT64_C(0x1);
   }
   /* 400264: d2800808  movz x8, #0x40, lsl #0 */
-L_400264:
   {
-    cpu->x[8] = UINT64_C(0x40);
+    x8 = UINT64_C(0x40);
   }
   /* 400268: d4000001  svc #0 */
-L_400268:
   {
+    cpu->x[0] = x0; cpu->x[1] = x1; cpu->x[2] = x2; cpu->x[8] = x8; cpu->x[10] = x10; cpu->x[11] = x11; cpu->nf = nf; cpu->zf = zf; cpu->cf = cf; cpu->vf = vf;
     rt_syscall(cpu, UINT64_C(0x400268));
+    x0 = cpu->x[0]; x1 = cpu->x[1]; x2 = cpu->x[2]; x8 = cpu->x[8]; x9 = cpu->x[9]; x10 = cpu->x[10]; x11 = cpu->x[11]; x12 = cpu->x[12]; x30 = cpu->x[30]; nf = cpu->nf; zf = cpu->zf; cf = cpu->cf; vf = cpu->vf;
   }
   /* 40026c: f100114a  subs x10, x10, #0x4 */
-L_40026c:
   {
-    cpu->x[10] = g_adc64(cpu, cpu->x[10], UINT64_C(0xfffffffffffffffb), 1);
+    x10 = g_adc64(&nf, &zf, &cf, &vf, x10, UINT64_C(0xfffffffffffffffb), 1);
   }
   /* 400270: 54fffec5  b.pl 0x400248 */
-L_400270:
   {
-    if (!cpu->nf)
-      goto L_400248;
+    if (!nf)
+    goto L_400248;
   }
   /* 400274: 90000001  adrp x1, 0x400000 */
-L_400274:
   {
-    cpu->x[1] = UINT64_C(0x400000);
+    x1 = UINT64_C(0x400000);
   }
   /* 400278: 910ba421  add x1, x1, #0x2e9 */
-L_400278:
   {
-    cpu->x[1] = cpu->x[1] + UINT64_C(0x2e9);
+    x1 = x1 + UINT64_C(0x2e9);
   }
   /* 40027c: d28000c2  movz x2, #0x6, lsl #0 */
-L_40027c:
   {
-    cpu->x[2] = UINT64_C(0x6);
+    x2 = UINT64_C(0x6);
   }
   /* 400280: d2800020  movz x0, #0x1, lsl #0 */
-L_400280:
   {
-    cpu->x[0] = UINT64_C(0x1);
+    x0 = UINT64_C(0x1);
   }
   /* 400284: d2800808  movz x8, #0x40, lsl #0 */
-L_400284:
   {
-    cpu->x[8] = UINT64_C(0x40);
+    x8 = UINT64_C(0x40);
   }
   /* 400288: d4000001  svc #0 */
-L_400288:
   {
+    cpu->x[0] = x0; cpu->x[1] = x1; cpu->x[2] = x2; cpu->x[8] = x8; cpu->x[10] = x10; cpu->x[11] = x11; cpu->nf = nf; cpu->zf = zf; cpu->cf = cf; cpu->vf = vf;
     rt_syscall(cpu, UINT64_C(0x400288));
+    x0 = cpu->x[0]; x1 = cpu->x[1]; x2 = cpu->x[2]; x8 = cpu->x[8]; x9 = cpu->x[9]; x10 = cpu->x[10]; x11 = cpu->x[11]; x12 = cpu->x[12]; x30 = cpu->x[30]; nf = cpu->nf; zf = cpu->zf; cf = cpu->cf; vf = cpu->vf;
   }
   /* 40028c: d280006a  movz x10, #0x3, lsl #0 */
-L_40028c:
   {
-    cpu->x[10] = UINT64_C(0x3);
+    x10 = UINT64_C(0x3);
   }
   /* 400290: 9aca258b  lsrv x11, x12, x10 */
 L_400290:
   {
-    cpu->x[11] = cpu->x[12] >> (unsigned)(cpu->x[10] & 63);
+    x11 = x12 >> (unsigned)(x10 & 63);
   }
   /* 400294: 9240016b  and x11, x11, #0x1 */
-L_400294:
   {
-    cpu->x[11] = cpu->x[11] & UINT64_C(0x1);
+    x11 = x11 & UINT64_C(0x1);
   }
   /* 400298: 90000001  adrp x1, 0x400000 */
-L_400298:
   {
-    cpu->x[1] = UINT64_C(0x400000);
+    x1 = UINT64_C(0x400000);
   }
   /* 40029c: 910b6021  add x1, x1, #0x2d8 */
-L_40029c:
   {
-    cpu->x[1] = cpu->x[1] + UINT64_C(0x2d8);
+    x1 = x1 + UINT64_C(0x2d8);
   }
   /* 4002a0: 8b0b0021  add x1, x1, x11, lsl #0 */
-L_4002a0:
   {
-    cpu->x[1] = cpu->x[1] + cpu->x[11];
+    x1 = x1 + x11;
   }
   /* 4002a4: d2800020  movz x0, #0x1, lsl #0 */
-L_4002a4:
   {
-    cpu->x[0] = UINT64_C(0x1);
+    x0 = UINT64_C(0x1);
   }
   /* 4002a8: d2800022  movz x2, #0x1, lsl #0 */
-L_4002a8:
   {
-    cpu->x[2] = UINT64_C(0x1);
+    x2 = UINT64_C(0x1);
   }
   /* 4002ac: d2800808  movz x8, #0x40, lsl #0 */
-L_4002ac:
   {
-    cpu->x[8] = UINT64_C(0x40);
+    x8 = UINT64_C(0x40);
   }
   /* 4002b0: d4000001  svc #0 */
-L_4002b0:
   {
+    cpu->x[0] = x0; cpu->x[1] = x1; cpu->x[2] = x2; cpu->x[8] = x8; cpu->x[10] = x10; cpu->x[11] = x11; cpu->nf = nf; cpu->zf = zf; cpu->cf = cf; cpu->vf = vf;
     rt_syscall(cpu, UINT64_C(0x4002b0));
+    x0 = cpu->x[0]; x1 = cpu->x[1]; x2 = cpu->x[2]; x8 = cpu->x[8]; x9 = cpu->x[9]; x10 = cpu->x[10]; x11 = cpu->x[11]; x12 = cpu->x[12]; x30 = cpu->x[30]; nf = cpu->nf; zf = cpu->zf; cf = cpu->cf; vf = cpu->vf;
   }
   /* 4002b4: f100054a  subs x10, x10, #0x1 */
-L_4002b4:
   {
-    cpu->x[10] = g_adc64(cpu, cpu->x[10], UINT64_C(0xfffffffffffffffe), 1);
+    x10 = g_adc64(&nf, &zf, &cf, &vf, x10, UINT64_C(0xfffffffffffffffe), 1);
   }
   /* 4002b8: 54fffec5  b.pl 0x400290 */
-L_4002b8:
   {
-    if (!cpu->nf)
-      goto L_400290;
+    if (!nf)
+    goto L_400290;
   }
   /* 4002bc: 90000001  adrp x1, 0x400000 */
-L_4002bc:
   {
-    cpu->x[1] = UINT64_C(0x400000);
+    x1 = UINT64_C(0x400000);
   }
   /* 4002c0: 910bbc21  add x1, x1, #0x2ef */
-L_4002c0:
   {
-    cpu->x[1] = cpu->x[1] + UINT64_C(0x2ef);
+    x1 = x1 + UINT64_C(0x2ef);
   }
   /* 4002c4: d2800022  movz x2, #0x1, lsl #0 */
-L_4002c4:
   {
-    cpu->x[2] = UINT64_C(0x1);
+    x2 = UINT64_C(0x1);
   }
   /* 4002c8: d2800020  movz x0, #0x1, lsl #0 */
-L_4002c8:
   {
-    cpu->x[0] = UINT64_C(0x1);
+    x0 = UINT64_C(0x1);
   }
   /* 4002cc: d2800808  movz x8, #0x40, lsl #0 */
-L_4002cc:
   {
-    cpu->x[8] = UINT64_C(0x40);
+    x8 = UINT64_C(0x40);
   }
   /* 4002d0: d4000001  svc #0 */
-L_4002d0:
   {
+    cpu->x[0] = x0; cpu->x[1] = x1; cpu->x[2] = x2; cpu->x[8] = x8; cpu->x[10] = x10; cpu->x[11] = x11; cpu->nf = nf; cpu->zf = zf; cpu->cf = cf; cpu->vf = vf;
     rt_syscall(cpu, UINT64_C(0x4002d0));
+    x0 = cpu->x[0]; x1 = cpu->x[1]; x2 = cpu->x[2]; x8 = cpu->x[8]; x9 = cpu->x[9]; x10 = cpu->x[10]; x11 = cpu->x[11]; x12 = cpu->x[12]; x30 = cpu->x[30]; nf = cpu->nf; zf = cpu->zf; cf = cpu->cf; vf = cpu->vf;
   }
   /* 4002d4: d65f03c0  ret x30 */
-L_4002d4:
   {
-    uint64_t t = cpu->x[30];
+    uint64_t t = x30;
+    cpu->x[0] = x0; cpu->x[1] = x1; cpu->x[2] = x2; cpu->x[8] = x8; cpu->x[10] = x10; cpu->x[11] = x11; cpu->nf = nf; cpu->zf = zf; cpu->cf = cf; cpu->vf = vf;
     cpu->pc = t;
     return;
   }
+  cpu->x[0] = x0; cpu->x[1] = x1; cpu->x[2] = x2; cpu->x[8] = x8; cpu->x[10] = x10; cpu->x[11] = x11; cpu->nf = nf; cpu->zf = zf; cpu->cf = cf; cpu->vf = vf;
   cpu->pc = UINT64_C(0x4002d8);
 }
 

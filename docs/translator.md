@@ -8,7 +8,9 @@ with `ppu-gcc`. Ticket 020 added integer and branch instructions; ticket 021 add
 returns and indirect branches; ticket 022 added floating point and a committed list of vector instructions (see
 "Floating point and vectors"); ticket 023 added statically linked C library programs, whose library calls go to
 wrappers in the runtime (see "C library"); ticket 024 added libnx programs (see "libnx programs (024)"); ticket 026 added the framebuffer and `itoa` for a
-third-party game (see "Framebuffer (026)"); ticket 027 added `--count` (see "Counting (027)"). It handles
+third-party game (see "Framebuffer (026)"); ticket 027 added `--count` (see "Counting (027)"); ticket 028 made the C
+faster: switch cases only where control can enter, guest registers and flags in C locals, flags only where read (see
+"Entry points (028)", "Locals and flags (028)" and "Measuring the translated code (028)"). It handles
 only the `write` and `exit` system calls. N64Recomp and XenonRecomp are the models (decision D7 in `docs/plan.md`).
 The tool uses only Python 3's standard library, so nothing is vendored and `docs/third-party.md` has no row for it.
 
@@ -24,6 +26,8 @@ python3 translator/recomp.py --lib-list                # print the wrapper list 
 python3 translator/recomp.py <in.elf> <out.c> --nx-map <map>  # a libnx program (see "libnx programs (024)")
 python3 translator/recomp.py --nx-list                 # print the libnx wrapper list (see "libnx programs (024)")
 python3 translator/recomp.py --count <in.elf> <out.c> --nx-map <map>  # the same C plus counters (see "Counting (027)")
+python3 translator/recomp.py --count=words <in.elf> <out.c> --nx-map <map>  # plus a counter per word (028)
+python3 tools/expansion.py --breakout <out dir> [--recomp <recomp.py>]  # PPU instructions per guest instruction (028)
 python3 translator/recomp.py --raw <in.bin> <hex base> <out.c>   # tests: raw little-endian words as code
 gcc -std=c11 -O2 -include translator/runtime/guest.h -o prog out.c translator/runtime/runtime.c
 ```
@@ -36,8 +40,9 @@ and stores it is the addressing form: `uoff` (unsigned scaled offset), `pre`, `p
 `LDUR`/`STUR` family, reported under the `LDR`/`STR` name), `lit` (PC-relative literal), `off` (pair signed offset),
 `base` (`LDAR`/`STLR`), or `reg-lsl`, `reg-uxtw`, `reg-sxtw`, `reg-sxtx` for a register offset, with `-s` appended
 when the `S` bit (scale) is set. Floating-point and vector instructions use other widths and forms, listed under
-"Floating point and vectors". The last line is `unsupported: <n>`: the number of decoded words that are not
-supported.
+"Floating point and vectors". Then (ticket 028) `entries: <n> of <m> words`, the words that get a `case` (see
+"Entry points (028)"), and `functions kept whole: <k>`, the functions whose every word is an entry because they hold
+a `BR`. The last line is `unsupported: <n>`: the number of decoded words that are not supported.
 
 Instruction meanings follow the Arm architecture's pseudocode in ARM DDI 0487: `AddWithCarry`, `DecodeBitMasks`,
 `ShiftReg`, `ExtendReg`, `ConditionHolds` and the bitfield moves. `qemu-aarch64` is the oracle for every tested value.
@@ -71,8 +76,10 @@ Without `--map`, every `PT_LOAD` segment is copied into the generated C as a byt
 size and flags. Code is decoded only from the `SHF_EXECINSTR` sections (`.text` here). With this build line, the one
 executable segment also holds the ELF header, the program headers and `.rodata`, which are not code. An ELF without
 section headers, or with no executable section, is an error. A segment with no file bytes (`.bss` only) may have any
-file offset. The `STT_FUNC` symbols of the symbol table, when there is one, mark where functions start (see "Calls and
-indirect branches"); a stripped program still translates.
+file offset. The `STT_FUNC` symbols of the symbol table mark where functions start (see "Calls and
+indirect branches"). Since ticket 028 they are also entry points, so an ELF with no symbol table (stripped) is refused
+with `recomp: <file>: no symbol table (a stripped ELF: its entry points cannot be found)` (see "Entry points
+(028)"). `--raw` input has no symbols: its entries come from the other rules.
 
 The translator exits 2 with `recomp: <file>: <reason>`, writes no output file and prints no traceback when the input
 has any of these faults: wrong class, endianness, machine or type; a `PT_INTERP` or `PT_DYNAMIC` segment; a truncated
@@ -115,8 +122,12 @@ It returns a host pointer when `[addr, addr+len)` lies inside the arena, otherwi
 so a range that wraps around 2^64 is outside too. There are no permissions: a store into code or read-only data
 succeeds in guest memory, but never changes the translated code (no self-modifying code).
 
-Every load and store goes through the `static inline` helpers `g_ld8`, `g_ld16`, `g_ld32`, `g_ld64` and `g_st8` to
-`g_st64` in `guest.h`. They check the range with `rt_ptr` and copy with `memcpy`, so any alignment works (Linux user
+Every load and store of the generated C goes through the always-inlined helpers `g_ld8m`, `g_ld16m`, `g_ld32m`,
+`g_ld64m` and `g_st8m` to `g_st64m` in `guest.h` (ticket 028). They take the arena as three arguments, the chunk's
+locals `mem`, `mem_lo` and `mem_n`, which are `rt_mem`, `rt_mem_start` and `rt_mem_size` read once when the chunk is
+entered (the arena never moves after `rt_init`). The runtime's own code uses `g_ld8` to `g_st64`, the same accesses
+on the globals. They check the range as `rt_ptr` does (one subtraction, two unsigned compares) and copy with
+`memcpy`, so any alignment works (Linux user
 mode allows unaligned accesses to normal memory). Guest memory keeps the guest's byte order (little-endian bytes) on
 every host: on a big-endian host (`__BYTE_ORDER__ == __ORDER_BIG_ENDIAN__`, as on the PS3) the value is swapped
 with `__builtin_bswap16`, `__builtin_bswap32` or `__builtin_bswap64`. A header compiled where `__BYTE_ORDER__` is
@@ -141,7 +152,9 @@ ppu-gcc -std=c11 -O2 -Wall -Wextra -Werror -include translator/runtime/guest.h -
 The file defines the segments, one C function per chunk of code, the chunk table `guest_chunks` and `int main(void)`.
 `main` calls `rt_init`, sets PC to the ELF entry and calls `rt_run` (see "Calls and indirect branches"). Each decoded
 instruction becomes a few C statements on `uint64_t`/`uint32_t` values, after a comment that holds its address, word
-and a disassembly-like text, and every instruction gets a label `L_<hex addr>:`.
+and a disassembly-like text. Since ticket 028 a word gets a label `L_<hex addr>:` only when it is an entry point or
+the target of a `goto` in its chunk, and the statements work on the chunk's locals, not on `cpu` (see "Locals and
+flags (028)").
 
 The translator turns every instruction it does not support into `rt_unsupported(addr, word)`. That includes every
 reserved or unallocated encoding inside a supported class, for example:
@@ -223,8 +236,9 @@ Flags follow `AddWithCarry`. The logical flag-setting forms set N and Z from the
 The code is split into chunks: one per `STT_FUNC` symbol, from its address to the next function symbol or the end of
 its section, and fixed runs where no function symbol starts the code (the start of a section, or a program without
 symbols). A chunk longer than 1,024 words is split. Each chunk is a C function
-`static void chunk_<addr>(guest_cpu *cpu)` that starts with `switch (cpu->pc)`, one `case` per word of the chunk,
-each `goto L_<addr>;`. A direct branch (`B`, `B.COND`, `CBZ`, `CBNZ`, `TBZ`, `TBNZ`, `BL`) to a word in the same
+`static void chunk_<addr>(guest_cpu *cpu)` that loads its locals and then does `switch (cpu->pc)`, with one `case` per
+entry point in the chunk (see "Entry points (028)"; before 028, one per word), each `goto L_<addr>;`, and `default:
+rt_stop_dispatch(cpu->pc)`. A direct branch (`B`, `B.COND`, `CBZ`, `CBNZ`, `TBZ`, `TBNZ`, `BL`) to a word in the same
 chunk is a `goto`. Any transfer out of the chunk sets `cpu->pc` and returns: a direct branch elsewhere, `BL` to
 another chunk, `BLR`, `BR`, `RET`, and falling off the chunk's end.
 
@@ -235,8 +249,9 @@ address in no chunk, or not 4-byte aligned, calls `rt_stop_dispatch(addr)`, whic
 stop.
 
 `BL` writes its address + 4 to x30. `BLR` reads its register before it writes x30, so `BLR x30` works. `BR`, `BLR`
-and `RET` take any register; register 31 there is XZR, so the target is 0 and dispatch stops. Every word is a case,
-so jump tables, computed returns and `RET` to an address that is not after a `BL` all work without any analysis.
+and `RET` take any register; register 31 there is XZR, so the target is 0 and dispatch stops. Before 028 every word
+was a case, so any computed target worked without analysis; since 028 an indirect transfer works when its target is
+an entry point, and stops loudly otherwise (see "Entry points (028)").
 Calls do not use C recursion, so the guest's call depth is limited only by the guest stack. `BLRAA`, `RETAA` and the
 other pointer-authenticated branches, `ERET` and `DRPS` are unsupported.
 
@@ -707,12 +722,19 @@ The generated C then defines `RT_COUNTING` and these variables, declared in `gue
 
 | Variable | What it counts | Where the C counts it |
 |---|---|---|
-| `rt_guest_insns[i]` | guest instructions run, one counter per object file of the map (`rt_count_objects[i]`, sorted names, `rt_count_nobjects` of them) | `rt_guest_insns[i]++;` after every `L_<addr>` label, so a chunk entered mid-way (after a call returns, or through an indirect branch) is counted exactly; each chunk lies in one input section, so in one object file. Inlining cannot move work between objects: the count follows where the code is |
+| `rt_guest_insns[i]` | guest instructions run, one counter per object file of the map (`rt_count_objects[i]`, sorted names, `rt_count_nobjects` of them) | `rt_guest_insns[i]++;` at every word (after its label, when it has one), so a chunk entered mid-way (after a call returns, or through an indirect branch) is counted exactly; each chunk lies in one input section, so in one object file. Inlining cannot move work between objects: the count follows where the code is |
 | `rt_count_dispatches` | chunks, library stubs and the entry rt_run called | first statement of each chunk, `lib_<name>` stub and `nx_entry` |
 | `rt_count_calls[i]` | calls to each runtime wrapper and out-of-line helper (`rt_count_call_names[i]`: `rt_c_memset`, `rt_nx_framebufferEnd`, `rt_fadd_d`, `rt_v_add_4s`, `rt_syscall` and so on, sorted; `rt_count_ncalls` of them) | a wrapper call is counted before it is made, at the call site or in its stub; a helper call `rt_x(...)` is written `(rt_count_calls[i]++, rt_x)(...)`, so a call on one side of a condition (`FCCMP`) counts only when made |
 | `rt_count_memset_bytes`, `rt_count_memcpy_bytes` | the bytes passed to `memset` and `memcpy` (`x2`) | with the wrapper's count |
 
-The inline helpers of `guest.h` (`g_ld32`, `g_adc64` and the others) are not counted: they are part of each
+Ticket 028 changed what the C looks like without `--count` (see "Locals and flags (028)"), and the counters now
+read the chunk's locals (`x2` for `memset`'s bytes); the counts did not change, since they are a property of the
+program (`xlat_breakout_count.expected` is unchanged). `--count=words` (028) adds `rt_count_word[i]++` at every word
+and `rt_count_chunk[j]++` at each chunk's entry, with the tables `rt_count_word_addr`, `rt_count_nwords`,
+`rt_count_chunk_addr` and `rt_count_nchunks` and the macro `RT_COUNT_WORDS`, all defined in the generated C (not in
+`guest.h`); `tools/expansion.py` reads them.
+
+The inline helpers of `guest.h` (`g_ld32m`, `g_adc64` and the others) are not counted: they are part of each
 instruction's C. Counting adds about one load, add and store per guest instruction, so time a build without
 `--count`.
 
@@ -723,6 +745,102 @@ guest instructions per frame (minimum, median, mean, maximum) for frame 1 (start
 wrapper and helper calls and the `memset` and `memcpy` bytes. All are counts, so `xlat_breakout_count.expected` is
 exact. Its `main.c` also times the run (`BREAKOUT_TIMING=1`) when it is built from C made without `--count`; the lane
 never does that (see `docs/assessment.md`, "Measurements").
+
+## Entry points (028)
+
+A chunk's `switch` has a `case` only for the words where control can enter it from outside: from `rt_run`, after a
+return, an indirect branch, a direct branch from another chunk or the fall-through from the chunk before. The
+`Entries` class of `recomp.py` collects them for the whole program:
+- every chunk start (a chunk can be fallen into from the one before) and every `STT_FUNC` symbol;
+- the program's start: the ELF entry, or `main` for `--map` and `--nx-map` (the nx entry function is not code of the
+  program, so it needs nothing);
+- the word after each `BL` and `BLR` (return addresses);
+- every `ADR` value, and every `ADRP` page plus the immediate of an `ADD` (64-bit, no flags) later in the same
+  function whose source register an `ADRP` wrote. This is not a data-flow analysis: any such pair counts, which can
+  only add entries;
+- every 8-byte-aligned 8-byte value in the loaded image outside the executable sections (`.data`, `.rodata`, the
+  GOT, ...), read after relocation (the RELR-relocated image for `--nx-map`), that is the address of a translated
+  word: function pointers in tables, vtables and GOT entries;
+- every target of a direct branch (`B`, `B.COND`, `CBZ`, `CBNZ`, `TBZ`, `TBNZ`, `BL`) from another chunk;
+- every word of a function (a symbol to the next, or the section when there is no symbol) that holds a `BR` (not
+  `RET` or `BLR`): GCC's jump tables compute their targets (`ADR`, `LDRB`/`LDRH`, `ADD ... SXTB #2`, `BR`), so those
+  are not known. `--stats` prints how many functions were kept whole. Decoding the table idiom to narrow this is
+  left for later.
+Only addresses of translated words are kept. Values that the program computes any other way (an `ADR` plus an
+offset, arithmetic on a code address) are not found: a transfer there reaches the chunk, misses every `case` and stops
+with `recomp: no code at 0x<addr>` and exit 3, as an address with no code at all does. Nothing runs on silently.
+
+What the C library programs rely on: the `qsort` comparators and the functions called through pointers in `cstr`
+(`strlen` and the others reach their stubs) are function symbols or stubs, so they are entries whatever the pointer's
+origin. A program that enters the middle of a function through a pointer it computes, or that has no symbols, is out
+of reach; a stripped ELF is refused.
+
+The test is `tests/host/xlat_entry` (host lane): its `gen.py` writes a small ARM64 ELF in Python (no toolchain), which
+enters code through each kind above (a symbol reached through a computed pointer, a return address, `ADR`,
+`ADRP`+`ADD`, a data word, case 1 of a jump table, a branch from another chunk) and then calls the middle of a
+function through `ADR` plus `ADD #4`. `generate.sh` translates it, builds it with the host `gcc`, runs it, and checks
+the lines it printed, exit 3 and `recomp: no code at 0x<that address>`; `main.c` prints what it saw, with the
+`--stats` entry lines. `xlat_calls` and `xlat_cswitch` (jump tables) exercise the kept-whole rule.
+
+## Locals and flags (028)
+
+In a chunk function the guest registers `x0` to `x30`, SP and the flags are C locals (`x0` ... `x30`, `xsp`, `nf`,
+`zf`, `cf`, `vf`), so GCC can keep them in host registers across the chunk's loops. Only the locals the chunk's
+statements use exist; each is loaded from `cpu` before the `switch`, unconditionally (so `-Wmaybe-uninitialized`
+cannot fire). The vector registers stay in `cpu->v`. The arena's base, start and size are loaded once into `mem`,
+`mem_lo` and `mem_n` (see "Guest state and memory").
+
+The locals the chunk writes are stored back to `cpu` before every `return` (a branch out of the chunk, `BR`, `BLR`,
+`RET`, the fall-through at its end) and before every call that receives `cpu`: the C library and libnx wrappers and
+`rt_syscall`. After such a call every local is loaded again, because the call may change any of them (`rt_c_qsort`
+runs guest comparators through a nested dispatch loop, which re-enters chunks, perhaps this one). The stops
+(`rt_stop_dispatch`, `rt_unsupported`, `rt_bad_address`) get no write-back: nothing reads `cpu` after them. The FP
+and vector helpers take values, not `cpu`, so they need none.
+
+Flags are computed only where they are read. A backward liveness pass over the chunk's words, per flag (N, Z, C, V),
+follows fall-through, branches inside the chunk and the return after a wrapper call. All four flags are live where
+the chunk is left and at every call. A flag-setting instruction (`ADDS`, `SUBS`, `ADCS`, `SBCS`, `ANDS`, `BICS`,
+`CCMP`, `CCMN`, `FCMP`, `FCMPE`, `FCCMP`, `FCCMPE`) passes the flag helpers (`g_adc64`, `g_adc32`, `g_nz64`, `g_nz32`,
+`g_setnzcv`) a pointer to each live flag's local and 0 for each dead one, so `cmp x1, x0` followed by `b.ne` computes
+only `x1 == x0`. The helpers are always inlined, so a local whose address is passed stays a register.
+
+Chunks and the round trips through `rt_run` are unchanged: a branch to another chunk still returns to `rt_run`, and
+`dispatches` in `xlat_breakout_count.expected` did not change.
+
+## Measuring the translated code (028)
+
+`python3 tools/expansion.py --breakout <out dir> [--recomp <recomp.py>]` prints how many PPU instructions the
+translated Switch Breakout runs per guest instruction, 027's method (docs/assessment.md) made repeatable. It needs the
+lanes container with devkitPro's volume and `ps3dev-opt`. In `<out dir>` (made if missing; nothing goes into the
+repo) it:
+1. builds the patched game with devkitA64 (`tests/switch-host/xlat_breakout/generate.sh`);
+2. translates it with this repo's `recomp.py --count=words`, and runs `xlat_breakout_count`'s 600 scripted frames
+   with a harness that writes each word's and each chunk's count (taken from the current recompiler whatever
+   `--recomp` says: the counts belong to the program);
+3. translates the same ELF with the recompiler under test, without counters, and compiles it as
+   `apps/breakout/source/guest.c` does, with that recompiler's own runtime (`dirname(recomp)/runtime`), `ppu-gcc`
+   and the app's flags (`-std=c11 -O2 -Wall -Wextra -Werror -mcpu=cell -mhard-float -fmodulo-sched
+   -ffunction-sections -fdata-sections`) plus `-g`;
+4. reads `ppu-objdump -dl --inlines` of the chunk functions (`.long` data, the jump tables GCC puts in `.text`, is not
+   counted) and charges each PPU instruction to a guest word through the `/* <addr>: ... */` comment that comes last
+   before its source line, weighted by how often that word ran. Instructions before a chunk's first word (locals,
+   `switch`) or after its last word's block (final write-back, return) are weighted by the chunk's dispatches.
+
+It prints two attributions:
+- **027's** (the `ratio:` line, the last one, which the 028 target is stated in): each instruction's innermost source
+  line; an instruction whose line is in `guest.h` (an inlined helper) goes with the instruction before it.
+  On base_sha's generator this gives 11.37, 027's 11.4 (loop A 29 and loop B 59 PPU instructions per iteration, as
+  027 found).
+- **inline-aware** (`ratio (inline-aware):`): the outermost line in the generated C of each instruction's inline
+  chain, so a helper's instructions go with the guest instruction that uses them; instructions on a path to a stop
+  (whose innermost line calls `rt_bad_address`, `rt_stop_dispatch`, `rt_unsupported` or `rt_fatal`) or in a `.cold`
+  part are not charged. On base_sha's generator this gives 15.5.
+
+Both are static attributions: an instruction is charged each time its guest word runs, so code GCC duplicates
+(unrolled loop copies, loop preheaders, both arms of a versioned loop) is charged more often than it runs, and code
+GCC moves between words follows its source line. The path through a hot loop, counted by hand in the
+disassembly, is the check on both (see docs/assessment.md, "After 028"). Instructions with no guest word and no
+chunk prologue line are `unassigned`; the tool fails if their weighted share is above 5% in either attribution.
 
 ## System calls
 
@@ -829,6 +947,8 @@ never does that (see `docs/assessment.md`, "Measurements").
     function; its stdout, stderr and status must match `qemu-aarch64`'s. `err_lib` calls `fopen` (translation stops
     with exit 2), `err_fmt` prints with `%a` and `err_free` frees a pointer into a block (both stop with exit 3).
   - Together the three lane programs call every name on the wrapper list.
+- `tests/host/xlat_entry` (ticket 028) checks the entry points with a program `gen.py` writes in Python; see "Entry
+  points (028)". It is not made by `regenerate.sh` and needs no cross tools.
 - The host and big-endian lanes build and run the `xlat_*` tests, so the translation runs on a little-endian and a
   big-endian 64-bit CPU. Each generated file also compiles with `ppu-gcc`. Running on the PS3 starts at ticket 025.
 - `python3 tests/translator/fpgen.py <seed> <out.S>` writes a random differential test: for every scalar FP
@@ -843,6 +963,10 @@ never does that (see `docs/assessment.md`, "Measurements").
 
 ## Limits
 
+- **Code pointers in literal pools (028):** the entry analysis scans non-executable data and `ADR`/`ADRP`+`ADD`,
+  not `LDR (literal)` pools in `.text`; a program that loads a non-symbol code address with `ldr xN, =label` and
+  jumps to it stops with `no code at 0x...` instead of running.
+
 - Floating point only in single and double precision with FPCR = 0 and no exception flags; vectors only on the
   list (see "Floating point and vectors"). No threads, signals, exclusives or atomics, no memory permissions and no
   self-modifying code.
@@ -851,8 +975,9 @@ never does that (see `docs/assessment.md`, "Measurements").
   `atexit`. 128-bit floating point is done by `libgcc` functions, which are library calls not on the list.
   `qsort` needs a heap block as big as the array. The heap is 32 MiB and its addresses are not glibc's. Matching the
   PS3's newlib `printf` output (`%g`, NaN spelling) is ticket 025's to check.
-- Every word is a `switch` case and a label, so GCC cannot keep values in registers across instructions, and the
-  compile time of one function grows faster than linearly with its number of cases (measured for 021's plan review:
+- Before ticket 028 every word was a `switch` case and a label, so GCC could not keep values in registers across
+  instructions. Since 028 only entry points are (see "Entry points (028)"); a function holding a `BR` still has a
+  case at every word, and its registers stay in memory across its instructions. The compile time of one function grows faster than linearly with its number of cases (measured for 021's plan review:
   20,000 words in one function took about 57 s with host `gcc -O2`, and 200,000 did not finish). Chunks of at most
   1,024 words keep the total roughly linear in the program size; ticket 021's implementation report
   (`.pipeline/021-memory-and-calls/02-impl-report.md`) records the size and compile time of each generated test with
@@ -874,7 +999,8 @@ never does that (see `docs/assessment.md`, "Measurements").
 - `SMULH` and `UMULH` with an `Ra` field other than 31 (a should-be-one field) are unsupported.
 - `write` cuts the fd to 32 bits as Linux does. Its errors are simplified: a failing host write gives the guest -5
   (`EIO`), and a zero-length write returns 0 before the fd is checked; Linux would give -9 (`EBADF`) in both cases.
-- The flags live in the `guest_cpu` struct, and GCC optimises only within what it can prove. There is no
-  optimisation of the generated C beyond GCC's own, and no interpreter fallback.
+- Between chunks the registers and flags live in the `guest_cpu` struct; every branch to another chunk is a round
+  trip through `rt_run`. Beyond 028's locals, entry points and flag liveness there is no optimisation of the
+  generated C beyond GCC's own, and no interpreter fallback.
 - Speed was recorded in ticket 020's and 021's implementation reports (`.pipeline/<ticket>/02-impl-report.md`), not
   checked.

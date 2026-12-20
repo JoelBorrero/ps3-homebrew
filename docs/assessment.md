@@ -192,7 +192,7 @@ From [translator.md](translator.md), the backlog and 026.
 | libnx services | 13 functions | SDL2 calls 50 libnx functions (below) |
 | C library | 34 functions plus `itoa`; no files, `va_list` functions, `scanf`, locale or libm | SDL2 calls about 90 other C library functions (below) |
 | Floating point speed | Every FP instruction is a call to a full IEEE helper (021/022's backlog: a float loop took about 6 s in the big-endian lane against 1.1 s under QEMU) | Most SDL2 games use `float` for positions and timing; not measured on the PPU here (Breakout has none) |
-| Code speed | See above: about 11 PPU instructions per guest instruction | The first optimisation ticket below |
+| Code speed | See above: about 11 PPU instructions per guest instruction (3.7 after 028: see "After 028") | The first optimisation ticket below |
 
 ## SDL2 step: cost
 
@@ -286,6 +286,78 @@ costs above are not yet measured, and the next tickets should measure them early
 | 031 | Threads and TLS | 028 | Guest threads on PPU threads, exclusives and atomics, a thread-safe heap, `pthread_*`/`sem_*` wrappers, `PT_TLS` and `TPIDR_EL0`; a threaded test program matches QEMU |
 | 032 | Floating-point speed | 028 | The FP helpers' cost measured on the PPU (counts with `--count` plus the profile method) and an inline fast path for ordinary operands, still exact against QEMU |
 | 033+ | SDL2 by symbol | 031, 032 | The table above: video and render, events and controllers, audio, files, then a first SDL2 game |
+
+## After 028
+
+Ticket 028 changed the C the translator writes (see [translator.md](translator.md), "Entry points (028)" and "Locals
+and flags (028)"): `switch` cases only where control can enter, guest registers and flags in C locals, flags computed
+only where read, the arena read once per chunk. Bounds checks and byte swaps stay. Breakout's guest counts
+(`xlat_breakout_count.expected`) and 026's frame hashes did not change.
+
+### Expansion (measured, PPU code)
+
+`tools/expansion.py --breakout` (translator.md, "Measuring the translated code (028)") repeats 027's measurement:
+the translated game compiled with `ppu-gcc` and the app's flags plus `-g`, each PPU instruction charged to a guest
+word by `ppu-objdump -dl` and weighted by how often that word ran in the scripted 600 frames. Two attributions:
+
+| PPU instructions per guest instruction run | base_sha (027's generator) | after 028 | Gain |
+|---|---|---|---|
+| 027's attribution (innermost source line; the target's units) | 11.37 | **3.67** | 3.10x |
+| Inline-aware attribution (outermost line in the generated C, stop paths not charged) | 15.51 | 5.64 | 2.75x |
+
+The first reproduces 027's 11.4 (and its 29 and 59 instructions per iteration of loops A and B), so it is the one the
+target (at most 4.2) is stated in: **3.67, met**. The second gives every inlined helper instruction to the guest
+instruction that uses it. Both are static attributions: code GCC duplicates (the two copies of an unrolled loop,
+preheaders) is charged every time its guest word runs, so both count more than runs.
+
+The check on both is the path through the hot loops, counted by hand in the disassembly (measured, PPU code):
+
+| Loop | 027's attribution, base | Path, base | Path, after 028 | 027's hand-written shape |
+|---|---|---|---|---|
+| A (`str`, `cmp`, `b.ne`: clears the frame) | 29 | 41 (37 in the loop, 4 in its back edge, which reloads `x0` and two TOC words) | **8** (GCC unrolls it by two: 16 for two iterations, one bounds check each) | 8 |
+| B (`str`, `add`, `cmp`, `b.ne`: fills rectangles) | 59 | not counted | **12** (a `bdnz` counted loop) | 11 |
+
+So the two loops, 98.6% of the guest work, now run about 921,600 × 8 + 346,993 × 12 = 11.5 million PPU instructions
+per play frame: 2.8 per guest instruction, close to the 11.8 million 027's experiment predicted. GCC kept `x2` (the
+fill colour) in a register and needs no flag but Z, as the experiment assumed.
+
+### PS3 estimate after 028 (estimated)
+
+027's method and ranges, with the measured expansion in 027's units: 4,207,079 guest instructions per play frame ×
+3.67 = 15.4 million PPU instructions, ±10% for the attribution (13.9 to 17.0 million); CPI 1.5 to 4 at 3.2 GHz;
+conversion and upload as in 027 (2 to 9 ms):
+
+| Part, per frame | Low | Middle | High |
+|---|---|---|---|
+| Guest code (play frame) | 6.5 ms (13.9 M × 1.5) | 14.5 ms (15.4 M × 3) | 21.2 ms (17.0 M × 4) |
+| Conversion and upload (shown frame) | 2 ms | 4 ms | 9 ms |
+| **Guest + conversion** | **8.5 ms** | **18.5 ms** | **30.2 ms** |
+
+The upper bound, 30.2 ms, fits 33.3 ms: by 027's criteria the verdict stays **go**. Read with the other two counts:
+- with the hot loops' path count (11.5 million, plus about 0.3 million for the other 54,308 guest instructions at an
+  assumed 5 each: 11.8 million per frame), guest code is 5.5 to 14.8 ms and the upper bound 23.8 ms;
+- with the inline-aware attribution (23.7 million, ±10%), guest code is 10.0 to 32.6 ms and the upper bound 41.6 ms,
+  which would not fit 33.3 ms. That count charges the unrolled loop A at 21 instructions per iteration where its path
+  is 8, so it is the pessimistic end, not the likely one.
+
+Still estimates: no PS3 and no RPCS3 timing were used for these numbers. 027's risk stands and is not measured here:
+the frame is 3.7 MB, far above the PPU's 512 KB L2, so with loops of 8 to 12 instructions per pixel the memory writes,
+not the instructions, may set the speed (deferred in the backlog; it needs a PS3 or a cycle model). Upstream's play
+speed (16.7 ms per iteration) is inside the range only below the middle.
+
+**The owner's check after 028:** the profiling build (below) now runs 028's code, so its `G` is the guest time after
+028 itself: compare `G + C` with 33,300 us directly, with no division by 4.0. 028's session left one ready-built in
+its scratch folder (`impl028/breakout-profile.pkg`; see the ticket's implementation report).
+
+### Review notes on these numbers
+- The "3.10x" compares two counts with opposite errors: 027's attribution under-counts loop A before 028 (29 per
+  iteration against a true 41) and over-counts it after (12 against a true 8). Counted along the path, the hot loops
+  gained about 5x; the true ratio after 028 is about 2.8 (11.8 M PPU instructions for 4.2 M guest instructions), so
+  3.67 is on the high side.
+- **Dispatch cost rose:** a chunk entry plus exit now costs about 63 PPU instructions, up from about 22 (locals loaded
+  and written back). That is negligible for Breakout (about 117 dispatches a frame), but in call-heavy code it adds
+  about 80 PPU instructions per call and return and could cancel the gain. It is not measured yet (backlog: 031 and
+  the SDL2 tickets should measure a call-heavy program).
 
 ## Owner's check on a real PS3
 
