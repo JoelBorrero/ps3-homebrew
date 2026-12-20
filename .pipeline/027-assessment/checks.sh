@@ -26,12 +26,14 @@ done
 git worktree add -q "$L/base" "$BASE" > /dev/null 2>&1 || bad "cannot check out base_sha"
 for t in xlat_nxhello xlat_breakout; do
   ( cd "$L/base" && bash tests/switch-host/$t/generate.sh "$L/old/$t" ) > "$L/old-$t.log" 2>&1 || bad "base $t generate.sh failed (log: $L/old-$t.log)"
-  for c in "$L/old/$t"/*.c; do
-    test -f "$c" || continue
-    cmp -s "$c" "$L/new/$t/$(basename "$c")" || bad "$t: $(basename "$c") differs from base_sha's without --count"
-  done
+  case $t in xlat_nxhello) c=nxhello.c ;; *) c=breakout.c ;; esac
+  if test -s "$L/old/$t/$c" && test -s "$L/new/$t/$c"; then
+    cmp -s "$L/old/$t/$c" "$L/new/$t/$c" || bad "$t: $c differs from base_sha's without --count"
+  else
+    bad "$t: $c missing on one side (logs: $L/old-$t.log, $L/new-$t.log)"
+  fi
 done
-git worktree remove --force "$L/base" > /dev/null 2>&1
+git worktree remove --force "$L/base" > /dev/null 2>&1; git worktree prune
 
 # 3. Lanes
 n=$( { find tests/host -mindepth 1 -maxdepth 1 -type f -name '*.c'; find tests/host -mindepth 1 -maxdepth 1 -type d; } | wc -l | tr -d ' ')
@@ -46,15 +48,23 @@ grep -qE '^PASS .*xlat_breakout_count' "$L/swhost.log" || bad "the switch-host l
 before=$(git status --porcelain --untracked-files=all --ignored apps ports third_party tests translator tools)
 for p in 0 1; do
   mkdir -p "$L/app$p" && printf 'include %s/apps/breakout/Makefile\n' "$REPO" > "$L/app$p/Makefile"
-  ( source tools/ps3dev-env.sh > /dev/null 2>&1; cd "$L/app$p" && BREAKOUT_PROFILE=$p make > "$L/app$p.log" 2>&1 ) || bad "apps/breakout with BREAKOUT_PROFILE=$p failed (log: $L/app$p.log)"
+  if test $p = 1; then pe="BREAKOUT_PROFILE=1"; else pe="-u BREAKOUT_PROFILE"; fi
+  ( source tools/ps3dev-env.sh > /dev/null 2>&1; cd "$L/app$p" && env $pe make > "$L/app$p.log" 2>&1 ) || bad "apps/breakout build $p failed (log: $L/app$p.log)"
 done
+e0=$(ls "$L"/app0/*.elf 2> /dev/null | head -1); e1=$(ls "$L"/app1/*.elf 2> /dev/null | head -1)
+if test -n "$e0" && test -n "$e1"; then
+  grep -qa 'breakout: profile' "$e1" || bad "the profiling build has no 'breakout: profile' string"
+  grep -qa 'breakout: profile' "$e0" && bad "the default build contains the profiling string"
+else
+  bad "apps/breakout builds left no ELF"
+fi
 test "$(git status --porcelain --untracked-files=all --ignored apps ports third_party tests translator tools)" = "$before" || bad "building apps/breakout wrote files in the repo"
 
 # 5. The report
 for h in 'Measurements' 'PS3 estimate' 'Completeness' 'SDL2' 'Verdict' 'Owner'; do
   grep -qiE "^#+ .*$h" docs/assessment.md || bad "docs/assessment.md has no section heading containing '$h'"
 done
-grep -qiE '\b(go|no-go)\b' docs/assessment.md || bad "docs/assessment.md states no go or no-go"
+grep -qE '^\*\*Verdict:\*\* (go|go, conditional|no-go)$' docs/assessment.md || bad "docs/assessment.md has no '**Verdict:** go|go, conditional|no-go' line"
 
 # 6. No personal data; nothing built in the repo
 if test -n "$WORDS" && test -f "$WORDS"; then

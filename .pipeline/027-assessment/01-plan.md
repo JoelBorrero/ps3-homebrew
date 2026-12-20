@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 ticket: 027
 base_sha: 8d65d41
 lanes: host, switch-host
@@ -72,3 +72,34 @@ later.
 
 ## Checks for the owner
 1. When a PS3 is at hand: run the profiling build of Switch Breakout and send its TTY lines.
+
+## Plan review triage
+The adversary's light review (`00-plan-review.md`, PLAN_CHANGES) was accepted in full. These amendments override the
+decisions above where they differ.
+- **Counting (M1, M2):** under `--count`, every `L_<addr>` label increments a counter, so entries mid-chunk (after
+  calls and indirect branches) are counted exactly. There is one counter per object file from the map (`main.o`,
+  `gamelogic.o`, `renderer.o`, libraries), so callees and inlining are attributed by where the code lives. Also
+  counted: chunk dispatches (round trips through `rt_run`), calls to each runtime wrapper and helper (libc, libnx,
+  soft-float, SIMD), and bytes passed to `memset` and `memcpy`.
+- **Timing (M3):** timing runs in a build without `--count`, behind `BREAKOUT_TIMING=1`, which the lanes never set;
+  the report gives the exact command. Native arm64 timing is dropped (keeps the Mac light); the container's x86-64
+  numbers are labelled as emulated.
+- **Profiling build (M4):** the Makefile turns it on only with `ifeq ($(BREAKOUT_PROFILE),1)`; checks build it with
+  `BREAKOUT_PROFILE=1` and without the variable (`env -u`), and confirm the profile's print string is in one ELF and
+  not the other.
+- **PS3 estimate (M5):** dynamic PPU instructions per frame = guest instructions x the expansion ratio measured from
+  `ppu-objdump` of the translated `guest.o` (PPU instructions per guest instruction, per object file where it
+  differs), plus the counted wrapper and helper calls x their measured PPU instruction counts, plus `memset` and
+  `memcpy` bytes, plus the conversion (921,600 pixels) and the upload. Time = that x a stated CPI range (for example
+  1.5 to 3 for the in-order PPU) at 3.2 GHz, giving a range. The report says plainly that RPCS3's 46 ms is not a
+  proxy for real-PPU speed.
+- **Verdict criteria (M6), fixed now:**
+  - **go:** the estimate's upper bound for guest code plus conversion fits 33.3 ms per frame (30 fps, which 026's
+    frame skip handles), or a named optimisation ticket with an estimated gain closes the gap;
+  - **no-go:** the estimate's lower bound is above 100 ms per frame with no identified optimisation worth more than
+    2x;
+  - anything between is **go, conditional** on the optimisation tickets the report names.
+  The verdict is provisional until the owner's `BREAKOUT_PROFILE` run on a real PS3; the report says what result
+  would reverse it.
+- **Minor:** the report carries one line `**Verdict:** go`, `**Verdict:** go, conditional` or `**Verdict:** no-go`.
+  checks.sh compares `nxhello.c` and `breakout.c` by name (missing on either side fails) and prunes the worktree.
