@@ -18,22 +18,26 @@ for f in docs/assessment.md tests/switch-host/xlat_breakout_count/main.c tests/s
   tests/switch-host/xlat_breakout_count.expected; do test -s "$f" || bad "missing or empty: $f"; done
 grep -q -- "--count" translator/recomp.py || bad "recomp.py has no --count option"
 
-# 2. Without --count, generated C is unchanged from base_sha's recompiler
+# 2. Without --count, generated C is unchanged from base_sha's recompiler. Both translate the same ELF: builds in
+#    different folders differ in their GNU build-id note (backlog 024). base_sha's translator/ is unpacked whole so
+#    any module recomp.py imports comes from base_sha too.
+mkdir -p "$L/base"
+git archive "$BASE" translator | tar -x -C "$L/base" || bad "cannot unpack base_sha's translator/"
 for t in xlat_nxhello xlat_breakout; do
-  mkdir -p "$L/new/$t" "$L/old/$t"
+  mkdir -p "$L/new/$t"
   bash tests/switch-host/$t/generate.sh "$L/new/$t" > "$L/new-$t.log" 2>&1 || bad "$t generate.sh failed (log: $L/new-$t.log)"
-done
-git worktree add -q "$L/base" "$BASE" > /dev/null 2>&1 || bad "cannot check out base_sha"
-for t in xlat_nxhello xlat_breakout; do
-  ( cd "$L/base" && bash tests/switch-host/$t/generate.sh "$L/old/$t" ) > "$L/old-$t.log" 2>&1 || bad "base $t generate.sh failed (log: $L/old-$t.log)"
-  case $t in xlat_nxhello) c=nxhello.c ;; *) c=breakout.c ;; esac
-  if test -s "$L/old/$t/$c" && test -s "$L/new/$t/$c"; then
-    cmp -s "$L/old/$t/$c" "$L/new/$t/$c" || bad "$t: $c differs from base_sha's without --count"
+  case $t in
+    xlat_nxhello) c=nxhello.c elf=hello/hello.elf map=hello/build/hello.map ;;
+    *) c=breakout.c elf=src/switch-breakout.elf map=src/build/switch-breakout.map ;;
+  esac
+  python3 "$L/base/translator/recomp.py" "$L/new/$t/$elf" "$L/old-$c" --nx-map "$L/new/$t/$map" > "$L/old-$t.log" 2>&1 \
+    || bad "base_sha's recomp.py failed on $t (log: $L/old-$t.log)"
+  if test -s "$L/old-$c" && test -s "$L/new/$t/$c"; then
+    cmp -s "$L/old-$c" "$L/new/$t/$c" || bad "$t: $c differs from base_sha's without --count"
   else
     bad "$t: $c missing on one side (logs: $L/old-$t.log, $L/new-$t.log)"
   fi
 done
-git worktree remove --force "$L/base" > /dev/null 2>&1; git worktree prune
 
 # 3. Lanes
 n=$( { find tests/host -mindepth 1 -maxdepth 1 -type f -name '*.c'; find tests/host -mindepth 1 -maxdepth 1 -type d; } | wc -l | tr -d ' ')

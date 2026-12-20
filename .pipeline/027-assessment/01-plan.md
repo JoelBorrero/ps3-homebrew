@@ -103,3 +103,7 @@ decisions above where they differ.
   would reverse it.
 - **Minor:** the report carries one line `**Verdict:** go`, `**Verdict:** go, conditional` or `**Verdict:** no-go`.
   checks.sh compares `nxhello.c` and `breakout.c` by name (missing on either side fails) and prunes the worktree.
+- **Checks amendment (after implementation):** section 2 of checks.sh built each program twice in two folders and
+  compared the translations, which differ in the GNU build-id note (backlog 024), so it failed on an unchanged
+  recompiler. It now runs base_sha's `translator/` and the new one on the same ELF and map. Raised by the
+  implementer, who confirmed both give byte-identical C.
