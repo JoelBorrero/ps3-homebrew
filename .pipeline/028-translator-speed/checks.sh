@@ -15,12 +15,19 @@ bad() { echo "FAIL: $*"; fail=1; }
 # 1. Files
 for f in tools/expansion.py tests/host/xlat_entry.expected; do test -s "$f" || bad "missing or empty: $f"; done
 test -d tests/host/xlat_entry || bad "missing tests/host/xlat_entry"
-grep -q -- "labels" translator/recomp.py || bad "recomp.py has no --count=labels mode"
+grep -q -- "words" translator/recomp.py || bad "recomp.py has no --count=words mode"
 grep -qiE "^#+ .*After 028" docs/assessment.md || bad "docs/assessment.md has no 'After 028' section"
 
 # 2. Every existing .expected file is unchanged from base_sha
-changed=$(git diff --name-only "$BASE" -- 'tests/host/*.expected' 'tests/switch-host/*.expected' 'tests/switch-ps3-emulator/*.expected' 'tests/big-endian' | tr '\n' ' ')
+changed=$(git diff --name-only "$BASE" -- 'tests/translator/expected' 'tests/host/*.expected' 'tests/switch-host/*.expected' 'tests/switch-ps3-emulator/*.expected' 'tests/big-endian' | tr '\n' ' ')
 test -z "$changed" || bad "expected outputs or big-endian tests changed: $changed"
+
+# 2b. The committed translator test C is what regenerate.sh makes now
+mkdir -p "$L/regen"
+{ git ls-files; git ls-files --others --exclude-standard; } | sort -u | tar -cf - -T - | tar -xf - -C "$L/regen"
+( cd "$L/regen" && bash tests/translator/regenerate.sh ) > "$L/regen.log" 2>&1 || bad "regenerate.sh failed (log: $L/regen.log)"
+d=$(diff -rq tests "$L/regen/tests" 2>&1 | tr '\n' ' ')
+test -z "$d" || bad "committed test files differ from regenerate.sh's output: $d"
 
 # 3. Lanes, one at a time
 n=$( { find tests/host -mindepth 1 -maxdepth 1 -type f -name '*.c'; find tests/host -mindepth 1 -maxdepth 1 -type d; } | wc -l | tr -d ' ')
@@ -56,7 +63,7 @@ test -z "$hits" || bad "email address in: $hits"
 test -z "$( { git ls-files; git ls-files --others --exclude-standard; } | grep -E '\.(elf|self|pkg|o|nro|nso|map)$|/gen/')" || bad "a build output is in the repo"
 
 # 6. Scope
-allowed='^(translator/recomp\.py|translator/runtime/[a-z_]+\.[ch]|tools/expansion\.py|tests/host/xlat_entry(/[A-Za-z0-9_.-]+|\.expected)|docs/(translator|assessment|plan)\.md|\.pipeline/(backlog\.md|summaries/028-translator-speed\.md))$'
+allowed='^(translator/recomp\.py|translator/runtime/[a-z_]+\.[ch]|tools/expansion\.py|tests/translator/generated/[a-z0-9_]+\.c|tests/host/xlat_entry(/[A-Za-z0-9_.-]+|\.expected)|docs/(translator|assessment|plan)\.md|\.pipeline/(backlog\.md|summaries/028-translator-speed\.md))$'
 changed=$( { git diff --name-only "$BASE" -- . ":(exclude)$T"; git ls-files --others --exclude-standard -- . ":(exclude)$T"; } | sort -u)
 out=$(printf '%s\n' "$changed" | grep -vE "$allowed" | tr '\n' ' ' | sed 's/ *$//')
 test -z "$out" || bad "files outside scope: $out"
