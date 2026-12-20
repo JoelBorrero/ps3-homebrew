@@ -3,7 +3,8 @@
 Written by ticket 025. The libnx hello world that ticket 024 translates (005's `tests/switch/hello`) runs on the PS3
 as a PSL1GHT program, "Switch Hello" (`HBKR00025`). Its console text is drawn on screen with the engine's 8x8 font,
 START stands in for the Switch's +, and + exits the program, as its source says. It is the first Switch program
-that runs on the PS3 through the translator.
+that runs on the PS3 through the translator. Ticket 026 runs a third-party game the same way, drawing its own
+frames: see [breakout.md](breakout.md).
 
 ## Build
 
@@ -107,6 +108,9 @@ are the PPU's own big-endian values, which the RSX reads.
   `nxhello: done after 3 frames`. The `ps3-emulator` lane never needs devkitPro.
 - `host`: `tests/host/nx_console_test.c` tests the console.
 - `switch-host`: 024's test, unchanged (the runtime's default hooks are 024's scripted pad).
+- Ticket 026 adds `breakout_frames` to `switch-ps3-emulator` and `xlat_breakout` to `switch-host` (see
+  [breakout.md](breakout.md)). 026's fifth host hook, `rt_nx_host_framebuffer`, has its own macro, so this program
+  still defines only the four hooks above.
 
 ## Privacy
 
