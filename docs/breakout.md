@@ -24,11 +24,11 @@ The patch is applied with `git apply -p1` to a copy of the upstream folder in a 
 `third_party/` (the lanes container has no `patch`). `ports/breakout/README.md` says how to make the patched copy by
 hand. The patch's context lines are upstream's code, under its MIT licence.
 
-The patched game is built with `make DEFINES=-fno-tree-vectorize` (upstream's Makefile passes `DEFINES` into
-`CFLAGS`, so this needs no patch hunk). At `-O2`, GCC 15's vectoriser turns parts of `updateWorld` into four Advanced
-SIMD forms the recompiler does not have (INS from a general register, ZIP1 `4S`, UMOV and LD1 to one lane); 18 words
-would stop the game at its first step. Without vectorising, `recomp.py --stats` reports `unsupported: 0`, which
-`generate.sh` requires.
+The patched game is built with upstream's flags (plain `make`, `-O2`). GCC 15's vectoriser turns parts of
+`updateWorld` into four Advanced SIMD forms (INS from a general register, ZIP1 `4S`, UMOV to X and LD1 to one lane;
+18 words). Ticket 026 built with `make DEFINES=-fno-tree-vectorize` to avoid them; ticket 030 added the four forms
+to the recompiler (see [translator.md](translator.md), "SIMD forms (030)") and dropped the flag. `recomp.py --stats`
+reports `unsupported: 0`, which `generate.sh` requires, and the frame hashes are the same as with the flag.
 
 **`itoa` writes past an array.** Upstream's `renderBallCount` passes a 1-byte array, `char ballCountChar[1]`, to
 `itoa`, which writes the digit and a NUL: 2 bytes. On the Switch that overflow lands on the stack; the runtime's
@@ -58,7 +58,7 @@ every output. Without devkitA64 at `DEVKITPRO` (default `/opt/devkitpro`) the bu
 What the build does (`apps/breakout/Makefile`):
 1. Runs `tests/switch-host/xlat_breakout/generate.sh` into `$(CURDIR)/build/gen`: it copies
    `third_party/switch-breakout` to `build/gen/src`, applies the patch with `git apply`, builds it with devkitA64 and
-   `make DEFINES=-fno-tree-vectorize`, checks that `recomp.py --stats` reports `unsupported: 0` and translates it with
+   upstream's flags, checks that `recomp.py --stats` reports `unsupported: 0` and translates it with
    `recomp.py --nx-map` into `build/gen/breakout.c`. This happens again when the upstream source, the patch,
    `recomp.py` or `generate.sh` changes.
 2. Compiles `apps/breakout/source`, the portable engine (`engine/src`) and the PS3 video module (`engine/ps3`) with

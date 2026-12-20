@@ -2,8 +2,8 @@
 # ticket 026 (docs/breakout.md). Apply it to a copy of that folder, never to third_party/ itself:
 #   cp -R third_party/switch-breakout/. <copy>/ && cd <copy> && git apply -p1 <repo>/ports/breakout/breakout.patch
 # The context lines are upstream's code, under its MIT licence (third_party/switch-breakout/LICENSE). Build the
-# patched copy with make DEFINES=-fno-tree-vectorize (see docs/breakout.md: the recompiler lacks the SIMD forms
-# GCC's vectoriser makes of updateWorld).
+# patched copy with plain make: upstream's flags, GCC's vectoriser on (ticket 030 added the SIMD forms it makes of
+# updateWorld; see docs/breakout.md).
 #
 # What each hunk does, and why:
 # source/gamelogic.c

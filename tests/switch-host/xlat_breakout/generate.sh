@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Generates xlat_breakout's C (ticket 026; run by tools/host-lane.sh, and by apps/breakout's Makefile): copies
 # switch-breakout (third_party/switch-breakout, MIT) into <out dir>/src, applies ports/breakout/breakout.patch with
-# git apply, builds it with devkitA64 and make DEFINES=-fno-tree-vectorize (GCC's vectoriser would make SIMD forms
-# the recompiler lacks), checks that recomp.py --stats reports 'unsupported: 0', and translates it with
+# git apply, builds it with devkitA64 and upstream's flags (GCC's vectoriser on: ticket 030 added the SIMD forms it
+# makes), checks that recomp.py --stats reports 'unsupported: 0', and translates it with
 # recomp.py --nx-map into <out dir>/breakout.c, which main.c includes. Needs devkitPro at $DEVKITPRO (default
 # /opt/devkitpro, the devkitpro-opt volume; see docs/switch-toolchain.md). Nothing is written in the repo: the
 # patched copy, the ELF, its map and the C live in <out dir> (the C carries newlib's build paths).
@@ -23,7 +23,7 @@ cp -R "$repo/third_party/switch-breakout/." "$out/src/"
   echo "generate: ports/breakout/breakout.patch does not apply to third_party/switch-breakout" >&2
   exit 1
 }
-make -C "$out/src" DEFINES=-fno-tree-vectorize > "$out/make.log" 2>&1 || { cat "$out/make.log" >&2; exit 1; }
+make -C "$out/src" > "$out/make.log" 2>&1 || { cat "$out/make.log" >&2; exit 1; }
 elf=$out/src/switch-breakout.elf
 map=$out/src/build/switch-breakout.map
 python3 "$repo/translator/recomp.py" --stats "$elf" --nx-map "$map" > "$out/stats.txt"
