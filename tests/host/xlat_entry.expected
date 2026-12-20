@@ -1,0 +1,10 @@
+entered: symbol
+entered: return-address
+entered: adr
+entered: adrp-add
+entered: data-word
+entered: jump-table
+entered: cross-chunk
+missed entry: exit 3, recomp: no code at 0x40106c
+stats: entries: 27 of 68 words
+stats: functions kept whole: 1
