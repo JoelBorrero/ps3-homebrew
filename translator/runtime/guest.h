@@ -174,6 +174,17 @@ void rt_nx_host_framebuffer(const uint8_t *rgba, uint32_t stride);
  * order, after it has gone to the host's stdout. */
 extern void (*rt_out_hook)(const unsigned char *bytes, size_t len);
 
+/* Counting (ticket 027; docs/translator.md, "Counting (027)"): C generated with recomp.py --count defines these and
+ * RT_COUNTING; other generated C defines none of them, so only a program built from --count C may use them. */
+extern uint64_t rt_guest_insns[];              /* guest instructions run, one counter per object file of the map */
+extern const char *const rt_count_objects[];   /* the object files' names, sorted */
+extern const unsigned rt_count_nobjects;
+extern uint64_t rt_count_calls[];              /* calls to each runtime wrapper and out-of-line helper */
+extern const char *const rt_count_call_names[]; /* their C names (rt_c_memset, rt_nx_framebufferEnd, ...), sorted */
+extern const unsigned rt_count_ncalls;
+extern uint64_t rt_count_dispatches;           /* chunks (and stubs) rt_run called */
+extern uint64_t rt_count_memset_bytes, rt_count_memcpy_bytes; /* bytes passed to memset and memcpy */
+
 /* A host pointer to guest bytes [addr, addr+len), len >= 1, or NULL when they are not all in the arena. One base
  * and bound check; unsigned arithmetic, so addresses that wrap around 2^64 are outside too. */
 static inline unsigned char *rt_ptr(uint64_t addr, uint64_t len)

@@ -14,8 +14,12 @@
 int frame_init(void);
 
 /* Converts the guest's frame (FRAME_H rows of stride bytes, pixels R, G, B, A; rgba.h) into texture `texture`
- * (0 to FRAME_TEXTURES - 1, which the RSX finished reading FRAME_TEXTURES shown frames ago), then queues one frame
- * that draws it over the whole screen. The caller then calls video_flip. */
-void frame_draw(const uint8_t *rgba, uint32_t stride, int texture);
+ * (0 to FRAME_TEXTURES - 1, which the RSX finished reading FRAME_TEXTURES shown frames ago). The PPU writes the
+ * texels straight into RSX memory, so this is also the frame's upload. */
+void frame_convert(const uint8_t *rgba, uint32_t stride, int texture);
+
+/* Queues one frame that draws texture `texture` over the whole screen (after frame_convert). The caller then calls
+ * video_flip. (Two calls since ticket 027, so the profiling build can time the conversion on its own.) */
+void frame_draw(int texture);
 
 #endif

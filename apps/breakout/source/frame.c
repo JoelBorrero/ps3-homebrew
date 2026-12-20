@@ -126,9 +126,12 @@ static void set_texture(gcmContextData *context, int i) {
                      GCM_TEXTURE_CLAMP_TO_EDGE, GCM_TEXTURE_UNSIGNED_REMAP_NORMAL, GCM_TEXTURE_ZFUNC_NEVER, 0);
 }
 
-void frame_draw(const uint8_t *rgba, uint32_t stride, int texture) {
-  gcmContextData *context = video_context();
+void frame_convert(const uint8_t *rgba, uint32_t stride, int texture) {
   rgba_to_argb(texels[texture], PITCH, rgba, stride, FRAME_W, FRAME_H);
+}
+
+void frame_draw(int texture) {
+  gcmContextData *context = video_context();
 
   video_begin_frame();
   video_clear_screen(BACKGROUND);

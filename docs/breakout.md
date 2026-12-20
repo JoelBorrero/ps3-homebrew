@@ -135,6 +135,30 @@ iteration (time base to time base) and how many of the 120 frames were shown and
 `breakout: done after <n> frames (<shown> shown)`. A setup failure prints `breakout: error <what>` and exits. The
 test build prints only the frame hashes.
 
+## Profiling build (027)
+
+`make BREAKOUT_PROFILE=1 pkg` (exactly `1`; unset or any other value is the normal build) builds the normal program
+plus, every 120 iterations, one more line:
+
+```
+breakout: profile guest avg <us> us over <n> frames, convert avg <us> us and draw+flip avg <us> us over <shown> shown
+```
+
+- **guest**: time base from the end of one framebuffer hook to the start of the next, averaged over the window's
+  frames (the first frame of the run, which holds the start-up, is left out): the translated game's own code and the
+  runtime's wrappers it calls, which is everything the PPU does for the game between frames.
+- **convert**: `frame_convert` per shown frame: the conversion to A8R8G8B8, which writes the texels straight into
+  RSX memory, so it is also the frame's upload.
+- **draw+flip**: `frame_draw` and `video_flip` per shown frame; `video_flip` waits for the previous flip, so this
+  includes waiting for the display.
+
+The line goes to the TTY and, because a real PS3 shows no TTY, is also appended to
+`/dev_usb000/breakout-profile.txt` when a USB stick in the first port takes it (FAT32; nothing happens without
+one). The flag is not a dependency of the objects: `make clean` between a profiling and a normal build in the same
+folder. The test build (`BREAKOUT_TEST_FRAMES`) ignores it. The package has the same title ID as the normal one, so
+installing it replaces "Switch Breakout"; reinstall `breakout.pkg` to go back. How the numbers are read is in
+[assessment.md](assessment.md), "Owner's check on a real PS3".
+
 ## Frame rate
 
 - The translated game's own work (no upload or conversion), measured in RPCS3 by the plan review: 19.1 ms per frame,
@@ -142,6 +166,7 @@ test build prints only the frame hashes.
 - RPCS3 headless in the lanes container (x86-64 emulated on the owner's Mac, no screen; not the owner's RPCS3), the
   normal build: `breakout: frame time avg` 23.7 to 25.5 ms over 120 frames, about 70 shown and 50 skipped.
 - The owner's RPCS3 and a real PS3: to be recorded by the owner's checks (ticket 026's report).
+- Where the time goes, counted and estimated without a PS3: [assessment.md](assessment.md) (ticket 027).
 
 ## Lanes
 
