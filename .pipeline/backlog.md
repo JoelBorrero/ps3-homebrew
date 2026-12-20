@@ -155,6 +155,16 @@ Findings deferred at ticket close, and questions for later tickets. Add the tick
 - The `--count` run of `xlat_breakout_count` takes about 5 s against the lane's 10 s timeout on the owner's Mac.
 - Rounding in `docs/assessment.md`: 47.96 M (not 47.8 M) and 98.7% (not 98.6%); no range changes.
 
+## From 028
+- Dispatch cost rose from about 22 to about 63 PPU instructions per chunk entry and exit (locals loaded and written
+  back); measure a call-heavy program (031, SDL2 tickets) and consider loading only the locals a chunk uses, or
+  larger chunks.
+- Entry analysis misses code pointers in `LDR (literal)` pools in `.text` (stops loudly); add the rule when a program
+  needs it.
+- `xlat_entry`'s "symbol" case does not discriminate (function symbols already start chunks).
+- Owner's check: `breakout-profile.pkg` rebuilt after 028, on a real PS3: compare G + C with 33,300 us.
+- 027's memory-write risk (3.7 MB frame vs 512 KB L2) is still unmeasured; it needs a PS3.
+
 ## Decided
 - 001 (decided at 003's close): the owner gives check results in the chat; the main session writes them into the
   ticket's report on its branch (the pull request stays open, so the ticket stays In review), and the close copies
