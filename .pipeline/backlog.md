@@ -155,3 +155,15 @@ Findings deferred at ticket close, and questions for later tickets. Add the tick
 ## From 010
 - Real-PS3 check for Hello PS3 (`docs/hello-ps3.md`, checklist item 5) once the target PS3's HEN question is
   answered: install `hello.pkg` from USB, check the picture, START and PS button > Quit Game.
+
+## From 026
+- 027 to assess: the four Advanced SIMD forms GCC 15's `-O2` vectoriser makes of switch-breakout's `updateWorld`
+  (INS from a general register, `mov v.s[1], w`; ZIP1 `4S`; UMOV, `mov x, v.d[n]`; LD1 to one lane,
+  `ld1 {v.s}[1]`), 18 words. 026 builds the game with `-fno-tree-vectorize` instead; supporting them would let the
+  game build with upstream's flags.
+- 027 to assess: in RPCS3 on the owner's Mac the translated game takes about 46 ms per loop iteration (upstream
+  targets 16.7 ms), so it plays at about a third of upstream's speed with about 14 frames a second shown; find where
+  the time goes (translated code, the 1280x720 conversion and upload, RPCS3) and measure on a real PS3.
+- The first frame-time line covers 119 intervals but divides by 120; pacing assumes 59.94 Hz (a 50 Hz mode plays
+  slower).
+- Owner's check still open: Switch Breakout on a real PS3 (HEN).
