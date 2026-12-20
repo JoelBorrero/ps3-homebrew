@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 ticket: 030
 base_sha: 84884e4
 lanes: host, switch-host, big-endian, switch-ps3-emulator
@@ -58,10 +58,27 @@ RPCS3. Every newly supported Advanced SIMD form is checked bit for bit against `
   `tests/{host,big-endian}/xlat_simd2.expected`
 - `tests/switch-host/xlat_breakout/generate.sh`, `tests/switch-host/xlat_breakout_count/generate.sh`,
   `tests/switch-host/xlat_breakout_count.expected`, `tests/switch-ps3-emulator/breakout_frames/*` (flags only)
-- `apps/breakout/Makefile`, `docs/translator.md`, `docs/breakout.md`, `docs/plan.md`
+- `apps/breakout/Makefile`, `ports/breakout/breakout.patch` (header comment only), `ports/breakout/README.md`
+- `docs/translator.md`, `docs/breakout.md`, `docs/switch-toolchain.md`, `docs/assessment.md`, `docs/plan.md`
 
 ## Lanes and checks
 - host, switch-host, big-endian, switch-ps3-emulator (headless in the container), one at a time (D19).
 
 ## Checks for the owner
 - None new; 027's PS3 profiling run is still open.
+
+## Plan review triage
+The adversary's light review (`00-plan-review.md`, PLAN_CHANGES, 2 majors) was accepted in full; it overrides the
+decisions above where they differ.
+- **Survey (M2, minor 3):** only switch-breakout (upstream `-O2`, no DEFINES) and nxhello. The reviewer's survey
+  found exactly 026's four forms in Breakout, 18 instructions (INS from a general register 7, `ZIP1 .4S` 4, UMOV to
+  X 6, `LD1 {v.s}[1]` 1), and nothing in nxhello. That is the scope; if the implementer's survey differs, stop and
+  report. The C library programs keep `-fno-tree-vectorize` (a non-goal; Decision 4's "unless" clause is dropped).
+  The exact survey commands (build, `recomp.py --stats --nx-map`, `objdump -d --no-show-raw-insn build/*.o | grep
+  -E '\b[vq][0-9]+'`) go in `docs/translator.md`.
+- **Docs that describe the flag (M1):** `ports/breakout/breakout.patch` (header text before the first `diff` only),
+  `ports/breakout/README.md`, `docs/switch-toolchain.md` are in scope and updated; `docs/assessment.md` gets a
+  one-line note that 030 removed the flag (it stays a dated report otherwise). Comments that name
+  `-fno-tree-vectorize` in `apps/breakout/Makefile` and `generate.sh` must be reworded (checks.sh greps the files).
+- **checks.sh §4 (minor 4):** removed; the switch-host lane's `generate.sh` already fails unless `unsupported: 0`.
+- **LD1 to one lane** uses the guest's little-endian load (`g_ld32`); the big-endian lane checks it.
