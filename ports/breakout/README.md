@@ -19,7 +19,7 @@ container has no `patch`):
 mkdir -p /var/tmp/breakout-src
 cp -R third_party/switch-breakout/. /var/tmp/breakout-src/
 (cd /var/tmp/breakout-src && git apply -p1 "$OLDPWD/ports/breakout/breakout.patch")
-make -C /var/tmp/breakout-src DEFINES=-fno-tree-vectorize    # with devkitPro at /opt/devkitpro
+make -C /var/tmp/breakout-src    # upstream's flags; with devkitPro at /opt/devkitpro
 ```
 
 `git apply -p1 --check` tells whether the patch still applies. `tests/switch-host/xlat_breakout/generate.sh` does the

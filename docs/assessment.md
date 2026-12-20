@@ -185,7 +185,7 @@ From [translator.md](translator.md), the backlog and 026.
 
 | Area | State | Why it matters next |
 |---|---|---|
-| SIMD | 20 forms. GCC 15's vectoriser makes 4 more in switch-breakout alone (INS from a general register, ZIP1 4S, UMOV, LD1 to one lane), so 026 builds with `-fno-tree-vectorize` | Real games are built with their own flags; each new game will bring new forms |
+| SIMD | 20 forms. GCC 15's vectoriser makes 4 more in switch-breakout alone (INS from a general register, ZIP1 4S, UMOV, LD1 to one lane), so 026 builds with `-fno-tree-vectorize` (030 added the four forms and removed the flag; see translator.md, "SIMD forms (030)") | Real games are built with their own flags; each new game will bring new forms |
 | Threads and synchronisation | None. One guest CPU. Exclusives and atomics (`LDXR`, `STXR`, `CAS`, `LDADD`) are unsupported; `LDAR`/`STLR` are plain accesses | SDL2's Switch port starts threads (`pthread_create`) and calls 24 `pthread_*` and 7 `sem_*` functions; its audio runs on its own thread |
 | TLS | `PT_TLS` refused; no `TPIDR_EL0` | newlib's re-entrancy and threaded code use it |
 | Relocations | RELR only; RELA, REL and JMPREL refused | Larger and C++ programs may have them |

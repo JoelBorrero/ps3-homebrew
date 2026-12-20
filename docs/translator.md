@@ -357,6 +357,8 @@ EOR 16B vec
 FADD 4S vec
 FMUL 4S elem
 FMUL 4S vec
+INS S from-w
+LD1 S lane
 MOVI 1D imm
 MOVI 2S imm
 MOVI 4S imm
@@ -366,11 +368,50 @@ SHL 4S imm
 SSHR 4S imm
 SUB 4S vec
 UMAX 16B vec
+UMOV D to-x
+ZIP1 4S vec
 ```
 <!-- /vector-list -->
 
 Wider coverage (16- and 64-bit integer and double-precision vectors, widening and narrowing, the structure loads)
 is for a later ticket.
+
+### SIMD forms (030)
+
+Ticket 030 added the four entries GCC's vectoriser makes in switch-breakout, so Breakout builds with upstream's flags
+(`-O2`, no `-fno-tree-vectorize`). Their width is the element size (`S`, `D`), and their forms are `from-w` (from a
+general register), `to-x` (to a general register), `vec` and `lane` (one element of a structure load):
+
+| Entry | Encoding | Semantics | Breakout (upstream's flags) |
+|---|---|---|---|
+| `INS S from-w` | `mov vD.s[i], wN` (INS, general; Q = 1, imm5 = `i:100`, imm4 = `0011`) | element i (0 to 3) = `wN` (WZR for 31); the other three elements kept | 7 (`mov v30/v31.s[1], wN`) |
+| `ZIP1 4S vec` | `zip1 vD.4s, vN.4s, vM.4s` (permute, opcode `011`, size `10`, Q = 1) | d = n0, m0, n1, m1 (element 0 first); the operands are read before d is written | 4 |
+| `UMOV D to-x` | `mov xD, vN.d[i]` (UMOV; Q = 1, imm5 = `i:1000`, imm4 = `0111`) | `xD` = bits 64i to 64i+63 of vN; XZR discards | 6 (3 of `d[0]`, 3 of `d[1]`) |
+| `LD1 S lane` | `ld1 {vT.s}[i], [xN\|sp]` (single structure, no writeback, opcode `100`, size `00`, i = Q:S) | element i = the guest's little-endian 32-bit load (`g_ld32`) at `xN`; the other elements kept | 1 (`ld1 {v31.s}[1], [x1]`) |
+
+Each is inline: shifts and masks on `v[n][0]` and `v[n][1]` (element i is in `v[n][i >> 1]` at bit `32 * (i & 1)`),
+never a byte view, so the same code runs on both byte orders. Other element sizes, arrangements and the
+writeback form of `LD1` stay unsupported. The test is `simd2` (see "Tests").
+
+**The survey** (the procedure for the next game; run in the lanes container with devkitPro's volume, in a folder
+outside the repo because the build carries newlib's build paths):
+
+```sh
+mkdir -p /var/tmp/s030/src && cp -R third_party/switch-breakout/. /var/tmp/s030/src/
+(cd /var/tmp/s030/src && git apply -p1 "$OLDPWD/ports/breakout/breakout.patch")
+make -C /var/tmp/s030/src                         # upstream's flags (no DEFINES), DEVKITPRO=/opt/devkitpro
+python3 translator/recomp.py --stats /var/tmp/s030/src/switch-breakout.elf \
+  --nx-map /var/tmp/s030/src/build/switch-breakout.map | tail -n 1      # unsupported: <n>
+/opt/devkitpro/devkitA64/bin/aarch64-none-elf-objdump -d --no-show-raw-insn /var/tmp/s030/src/build/*.o \
+  | grep -E '\b[vq][0-9]+'                                              # every instruction on a vector register
+```
+
+`--stats` prints only the count; the per-form list comes from the objdump lines (the `/* ... (unsupported) */`
+comments in the generated C give the same words). The same for `tests/switch/hello` (nxhello), built as
+`tests/switch-host/xlat_nxhello/generate.sh` builds it (plain `make`, so already upstream's flags). Result before
+030: switch-breakout `unsupported: 18`, exactly the four forms above (7 + 4 + 6 + 1; its `ldr q` and `stur q` were
+already supported); nxhello `unsupported: 0` and no vector instruction. After 030 both report `unsupported: 0`.
+The C library test programs (`clib`, `cheap`, `cstr`) keep `-fno-tree-vectorize` (023's choice; not surveyed).
 
 ## C library
 
@@ -672,7 +713,8 @@ which RPCS3 prints to its TTY log.
 Ticket 026 runs switch-breakout, a third-party MIT game (`third_party/switch-breakout`, patched by
 `ports/breakout/breakout.patch`; see [breakout.md](breakout.md)), through the translator. Its own code
 (`checkOverlap`, `initWorld`, `main`, `render`, `renderAttractText.part.0`, `renderBlocks`, `renderScore`,
-`updateWorld`) is translated as in 024; built with `-fno-tree-vectorize`, `--stats` reports `unsupported: 0`. It calls
+`updateWorld`) is translated as in 024; built with upstream's flags since 030 (with `-fno-tree-vectorize` in 026),
+`--stats` reports `unsupported: 0`. It calls
 (`--lib-calls`) `appletMainLoop`, `padConfigureInput`, `padInitializeWithMask`, `padUpdate` (024's wrappers;
 `padInitializeDefault` and `padGetButtons` are inline), `memcpy` (struct copies), `itoa` and six libnx framebuffer
 functions. Exactly those are new: `itoa` on the C library list and the framebuffer on the libnx list.
@@ -889,6 +931,12 @@ chunk prologue line are `unassigned`; the tool fails if their weighted share is 
   - `simd`: every vector list entry on three operand sets whose lanes all differ (and with the destination equal to
     a source), `MOVI` with each shift; the FP and SIMD loads and stores in every form, on a `.data` buffer, the stack
     and with writeback where Rt has Rn's number (`ldr q3, [x3], #16`).
+  - `simd2` (030): the four "SIMD forms (030)": `INS` into every `.S` index from W registers whose upper halves
+    hold other bits (all ones, sign bit, one, WZR, into v31), two inserts into one register; `UMOV` of both halves,
+    from high registers and to XZR; `ZIP1` on four operand pairs (and reversed, with the destination equal to either
+    source or both sources the same); `LD1` into every lane from aligned and unaligned addresses, two lanes of one
+    register, and with SP as the base (no writeback). The old destination's elements all differ, so a lost element
+    shows.
   - `err_syscall`, `err_insn`, `err_dispatch`, `err_addr`, `err_edge` and `err_vec`: a `read` system call; a
     half-precision `FADD`; a `BR` to a code address + 2; a load from 0x10; an 8-byte load at the stack top minus 4
     (SP at entry is the top of the arena); a four-register `TBX`, which is not on the vector list. Each must stop

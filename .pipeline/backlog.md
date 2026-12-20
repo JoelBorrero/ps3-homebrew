@@ -165,6 +165,12 @@ Findings deferred at ticket close, and questions for later tickets. Add the tick
 - Owner's check: `breakout-profile.pkg` rebuilt after 028, on a real PS3: compare G + C with 33,300 us.
 - 027's memory-write risk (3.7 MB frame vs 512 KB L2) is still unmeasured; it needs a PS3.
 
+## From 030
+- `simd2.S`'s `umov xzr` case cannot fail (it prints a register UMOV never writes); make it observable.
+- `tests/translator/fpgen.py` does not generate the four 030 forms.
+- Only the element sizes Breakout uses are supported (INS `.S`, UMOV `.D`, ZIP1 `.4S`, LD1 `.S` lane without
+  writeback); other sizes and post-index LD1 stay unsupported until a program needs them.
+
 ## Decided
 - 001 (decided at 003's close): the owner gives check results in the chat; the main session writes them into the
   ticket's report on its branch (the pull request stays open, so the ticket stays In review), and the close copies

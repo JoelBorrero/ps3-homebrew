@@ -5,7 +5,7 @@
 # Another Makefile can include this one (tests/switch-ps3-emulator/breakout_frames does): sources are found from
 # this file's own folder, and the target is named after the folder make runs in. First runs 026's
 # tests/switch-host/xlat_breakout/generate.sh, which copies third_party/switch-breakout into the build folder, applies
-# ports/breakout/breakout.patch, builds it with devkitA64 (make DEFINES=-fno-tree-vectorize) and translates it into
+# ports/breakout/breakout.patch, builds it with devkitA64 (upstream's flags) and translates it into
 # $(CURDIR)/build/gen/breakout.c: always in the folder make runs in, never next to the sources, and never committed
 # (newlib's build paths are in it). Then builds source/ (guest.c includes the runtime and the generated C), the
 # portable engine (engine/src) and the shared PS3 video module (engine/ps3), with -std=c11, which

@@ -111,7 +111,7 @@ temporary folder, builds it with plain `make` (devkitPro's `base_rules` find the
 `/opt/devkitpro`) and translates it with `recomp.py --nx-map` (see [translator.md](translator.md), "libnx programs
 (024)"). `tests/switch-host/xlat_breakout/generate.sh` (026) does the same for switch-breakout: it copies
 `third_party/switch-breakout`, applies `ports/breakout/breakout.patch` with `git apply`, builds with
-`make DEFINES=-fno-tree-vectorize` and requires `recomp.py --stats` to report `unsupported: 0` (see
+upstream's flags (plain `make`, the vectoriser on since 030) and requires `recomp.py --stats` to report `unsupported: 0` (see
 [breakout.md](breakout.md)). Without the volume the test fails `(generate)`; it is never skipped. The `host` lane (`tests/host`) needs no
 devkitPro and passes anywhere. Built in a temporary folder rather than at `/project`, the lane's ELF has other
 debug paths and another build id than the hello.elf recorded below, which does not matter: nothing it makes is kept.

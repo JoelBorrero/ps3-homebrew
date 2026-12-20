@@ -782,9 +782,12 @@ def decode_ldst(w, pc):
 # The vector list: every Advanced SIMD instruction outside the scalar FP set and the FP loads and stores is supported
 # only if its '--stats' line is here. Each entry is implemented per element as the pseudocode says.
 VECTOR_LIST = ['ADD 16B vec', 'ADD 4S vec', 'ADDV 4S across', 'AND 16B vec', 'BIT 16B vec', 'BSL 16B vec',
-               'CMGT 4S vec', 'EOR 16B vec', 'FADD 4S vec', 'FMUL 4S elem', 'FMUL 4S vec', 'MOVI 1D imm',
-               'MOVI 2S imm', 'MOVI 4S imm', 'MUL 4S vec', 'ORN 16B vec', 'SHL 4S imm', 'SSHR 4S imm', 'SUB 4S vec',
-               'UMAX 16B vec']
+               'CMGT 4S vec', 'EOR 16B vec', 'FADD 4S vec', 'FMUL 4S elem', 'FMUL 4S vec',
+               'INS S from-w',  # 030
+               'LD1 S lane',  # 030
+               'MOVI 1D imm', 'MOVI 2S imm', 'MOVI 4S imm', 'MUL 4S vec', 'ORN 16B vec', 'SHL 4S imm', 'SSHR 4S imm',
+               'SUB 4S vec', 'UMAX 16B vec',
+               'UMOV D to-x', 'ZIP1 4S vec']  # 030: the forms GCC's vectoriser makes in switch-breakout
 VECTOR_SET = frozenset(VECTOR_LIST)
 
 FSIGN = {'S': 0x80000000, 'D': 0x8000000000000000}
@@ -1007,6 +1010,33 @@ def decode_simd(w, pc):
     def listed(name, arr, form):
         return '%s %s %s' % (name, arr, form) in VECTOR_SET
 
+    # Copy (ticket 030): INS from a general register (.S element) and UMOV to X (.D element), Q = 1, op = 0
+    if w & 0xffe08400 == 0x4e000400:
+        imm5, imm4 = (w >> 16) & 0x1f, (w >> 11) & 0xf
+        if imm4 == 3 and imm5 & 7 == 4 and listed('INS', 'S', 'from-w'):
+            idx = imm5 >> 3
+            half, sh = idx >> 1, 32 * (idx & 1)
+            text = 'mov v%d.s[%d], %s' % (rd, idx, rname(0, rn))
+            return Insn('INS', 'S', 'from-w', text,
+                        ['%s[%d] = (%s[%d] & %s) | ((uint64_t)%s << %d);'
+                         % (d, half, d, half, cst(1, ~(MASK32 << sh)), rd_(0, rn), sh)])
+        if imm4 == 7 and imm5 & 0xf == 8 and listed('UMOV', 'D', 'to-x'):
+            idx = imm5 >> 4
+            return Insn('UMOV', 'D', 'to-x', 'mov %s, v%d.d[%d]' % (rname(1, rd), rn, idx),
+                        [wr(1, rd, '%s[%d]' % (n, idx))])
+        return None
+
+    # Permute (ticket 030): ZIP1 .4S only; the result is n0, m0, n1, m1 (element 0 first)
+    if w & 0xbf208c00 == 0x0e000800:
+        if (w >> 12) & 7 != 3 or not listed('ZIP1', int_arr(size, q), 'vec'):
+            return None
+        arr = int_arr(size, q)
+        text = 'zip1 %s, %s, %s' % (vreg(rd, arr), vreg(rn, arr), vreg(rm, arr))
+        return Insn('ZIP1', arr, 'vec', text,
+                    ['uint64_t r0 = (%s[0] & %s) | (%s[0] << 32);' % (n, cst(1, MASK32), m),
+                     'uint64_t r1 = (%s[0] >> 32) | (%s[0] & %s);' % (n, m, cst(1, MASK32 << 32)),
+                     '%s[0] = r0;' % d, '%s[1] = r1;' % d])
+
     # Three registers of the same type
     if w & 0x9f200400 == 0x0e200400:
         opcode = (w >> 11) & 0x1f
@@ -1128,8 +1158,19 @@ def vstore(sz, t, a, pc):
 def decode_ldst_fp(w, pc):
     """Loads and stores of the FP and SIMD registers (B, H, S, D, Q). Rt and Rt2 are V registers, so writeback with
     Rt numbered like Rn is valid; only a load pair with Rt == Rt2 is unpredictable (unsupported). The structure
-    loads and stores (LD1 to LD4, ST1 to ST4) are not in this class and stay unsupported."""
+    loads and stores (LD1 to LD4, ST1 to ST4) stay unsupported, except LD1 to one .S lane (ticket 030)."""
     size, rn, rt = w >> 30, (w >> 5) & 0x1f, w & 0x1f
+
+    # LD1 (single structure) to one .S lane, no writeback (ticket 030): the guest's little-endian 32-bit load, the
+    # other lanes kept; the lane index is Q:S
+    if w & 0xbfffec00 == 0x0d408000 and 'LD1 S lane' in VECTOR_SET:
+        idx = (((w >> 30) & 1) << 1) | ((w >> 12) & 1)
+        half, sh = idx >> 1, 32 * (idx & 1)
+        text = 'ld1 {v%d.s}[%d], [%s]' % (rt, idx, rname(1, rn, sp=True))
+        return Insn('LD1', 'S', 'lane', text,
+                    ['uint64_t e = %s(%s, %s);' % (LD[32], rd_(1, rn, sp=True), cst(1, pc)),
+                     'cpu->v[%d][%d] = (cpu->v[%d][%d] & %s) | (e << %d);'
+                     % (rt, half, rt, half, cst(1, ~(MASK32 << sh)), sh)])
 
     # Load register (literal)
     if w & 0x3b000000 == 0x18000000:
