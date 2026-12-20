@@ -128,3 +128,13 @@ All were run in the lanes container with both volumes, from the repo root, after
 2. Real PS3 (HEN): the same.
    Result:
    Log or screenshot:
+
+## Owner's checks: RPCS3 on the owner's Mac (main session, with the owner's go-ahead)
+- Installed `breakout.pkg` ("Switch Breakout", HBKR00026). The attract screen showed the bricks, "GAME OVER" and
+  "PRESS [-] TO START"; Cross started a game; Left and Right moved the paddle across the screen; missed balls took
+  the count from 3 to 0 and the game ended on "GAME OVER"; START quit (`breakout: done after 1207 frames (802 shown)`).
+- **Frame rate:** ten lines of `breakout: frame time avg 44156 to 51675 us over 120 frames (79 to 80 shown, 40 to 41
+  skipped)`: about 46 ms per guest loop iteration, so about 22 iterations a second against upstream's 60. The game
+  plays at roughly a third of upstream's speed, and about 14 frames a second are shown. Frame skip (never two in a
+  row) cannot catch up at this cost. Recorded for 027's assessment; not measured on a real PS3.
+- Not checked here: a real PS3 (HEN).
