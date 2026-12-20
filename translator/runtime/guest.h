@@ -133,6 +133,7 @@ void rt_c_atoi(guest_cpu *cpu, uint64_t at);
 void rt_c_strtol(guest_cpu *cpu, uint64_t at);
 void rt_c_strtoul(guest_cpu *cpu, uint64_t at);
 void rt_c_qsort(guest_cpu *cpu, uint64_t at);
+void rt_c_itoa(guest_cpu *cpu, uint64_t at); /* ticket 026 */
 _Noreturn void rt_c_exit(guest_cpu *cpu, uint64_t at);
 void rt_c_errno_location(guest_cpu *cpu, uint64_t at);
 
@@ -146,6 +147,13 @@ void rt_nx_padConfigureInput(guest_cpu *cpu, uint64_t at);
 void rt_nx_padInitializeWithMask(guest_cpu *cpu, uint64_t at);
 void rt_nx_padUpdate(guest_cpu *cpu, uint64_t at);
 void rt_nx_appletMainLoop(guest_cpu *cpu, uint64_t at);
+/* The framebuffer (ticket 026; docs/translator.md, "Framebuffer (026)"). */
+void rt_nx_nwindowGetDefault(guest_cpu *cpu, uint64_t at);
+void rt_nx_framebufferCreate(guest_cpu *cpu, uint64_t at);
+void rt_nx_framebufferMakeLinear(guest_cpu *cpu, uint64_t at);
+void rt_nx_framebufferBegin(guest_cpu *cpu, uint64_t at);
+void rt_nx_framebufferEnd(guest_cpu *cpu, uint64_t at);
+void rt_nx_framebufferClose(guest_cpu *cpu, uint64_t at);
 
 /* The host hooks (ticket 025; docs/translator.md, "Host hooks (025)"): what the platform does for the libnx
  * wrappers. nx.c defines them as the lanes' behaviour (the scripted pad, always running, no output) unless
@@ -154,6 +162,12 @@ uint64_t rt_nx_host_buttons(void); /* the Switch button bits (HidNpadButton) hel
 int rt_nx_host_running(void);      /* appletMainLoop's result: 0 once the platform asks the program to quit */
 void rt_nx_host_present(void);     /* consoleUpdate: show what the program wrote */
 void rt_nx_host_exit(void);        /* consoleExit */
+/* The framebuffer hook (ticket 026): framebufferEnd hands over the frame, height rows of stride bytes, each pixel the
+ * bytes R, G, B, A as the guest wrote them (guest order, not converted). nx.c defines it as doing nothing unless
+ * RT_NX_HOST_FRAMEBUFFER is defined, in which case the program that includes runtime.c defines it (apps/breakout,
+ * tests/switch-host/xlat_breakout). It is separate from RT_NX_HOST_HOOKS so that apps/nxhello, which defines only
+ * the four hooks above, still links. */
+void rt_nx_host_framebuffer(const uint8_t *rgba, uint32_t stride);
 
 /* The output hook (ticket 025): NULL by default. When set, every byte the runtime writes for the guest's stdout
  * (the write system call on fd 1, and the C library wrappers when they write to stdout) is also passed to it, in

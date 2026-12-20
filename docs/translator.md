@@ -7,7 +7,8 @@ and writes C that does the same thing. GCC then builds that C for the host, for 
 with `ppu-gcc`. Ticket 020 added integer and branch instructions; ticket 021 added loads and stores, the stack, calls,
 returns and indirect branches; ticket 022 added floating point and a committed list of vector instructions (see
 "Floating point and vectors"); ticket 023 added statically linked C library programs, whose library calls go to
-wrappers in the runtime (see "C library"); ticket 024 added libnx programs (see "libnx programs (024)"). It handles
+wrappers in the runtime (see "C library"); ticket 024 added libnx programs (see "libnx programs (024)"); ticket 026 added the framebuffer and `itoa` for a
+third-party game (see "Framebuffer (026)"). It handles
 only the `write` and `exit` system calls. N64Recomp and XenonRecomp are the models (decision D7 in `docs/plan.md`).
 The tool uses only Python 3's standard library, so nothing is vendored and `docs/third-party.md` has no row for it.
 
@@ -21,6 +22,7 @@ python3 translator/recomp.py --functions <in.elf> --map <map>  # the functions t
 python3 translator/recomp.py --lib-calls <in.elf> --map <map>  # the replaced library functions it calls, sorted
 python3 translator/recomp.py --lib-list                # print the wrapper list (see "C library")
 python3 translator/recomp.py <in.elf> <out.c> --nx-map <map>  # a libnx program (see "libnx programs (024)")
+python3 translator/recomp.py --nx-list                 # print the libnx wrapper list (see "libnx programs (024)")
 python3 translator/recomp.py --raw <in.bin> <hex base> <out.c>   # tests: raw little-endian words as code
 gcc -std=c11 -O2 -include translator/runtime/guest.h -o prog out.c translator/runtime/runtime.c
 ```
@@ -471,6 +473,7 @@ strtol
 strtoul
 qsort
 exit
+itoa
 __errno_location
 ```
 <!-- /lib-list -->
@@ -594,7 +597,8 @@ wrappers, which write to the host's `stdout`. The libnx wrappers do only what th
 Since ticket 025 the pad script and `appletMainLoop`'s result come from the runtime's default host hooks, and
 `consoleUpdate` and `consoleExit` call hooks that do nothing by default (see "Host hooks (025)").
 
-`python3 translator/recomp.py --nx-list` prints the list; it must equal the lines below.
+`python3 translator/recomp.py --nx-list` prints the list; it must equal the lines below. Ticket 026 added the six
+framebuffer functions at its end (see "Framebuffer (026)").
 
 <!-- nx-list -->
 ```
@@ -605,6 +609,12 @@ padConfigureInput
 padInitializeWithMask
 padUpdate
 appletMainLoop
+nwindowGetDefault
+framebufferCreate
+framebufferMakeLinear
+framebufferBegin
+framebufferEnd
+framebufferClose
 ```
 <!-- /nx-list -->
 
@@ -640,6 +650,48 @@ guest's stdout also goes to it, in order, after it has been written to the host'
 fd 1, and 023's `printf`, `puts`, `putchar`, `fputs`, `fputc` and `fwrite` wrappers (and `fprintf`) when they write
 to stdout. stderr never goes to it. The PS3 program sets it to feed its text console; the bytes still go to stdout,
 which RPCS3 prints to its TTY log.
+
+## Framebuffer (026)
+
+Ticket 026 runs switch-breakout, a third-party MIT game (`third_party/switch-breakout`, patched by
+`ports/breakout/breakout.patch`; see [breakout.md](breakout.md)), through the translator. Its own code
+(`checkOverlap`, `initWorld`, `main`, `render`, `renderAttractText.part.0`, `renderBlocks`, `renderScore`,
+`updateWorld`) is translated as in 024; built with `-fno-tree-vectorize`, `--stats` reports `unsupported: 0`. It calls
+(`--lib-calls`) `appletMainLoop`, `padConfigureInput`, `padInitializeWithMask`, `padUpdate` (024's wrappers;
+`padInitializeDefault` and `padGetButtons` are inline), `memcpy` (struct copies), `itoa` and six libnx framebuffer
+functions. Exactly those are new: `itoa` on the C library list and the framebuffer on the libnx list.
+
+**`itoa`** (`rt_c_itoa`, `libc.c`): newlib's `itoa(int value, char *str, int base)`. A base outside 2 to 36 writes
+`""` and returns NULL; otherwise it writes a `-` when the base is 10 and the value negative, then the digits
+(lower-case; for other bases, of the value as a 32-bit unsigned) and a NUL, and returns `str`. It writes as many
+bytes as that takes, whatever the guest's array holds, as newlib does: switch-breakout's `char ballCountChar[1]`
+gets 2 bytes on its own stack, which is deterministic and is not rejected.
+
+**The framebuffer** (`nx.c`). One framebuffer, in libnx's linear mode, which keeps one shadow buffer:
+- `nwindowGetDefault` returns a non-zero guest pointer (a zeroed 64-byte heap block, the same each call);
+- `framebufferCreate(fb, win, width, height, format, num_fbs)` accepts only 1280x720 `PIXEL_FORMAT_RGBA_8888` (1)
+  with 1 or 2 buffers, a non-null `fb` and `win`, and no framebuffer already created; it records `fb` (the guest's
+  `Framebuffer` is not written: the game never reads it) and returns 0. Anything else stops with
+  `recomp: ... is not supported` (exit 3);
+- `framebufferMakeLinear(fb)` allocates the one buffer, 1280 * 720 * 4 bytes of guest heap, zeroed, and returns 0;
+- `framebufferBegin(fb, &stride)` returns that buffer, the same every frame, and stores 5120 (little-endian) at
+  `stride` when it is not null; before `framebufferMakeLinear` it stops (block-linear buffers are not supported);
+- `framebufferEnd(fb)` calls the framebuffer hook with the buffer's bytes;
+- `framebufferClose(fb)` frees the buffer and forgets the framebuffer; for one that was not created it does nothing.
+A call with an `fb` other than the created one stops. The guest writes each pixel as libnx's `RGBA8` value, `r |
+g << 8 | b << 16 | a << 24`, stored little-endian: bytes R, G, B, A. The runtime passes those bytes as they are; the
+host converts them (on the PS3, `apps/breakout/source/rgba.c`, to A8R8G8B8).
+
+**The framebuffer hook.** A fifth host hook, `void rt_nx_host_framebuffer(const uint8_t *rgba, uint32_t stride)`
+(`guest.h`): 720 rows of `stride` bytes, guest order. `nx.c` defines it as doing nothing unless
+`RT_NX_HOST_FRAMEBUFFER` is defined. It has its own macro, apart from `RT_NX_HOST_HOOKS`, so that `apps/nxhello`,
+which defines only the four hooks of 025, still links. `tests/switch-host/xlat_breakout/main.c` and
+`apps/breakout/source/guest.c` define both macros.
+
+**Tests.** `tests/switch-host/xlat_breakout` runs the game for 600 frames with a scripted pad and prints FNV-1a 64
+hashes of five frames; `tests/switch-ps3-emulator/breakout_frames` prints the same lines on the PS3.
+`tests/host/nx_framebuffer_test.c` calls the framebuffer wrappers and `itoa` from a hand-made guest program run
+through `rt_start` (the stops in a child process).
 
 ## System calls
 

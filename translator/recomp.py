@@ -1202,7 +1202,8 @@ LIB_COMMON = ['printf', 'fprintf', 'snprintf', 'sprintf', 'puts', 'putchar', 'fp
               'malloc', 'calloc', 'realloc', 'free',
               'memcpy', 'memmove', 'memset', 'memcmp', 'memchr', 'strlen', 'strcmp', 'strncmp', 'strcpy', 'strncpy',
               'strcat', 'strchr', 'strrchr', 'strstr',
-              'atoi', 'strtol', 'strtoul', 'qsort', 'exit']
+              'atoi', 'strtol', 'strtoul', 'qsort', 'exit',
+              'itoa']  # ticket 026: newlib's itoa, which switch-breakout calls
 # The names that belong to one C library: the stream objects whose addresses are the guest's stdout and stderr, and
 # the function that returns errno's address. Ticket 024 adds newlib's here.
 LIBC = {'glibc': {'stdout': '_IO_2_1_stdout_', 'stderr': '_IO_2_1_stderr_', 'errno': '__errno_location'}}
@@ -1575,9 +1576,12 @@ DT_NULL, DT_PLTRELSZ, DT_RELA, DT_RELASZ, DT_REL, DT_RELSZ, DT_JMPREL = 0, 2, 7,
 DT_RELRSZ, DT_RELR, DT_RELRENT = 35, 36, 37
 NX_BASE = 0x10000000  # the load address: 64 KiB aligned, so the segments keep their alignment and adrp stays right
 NX_ENTRY = NX_BASE - 0x10  # the generated start (main(0, 0)): an address below the image, where nothing else is
-# The libnx wrapper list: exactly the libnx functions 005's hello world calls. Each name goes to rt_nx_<name>.
+# The libnx wrapper list: exactly the libnx functions 005's hello world calls, then those 026's switch-breakout port
+# calls (the framebuffer). Each name goes to rt_nx_<name>.
 NX_LIB = ['consoleInit', 'consoleUpdate', 'consoleExit', 'padConfigureInput', 'padInitializeWithMask', 'padUpdate',
-          'appletMainLoop']
+          'appletMainLoop',
+          'nwindowGetDefault', 'framebufferCreate', 'framebufferMakeLinear', 'framebufferBegin', 'framebufferEnd',
+          'framebufferClose']
 NX_SET = frozenset(NX_LIB)
 
 

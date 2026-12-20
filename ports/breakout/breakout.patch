@@ -1,0 +1,147 @@
+# breakout.patch: the port of switch-breakout (third_party/switch-breakout, MIT, commit 75747e7; decision D18) for
+# ticket 026 (docs/breakout.md). Apply it to a copy of that folder, never to third_party/ itself:
+#   cp -R third_party/switch-breakout/. <copy>/ && cd <copy> && git apply -p1 <repo>/ports/breakout/breakout.patch
+# The context lines are upstream's code, under its MIT licence (third_party/switch-breakout/LICENSE). Build the
+# patched copy with make DEFINES=-fno-tree-vectorize (see docs/breakout.md: the recompiler lacks the SIMD forms
+# GCC's vectoriser makes of updateWorld).
+#
+# What each hunk does, and why:
+# source/gamelogic.c
+#   1. KEY_MINUS becomes HidNpadButton_Minus: the pinned libnx (4.12.0) no longer has the old KEY_* names.
+#   2. KEY_LEFT and KEY_RIGHT become HidNpadButton_AnyLeft and HidNpadButton_AnyRight: the same buttons (D-pad and
+#      both sticks), with the new names.
+# source/main.c
+#   1. <pthread.h> is no longer included: there is no game thread.
+#   2. gameThread is removed: the translator has no guest threads (026's non-goals). Its step moves into the main
+#      loop (hunk 5).
+#   3. socketInitializeDefault and nxlinkStdio are removed (no sockets in the translator); the pad is set up with
+#      libnx's pad API (padConfigureInput, padInitializeDefault), which replaces hidScanInput and hidKeysHeld.
+#   4. pthread_create is removed; a loop counter takes its place.
+#   5. hidScanInput, hidKeysHeld(CONTROLLER_P1_AUTO) and KEY_PLUS become padUpdate, padGetButtons and
+#      HidNpadButton_Plus, with the same held-button meaning; updateWorld runs once every 3 loops, since the upstream
+#      thread slept 50 ms per step, about 3 frames at 60 Hz, so the game keeps upstream's speed.
+#   6. The thread's stop flag, the final sleep(1), pthread_join and socketExit are removed with the thread and the
+#      sockets.
+--- a/source/gamelogic.c
++++ b/source/gamelogic.c
+@@ -100,7 +100,7 @@
+     if (worldState.gameover)
+     {
+         // See if the user presses the [-] button to restart the game.
+-        if (keysDown & KEY_MINUS)
++        if (keysDown & HidNpadButton_Minus)
+              return initWorld();
+ 
+         return worldState;
+@@ -108,10 +108,10 @@
+ 
+     // Update paddle.
+ 
+-    if (keysDown & KEY_LEFT && worldState.paddle.x - 5 >= 0)
++    if (keysDown & HidNpadButton_AnyLeft && worldState.paddle.x - 5 >= 0)
+         worldState.paddle.x -= 5;
+ 
+-    if (keysDown & KEY_RIGHT && worldState.paddle.x + 5 + PADDLE_WIDTH <= WORLD_WIDTH)
++    if (keysDown & HidNpadButton_AnyRight && worldState.paddle.x + 5 + PADDLE_WIDTH <= WORLD_WIDTH)
+         worldState.paddle.x += 5;
+ 
+     // Get next location for ball.
+--- a/source/main.c
++++ b/source/main.c
+@@ -1,7 +1,6 @@
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <string.h>
+-#include <pthread.h>
+ 
+ #include <switch.h>
+ 
+@@ -20,20 +19,6 @@
+ struct WORLD_STATE worldState;
+ u64 keysDown;
+ 
+-// Function for the game logic loop; runs on its own thread.
+-void *gameThread(void *vargp)
+-{
+-    // Naive game loop with no concept of time.
+-    while(doUpdate)
+-    {
+-        worldState = updateWorld(worldState, keysDown);
+-        svcSleepThread(50000000ULL); // 500 ms
+-    }
+-
+-    pthread_exit(NULL);
+-    return NULL;
+-}
+-
+ // Handles rendering the scene on the main thread.
+ void doRender()
+ {
+@@ -50,12 +35,11 @@
+ // Main program entrypoint.
+ int main(int argc, char* argv[])
+ {
+-    // Initialise sockets.
+-    socketInitializeDefault();
++    // Read player 1's pad (libnx's pad API; the old HID calls are gone from libnx).
++    padConfigureInput(1, HidNpadStyleSet_NpadStandard);
++    PadState pad;
++    padInitializeDefault(&pad);
+ 
+-    // Redirect stdout & stderr over network to nxlink.
+-    nxlinkStdio();
+-
+     // Retrieve the default window.
+     NWindow* win = nwindowGetDefault();
+ 
+@@ -69,22 +53,26 @@
+     // Start on the game over screen.
+     worldState.gameover = true;
+ 
+-    // Fire up the game loop in its own thread so it can run independently.
+-    pthread_t thread_id;
+-    pthread_create(&thread_id,NULL, gameThread, NULL); 
++    // Counts the main loop's iterations: the game logic runs on every third one.
++    unsigned frame = 0;
+ 
+     // Main application loop.
+     while (appletMainLoop())
+     {
+-        hidScanInput();
++        padUpdate(&pad);
+ 
+         // Save the pressed keys so the game loop can read them.
+-        keysDown = hidKeysHeld(CONTROLLER_P1_AUTO);
++        keysDown = padGetButtons(&pad);
+ 
+         // See if we need to quit.
+-        if (keysDown & KEY_PLUS)
++        if (keysDown & HidNpadButton_Plus)
+             break;
+ 
++        // The game logic step, once every 3 frames: the upstream thread slept 50 ms per step,
++        // about 3 frames at 60 Hz.
++        if (frame++ % 3 == 0)
++            worldState = updateWorld(worldState, keysDown);
++
+         // Render the scene.
+         doRender();
+     }
+@@ -92,17 +80,5 @@
+     // Release the framebuffer resources.
+     framebufferClose(&fb);
+ 
+-    // Flag to halt the game loop.
+-    doUpdate = false;
+-
+-    // Sleep longer than the game loop sleeps so we can be sure its done.
+-    sleep(1);
+-
+-    // Wait for the game loop thread to exit.
+-    pthread_join(thread_id, NULL);
+-
+-    // Ensure the nxlink debugging socket is closed.
+-    socketExit();
+-
+     return 0;
+ }

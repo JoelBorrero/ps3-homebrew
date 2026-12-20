@@ -543,6 +543,42 @@ void rt_c_atoi(guest_cpu *cpu, uint64_t at)
   cpu->x[0] = (uint32_t)c_strto(cpu->x[0], 0, 10, 1, at);
 }
 
+/* char *itoa(int value, char *str, int base) (ticket 026): newlib's __itoa. A base outside 2 to 36 writes "" and
+ * returns NULL. Otherwise a '-' when base is 10 and value is negative, then the digits of the value (of its magnitude
+ * for that '-', of its 32-bit unsigned value for any other base), lower-case, and a NUL; returns str. It writes as
+ * many bytes as that takes, whatever the guest's array holds: switch-breakout's 1-byte array gets 2 bytes, as newlib
+ * writes them (docs/breakout.md). */
+void rt_c_itoa(guest_cpu *cpu, uint64_t at)
+{
+  static const char digits[] = "0123456789abcdefghijklmnopqrstuvwxyz";
+  int32_t value = (int32_t)(uint32_t)cpu->x[0];
+  uint64_t str = cpu->x[1];
+  int32_t base = (int32_t)(uint32_t)cpu->x[2];
+  char buf[34], rev[32];
+  unsigned n = 0, k = 0;
+  uint32_t u;
+  if (base < 2 || base > 36) {
+    *c_ptr(str, 1, at) = 0;
+    cpu->x[0] = 0;
+    return;
+  }
+  if (base == 10 && value < 0) {
+    buf[n++] = '-';
+    u = 0u - (uint32_t)value;
+  } else {
+    u = (uint32_t)value;
+  }
+  do {
+    rev[k++] = digits[u % (uint32_t)base];
+    u /= (uint32_t)base;
+  } while (u);
+  while (k)
+    buf[n++] = rev[--k];
+  buf[n++] = 0;
+  memcpy(c_ptr(str, n, at), buf, n);
+  cpu->x[0] = str;
+}
+
 void rt_c_errno_location(guest_cpu *cpu, uint64_t at)
 {
   (void)at;
