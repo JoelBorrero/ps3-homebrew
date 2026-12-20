@@ -123,3 +123,5 @@ Regenerate the translator test C after each step.
   the ticket does not pass; the implementer reports the measured ratio and what is left, and the triage decides
   (another round, or a re-scoped target with the owner). 027's "memory writes may cap the 4.0x" stays deferred: it
   needs a PS3 or a cycle model, not this ticket.
+- **Checks amendment (after implementation):** §2 ignores added files (`--diff-filter=a`), so the new
+  `xlat_entry.expected` does not count as a changed expected output. Raised by the implementer.

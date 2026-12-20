@@ -19,7 +19,7 @@ grep -q -- "words" translator/recomp.py || bad "recomp.py has no --count=words m
 grep -qiE "^#+ .*After 028" docs/assessment.md || bad "docs/assessment.md has no 'After 028' section"
 
 # 2. Every existing .expected file is unchanged from base_sha
-changed=$(git diff --name-only "$BASE" -- 'tests/translator/expected' 'tests/host/*.expected' 'tests/switch-host/*.expected' 'tests/switch-ps3-emulator/*.expected' 'tests/big-endian' | tr '\n' ' ')
+changed=$(git diff --name-only --diff-filter=a "$BASE" -- 'tests/translator/expected' 'tests/host/*.expected' 'tests/switch-host/*.expected' 'tests/switch-ps3-emulator/*.expected' 'tests/big-endian' | tr '\n' ' ')
 test -z "$changed" || bad "expected outputs or big-endian tests changed: $changed"
 
 # 2b. The committed translator test C is what regenerate.sh makes now
