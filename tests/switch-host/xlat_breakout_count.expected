@@ -1,0 +1,13 @@
+guest instructions, 600 frames
+first frames 1-1: insns per frame min 4357749 median 4357749 mean 4357749 max 4357749
+attract frames 2-9: insns per frame min 4356414 median 4356414 mean 4356421 max 4356443
+play frames 10-600: insns per frame min 4198414 median 4209699 mean 4207079 max 4214504
+first: insns by object: gamelogic.o 1279 main.o 83 renderer.o 4356387 utilities.o 0
+first: dispatches 13, memset bytes 0, memcpy bytes 16608
+first: calls: rt_c_itoa 2 rt_c_memcpy 8 rt_nx_appletMainLoop 1 rt_nx_framebufferBegin 1 rt_nx_framebufferCreate 1 rt_nx_framebufferEnd 1 rt_nx_framebufferMakeLinear 1 rt_nx_nwindowGetDefault 1 rt_nx_padConfigureInput 1 rt_nx_padInitializeWithMask 1 rt_nx_padUpdate 1
+attract: insns by object: gamelogic.o 32 main.o 242 renderer.o 34851096 utilities.o 0
+attract: dispatches 60, memset bytes 0, memcpy bytes 62280
+attract: calls: rt_c_itoa 16 rt_c_memcpy 30 rt_nx_appletMainLoop 8 rt_nx_framebufferBegin 8 rt_nx_framebufferEnd 8 rt_nx_padUpdate 8
+play: insns by object: gamelogic.o 716508 main.o 18518 renderer.o 2485432047 utilities.o 216927
+play: dispatches 70408, memset bytes 0, memcpy bytes 4907664
+play: calls: rt_c_itoa 1182 rt_c_memcpy 2364 rt_nx_appletMainLoop 591 rt_nx_framebufferBegin 591 rt_nx_framebufferEnd 591 rt_nx_padUpdate 591

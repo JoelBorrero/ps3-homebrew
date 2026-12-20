@@ -15,6 +15,10 @@
 # tests/switch-host/xlat_breakout/input.h's script instead of reading the pads (RPCS3 without a screen has no pad),
 # prints the frame hashes the switch-host test prints, quits after n frames and prints no frame times. It is not a
 # dependency of the objects: run make clean before switching between a normal and a test build in the same folder.
+# BREAKOUT_PROFILE=1 (ticket 027; exactly 1, any other value or none is the normal build) builds the profiling build:
+# the normal program plus a "breakout: profile ..." TTY line every 120 frames (time in the translated game, in the
+# conversion and upload, in draw and flip; docs/assessment.md). Not a dependency of the objects either: make clean
+# between a profiling and a normal build in the same folder. The test build ignores it.
 #---------------------------------------------------------------------------------
 # Clear the implicit built in rules
 #---------------------------------------------------------------------------------
@@ -59,11 +63,16 @@ ifneq ($(strip $(BREAKOUT_TEST_FRAMES)),)
 TESTFLAGS	:=	-DBREAKOUT_TEST_FRAMES=$(strip $(BREAKOUT_TEST_FRAMES))
 endif
 
+BREAKOUT_PROFILE ?=
+ifeq ($(strip $(BREAKOUT_PROFILE)),1)
+PROFILEFLAGS	:=	-DBREAKOUT_PROFILE
+endif
+
 #---------------------------------------------------------------------------------
 # options for code generation
 #---------------------------------------------------------------------------------
 
-CFLAGS		=	-std=c11 -O2 -Wall -Wextra -Werror -mcpu=cell $(MACHDEP) $(TESTFLAGS) $(INCLUDE)
+CFLAGS		=	-std=c11 -O2 -Wall -Wextra -Werror -mcpu=cell $(MACHDEP) $(TESTFLAGS) $(PROFILEFLAGS) $(INCLUDE)
 
 LDFLAGS		=	$(MACHDEP) -Wl,-Map,$(notdir $@).map
 

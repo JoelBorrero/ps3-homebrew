@@ -31,7 +31,15 @@
  * bytes before conversion (exactly as the switch-host test does, so the two lanes' expected outputs are the same
  * file), quits after n frames and prints nothing else.
  * Byte order: the guest's bytes go to frame.c as they are (R, G, B, A); texels and vertices are the PPU's own
- * big-endian values, which the RSX reads. */
+ * big-endian values, which the RSX reads.
+ *
+ * BREAKOUT_PROFILE (the profiling build, ticket 027; make BREAKOUT_PROFILE=1, normal build only) also prints, every
+ * TIME_WINDOW iterations, a "breakout: profile ..." line, on the TTY and, since a real PS3 shows no TTY, appended to
+ * /dev_usb000/breakout-profile.txt when a USB stick in the first port takes it: the average time, in us of the time
+ * base, spent in the translated game between two framebufferEnd calls (guest code and the runtime's wrappers), in
+ * the conversion and upload of a shown frame (frame_convert: the PPU writes the texels into RSX memory) and in its
+ * draw and flip (frame_draw and video_flip, which waits for the previous flip). docs/assessment.md says how to read
+ * them. */
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -72,6 +80,16 @@ SYS_PROCESS_PARAM(1001, 0x100000)
 /* The translated game's main (guest.c). */
 int breakout_guest_main(void);
 
+#if defined(BREAKOUT_PROFILE) && !defined(BREAKOUT_TEST_FRAMES)
+#define PROFILE 1
+static uint64_t timebase(void);
+static uint64_t prof_guest, prof_convert, prof_draw, prof_exit; /* time base ticks in this window */
+static uint32_t prof_frames, prof_shown;                        /* frames timed in this window */
+#define PROFILE_FILE "/dev_usb000/breakout-profile.txt"
+static FILE *prof_file; /* PROFILE_FILE, appended to; NULL when no USB stick takes it */
+static int prof_file_tried;
+#endif
+
 static volatile int running = 1;
 static int video_ready; /* video is set up and not yet finished: frames may be drawn */
 static uint32_t frames; /* framebufferEnd calls */
@@ -100,8 +118,21 @@ void rt_nx_host_exit(void) {
 /* Shows one frame: into the texture the RSX finished reading FRAME_TEXTURES shown frames ago. */
 static void show(const uint8_t *rgba, uint32_t stride) {
   if (!video_ready) return;
-  frame_draw(rgba, stride, (int)(shown % FRAME_TEXTURES));
+  const int texture = (int)(shown % FRAME_TEXTURES);
+#ifdef PROFILE
+  const uint64_t t0 = timebase();
+#endif
+  frame_convert(rgba, stride, texture);
+#ifdef PROFILE
+  const uint64_t t1 = timebase();
+#endif
+  frame_draw(texture);
   video_flip();
+#ifdef PROFILE
+  prof_convert += t1 - t0;
+  prof_draw += timebase() - t1;
+  prof_shown++;
+#endif
   shown++;
 }
 
@@ -167,6 +198,12 @@ void rt_nx_host_framebuffer(const uint8_t *rgba, uint32_t stride) {
   sysUtilCheckCallback();
   const uint64_t now = timebase();
   if (frames == 0) start = window_start = now;
+#ifdef PROFILE
+  if (frames > 0) { /* the first frame's guest time holds the start-up */
+    prof_guest += now - prof_exit;
+    prof_frames++;
+  }
+#endif
   uint64_t due = start + period * frames; /* when this iteration should have ended */
   if (now > due + period * REBASE) {      /* too far behind: forget the lost time */
     start = now - period * frames;
@@ -189,7 +226,32 @@ void rt_nx_host_framebuffer(const uint8_t *rgba, uint32_t stride) {
     fflush(stdout);
     window_start = end;
     window_shown = window_skipped = 0;
+#ifdef PROFILE
+    const uint64_t f = prof_frames ? prof_frames : 1, n = prof_shown ? prof_shown : 1; /* ticks to us: * 1e6 / freq */
+    char line[200];
+    snprintf(line, sizeof line,
+             "breakout: profile guest avg %llu us over %u frames, convert avg %llu us and draw+flip avg %llu us over "
+             "%u shown\n",
+             (unsigned long long)(prof_guest * 1000000ull / (freq * f)), (unsigned)prof_frames,
+             (unsigned long long)(prof_convert * 1000000ull / (freq * n)),
+             (unsigned long long)(prof_draw * 1000000ull / (freq * n)), (unsigned)prof_shown);
+    fputs(line, stdout);
+    fflush(stdout);
+    if (!prof_file_tried) { /* a real PS3 shows no TTY: the lines also go to a USB stick, when one is in */
+      prof_file_tried = 1;
+      prof_file = fopen(PROFILE_FILE, "a");
+    }
+    if (prof_file) {
+      fputs(line, prof_file);
+      fflush(prof_file);
+    }
+    prof_guest = prof_convert = prof_draw = 0;
+    prof_frames = prof_shown = 0;
+#endif
   }
+#ifdef PROFILE
+  prof_exit = timebase();
+#endif
 }
 #endif
 
@@ -198,6 +260,12 @@ static void done(void) {
 #ifndef BREAKOUT_TEST_FRAMES
   printf("breakout: done after %u frames (%u shown)\n", (unsigned)frames, (unsigned)shown);
   fflush(stdout);
+#endif
+#ifdef PROFILE
+  if (prof_file) {
+    fclose(prof_file);
+    prof_file = NULL;
+  }
 #endif
   if (video_ready) {
     video_ready = 0;

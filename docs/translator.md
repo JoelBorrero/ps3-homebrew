@@ -8,7 +8,7 @@ with `ppu-gcc`. Ticket 020 added integer and branch instructions; ticket 021 add
 returns and indirect branches; ticket 022 added floating point and a committed list of vector instructions (see
 "Floating point and vectors"); ticket 023 added statically linked C library programs, whose library calls go to
 wrappers in the runtime (see "C library"); ticket 024 added libnx programs (see "libnx programs (024)"); ticket 026 added the framebuffer and `itoa` for a
-third-party game (see "Framebuffer (026)"). It handles
+third-party game (see "Framebuffer (026)"); ticket 027 added `--count` (see "Counting (027)"). It handles
 only the `write` and `exit` system calls. N64Recomp and XenonRecomp are the models (decision D7 in `docs/plan.md`).
 The tool uses only Python 3's standard library, so nothing is vendored and `docs/third-party.md` has no row for it.
 
@@ -23,6 +23,7 @@ python3 translator/recomp.py --lib-calls <in.elf> --map <map>  # the replaced li
 python3 translator/recomp.py --lib-list                # print the wrapper list (see "C library")
 python3 translator/recomp.py <in.elf> <out.c> --nx-map <map>  # a libnx program (see "libnx programs (024)")
 python3 translator/recomp.py --nx-list                 # print the libnx wrapper list (see "libnx programs (024)")
+python3 translator/recomp.py --count <in.elf> <out.c> --nx-map <map>  # the same C plus counters (see "Counting (027)")
 python3 translator/recomp.py --raw <in.bin> <hex base> <out.c>   # tests: raw little-endian words as code
 gcc -std=c11 -O2 -include translator/runtime/guest.h -o prog out.c translator/runtime/runtime.c
 ```
@@ -692,6 +693,36 @@ which defines only the four hooks of 025, still links. `tests/switch-host/xlat_b
 hashes of five frames; `tests/switch-ps3-emulator/breakout_frames` prints the same lines on the PS3.
 `tests/host/nx_framebuffer_test.c` calls the framebuffer wrappers and `itoa` from a hand-made guest program run
 through `rt_start` (the stops in a child process).
+
+## Counting (027)
+
+`recomp.py --count <in.elf> <out.c> --map <map>` (or `--nx-map`) writes the same translation with counters added,
+for measuring where a program's time goes (ticket 027, `docs/assessment.md`). `--count` is accepted only with a
+translation that has `--map` or `--nx-map`; anything else prints the usage and exits 2. Without `--count` the output
+is byte for byte what it was before 027 (checked in 027 by translating `xlat_nxhello`'s and `xlat_breakout`'s ELFs
+with this recompiler and the base commit's; compare translations of the same ELF, since two builds of a libnx
+program in different folders differ in their build-id note).
+
+The generated C then defines `RT_COUNTING` and these variables, declared in `guest.h`:
+
+| Variable | What it counts | Where the C counts it |
+|---|---|---|
+| `rt_guest_insns[i]` | guest instructions run, one counter per object file of the map (`rt_count_objects[i]`, sorted names, `rt_count_nobjects` of them) | `rt_guest_insns[i]++;` after every `L_<addr>` label, so a chunk entered mid-way (after a call returns, or through an indirect branch) is counted exactly; each chunk lies in one input section, so in one object file. Inlining cannot move work between objects: the count follows where the code is |
+| `rt_count_dispatches` | chunks, library stubs and the entry rt_run called | first statement of each chunk, `lib_<name>` stub and `nx_entry` |
+| `rt_count_calls[i]` | calls to each runtime wrapper and out-of-line helper (`rt_count_call_names[i]`: `rt_c_memset`, `rt_nx_framebufferEnd`, `rt_fadd_d`, `rt_v_add_4s`, `rt_syscall` and so on, sorted; `rt_count_ncalls` of them) | a wrapper call is counted before it is made, at the call site or in its stub; a helper call `rt_x(...)` is written `(rt_count_calls[i]++, rt_x)(...)`, so a call on one side of a condition (`FCCMP`) counts only when made |
+| `rt_count_memset_bytes`, `rt_count_memcpy_bytes` | the bytes passed to `memset` and `memcpy` (`x2`) | with the wrapper's count |
+
+The inline helpers of `guest.h` (`g_ld32`, `g_adc64` and the others) are not counted: they are part of each
+instruction's C. Counting adds about one load, add and store per guest instruction, so time a build without
+`--count`.
+
+**Test.** `tests/switch-host/xlat_breakout_count` (switch-host lane) translates 026's Breakout with `--count`
+(`generate.sh` runs 026's and then translates the same ELF again) and runs the same scripted 600 frames. It prints
+guest instructions per frame (minimum, median, mean, maximum) for frame 1 (start-up included), the attract screen
+(frames 2 to 9) and play (frames 10 to 600), and per phase the instructions per object file, the dispatches, the
+wrapper and helper calls and the `memset` and `memcpy` bytes. All are counts, so `xlat_breakout_count.expected` is
+exact. Its `main.c` also times the run (`BREAKOUT_TIMING=1`) when it is built from C made without `--count`; the lane
+never does that (see `docs/assessment.md`, "Measurements").
 
 ## System calls
 

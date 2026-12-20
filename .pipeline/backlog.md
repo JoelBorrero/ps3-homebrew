@@ -142,6 +142,19 @@ Findings deferred at ticket close, and questions for later tickets. Add the tick
 - RPCS3 on the Mac sometimes stalls or crashes at boot when relaunched seconds after closing; wait about 10 s.
 - Owner's checks still open: four players with the new drivers; a real PS3.
 
+## From 027
+- Proposed next tickets, not yet in the plan (the owner decides): 028 Translator speed, 029 Frame upload without
+  conversion, 030 SIMD forms, 031 Threads and TLS, 032 Floating-point speed, 033+ SDL2 by symbol
+  (`docs/assessment.md`, Verdict).
+- Owner's check: run `breakout-profile.pkg` (BREAKOUT_PROFILE=1) on a real PS3 and send the profile lines; the USB
+  file route (`/dev_usb000/breakout-profile.txt`) has never run on any target. The verdict flips to "go, conditional"
+  if C + G/4.0 > 33,300 us.
+- 028 must measure whether memory writes, not instructions, cap the 4.0x (3.7 MB frame vs 512 KB L2), and re-measure
+  the per-label counts (the 027 experiment lives only in the report's description).
+- 032: add a `--count` test on a floating-point program (the helper-counting form is untested for FP and SIMD).
+- The `--count` run of `xlat_breakout_count` takes about 5 s against the lane's 10 s timeout on the owner's Mac.
+- Rounding in `docs/assessment.md`: 47.96 M (not 47.8 M) and 98.7% (not 98.6%); no range changes.
+
 ## Decided
 - 001 (decided at 003's close): the owner gives check results in the chat; the main session writes them into the
   ticket's report on its branch (the pull request stays open, so the ticket stays In review), and the close copies
