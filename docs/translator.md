@@ -926,8 +926,8 @@ chunk prologue line are `unassigned`; the tool fails if their weighted share is 
 Ticket 031 lets a translated C library program start threads and synchronise them: `pthread_create` and `join`,
 mutexes (normal and recursive), condition variables, semaphores, `pthread_once`, thread-specific keys, atomics (the
 exclusives and the LSE forms), `DMB` and `__thread` variables. It runs on the hosts' POSIX threads, in the host and
-big-endian lanes. The PS3 thread backend (PSL1GHT's `sysThread*`), libnx's thread calls and RPCS3 runs are a later
-ticket.
+big-endian lanes. Ticket 033 added the PS3 thread backend on LV2's own calls and its RPCS3 runs (see "On the PS3
+(033)" below); libnx's thread calls are a later ticket.
 
 **Building.** A threaded program is built with the C library programs' flags plus `-pthread -mno-outline-atomics`,
 and with `-march=armv8.1-a` as well for the LSE forms:
@@ -1014,7 +1014,8 @@ the translated chunks keep no static state.
 
 **The host thread layer.** `thread.h` is everything the runtime needs from the platform: plain mutexes, condition
 variables, start and join of a host thread, yield, and one pointer per host thread (the guest thread it runs).
-`thread.c` implements it on POSIX threads; the PS3 backend will replace the two files.
+`thread.c` implements it on POSIX threads; on the PS3, `thread.h`'s other types and `thread_ps3.c` do (ticket 033, "On
+the PS3 (033)" below).
 
 **Atomics.** Every atomic access must be naturally aligned, or the program stops with `recomp: unaligned atomic
 access to 0x<addr> at 0x<pc>` (exit 3). The arena is `calloc`'d at a page-aligned guest base, so an aligned guest
@@ -1092,6 +1093,57 @@ libnx program's `PT_TLS` is still refused (024).
   stack below its SP.
 - glibc's own internal locking (`stdio`, `malloc`) is not run: the runtime's wrappers lock instead.
 - Thread stacks are fixed at 256 KiB, from the 32 MiB heap, which bounds the number of live threads (about 120).
+
+**On the PS3 (033).** `thread.h` chooses its platform by `__lv2ppu__`, which PSL1GHT's ppu-gcc defines (not by `__PPU__`: the
+big-endian lane's `powerpc64-linux-gnu-gcc` defines that one too for `-mcpu=cell`): the POSIX types and
+`thread.c` on the hosts, unchanged; on the PS3 its own types and `translator/runtime/thread_ps3.c`, which `runtime.c`
+includes in `thread.c`'s place. It uses only PSL1GHT's LV2 calls from `liblv2` (`sysThread*`, `sysMutex*`,
+`sysCond*`), never PSL1GHT's POSIX threads library (`libpthread.a`, LGPL), so a program links `-lrt -llv2` only.
+- Mutexes are LV2 mutexes: not recursive, FIFO, attributes from `sysMutexAttrInitialize` (whose "not shared" value is
+  `0x200`; 0 is `EINVAL` in RPCS3). `RT_TH_MUTEX_INIT` is a static value created on first use: an atomic state word
+  goes 0 (not created), 1 (being created), 2 (ready; a release store after the id is written), and a thread that
+  finds it being created calls `sysThreadYield` until it reads 2. Every thread runs at its creator's priority
+  (`sysThreadGetPriority`), so a yielding thread cannot starve the creator.
+- Condition variables: LV2 binds a condition variable to one mutex when it creates it. So `RT_TH_COND_INIT` and
+  `rt_th_cond_init` give an unbound value, and the first `rt_th_wait` creates it bound to that wait's mutex. It
+  records the LV2 id of that mutex, never the `rt_th_mutex *`, whose memory can be reused. A signal or broadcast on an
+  unbound one does nothing (no thread waits). A wait with another mutex while no thread waits destroys and
+  re-creates it; with waiters it stops the program (exit 3, POSIX's undefined behaviour). The waiter count changes
+  only while the wait's mutex is held and is read atomically. A generation number changes on every destroy and
+  rebind, so a signal or broadcast that gets `ESRCH` after one (an unlocked signal racing with a rebind) is not an
+  error: there were no waiters.
+- Deferred mutex destroy: LV2 refuses to destroy a mutex while condition variables are bound to it (`EPERM`), and
+  `pthread.c` destroys a semaphore's mutex before its condition variable (`sem_destroy` in `cthreads` does). Such a
+  mutex goes on a small pending list (32 entries, under its own lock; a full list stops the program, exit 3). After
+  every `sysCondDestroy` (destroy or rebind), the mutex the variable was bound to is destroyed if it is pending and
+  LV2 accepts it, that is when no other variable is bound to it.
+- Threads: `sysThreadCreate`, joinable, at the caller's priority, with a 256 KiB host stack (the guest's stack stays
+  in the guest heap). A trampoline gets `fn` and `arg` in a heap block, frees it, calls `fn(arg)` and then
+  `sysThreadExit(0)`; a guest `pthread_exit` unwinds inside `fn` and returns there too. `rt_th_join` is
+  `sysThreadJoin` and `rt_th_yield` is `sysThreadYield`. The current-thread pointer is a `_Thread_local` variable
+  (newlib on this toolchain keeps its own per-thread state in TLS, and `sysThreadCreate` sets TLS up per thread).
+- Every LV2 error stops the program with `recomp: host <call> failed (error 0x<code>)` (exit 3), except a failed
+  `sysThreadCreate`, which `pthread_create` reports as `EAGAIN`. The message goes to stderr, which RPCS3's TTY shows.
+- ppu-gcc 13 builds `pthread.c` with `-Werror` thanks to two small changes: newlib declares `longjmp` without
+  `noreturn` (`thread_ps3.c` adds the attribute), and `rt_c_pthread_once`'s `self` is `volatile`, so `-Wclobbered`
+  has nothing to report across its `setjmp`.
+- Limits on the PS3, beyond 031's:
+  - A condition variable waited on with a second mutex while threads still wait with the first, or are still
+    returning from such a wait (woken by a broadcast but not yet holding their mutex again, so still counted as
+    waiters), stops the program (exit 3). POSIX allows the second case.
+  - The pending list holds 32 mutexes. It fills when a program destroys mutexes whose condition variables it never
+    destroys or reuses (for example, freeing a mutex and condition variable pair after `pthread_mutex_destroy`
+    alone); the 33rd stops the program (exit 3), where the hosts go on.
+- Tests: `tests/ps3-emulator/xlat_cthreads` and `xlat_cthreads_lse` build the committed `cthreads.c` and
+  `cthreads_lse.c` with `-std=c11 -O2 -Wall -Wextra -Werror -mcpu=cell -fasm` and run them in RPCS3 headless; their
+  `.expected` files are QEMU's output, byte for byte. The generated `main` ends the run with `exit()`.
+- The store-buffering package (for the owner's real PS3): `make pkg CTHREADS_SB_REPORT=1` in a copy of
+  `tests/ps3-emulator/xlat_cthreads`, with `PS3_REPO` set, in the lanes container. It runs
+  `tests/translator/sb-build.sh`, which builds `libsrc/cthreads.c` with `-DCTHREADS_SB_REPORT` and `regenerate.sh`'s
+  flags and translates it into the copy's `build/gen`, so the program also prints
+  `store buffering: forbidden outcomes <n>`. That build alone copies everything the program prints to
+  `/dev_hdd0/tmp/xlat_cthreads.txt` (a real PS3 shows no TTY; read it with a file manager or FTP). A count above 0
+  would mean the seq_cst mapping is not enough on Cell. RPCS3 showed 0. The package is never committed.
 
 ## System calls
 

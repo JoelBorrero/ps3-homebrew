@@ -363,7 +363,7 @@ void rt_c_pthread_once(guest_cpu *cpu, uint64_t at)
 {
   uint64_t ctl = cpu->x[0], fn = cpu->x[1];
   uint64_t st;
-  c_thread *self = c_self();
+  c_thread *const volatile self = c_self(); /* volatile: kept across setjmp/longjmp, no -Wclobbered (033) */
   jmp_buf outer;
   if (ctl & 3)
     rt_bad_address(ctl, at);
