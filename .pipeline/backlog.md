@@ -172,7 +172,7 @@ Findings deferred at ticket close, and questions for later tickets. Add the tick
   writeback); other sizes and post-index LD1 stay unsupported until a program needs them.
 
 ## From 031
-- PS3 thread backend (next threads ticket): PSL1GHT `sysThread*`/`sysMutex*`/`sysCond*`/`sysSem*` behind
+- Done in 033: PS3 thread backend (next threads ticket): PSL1GHT `sysThread*`/`sysMutex*`/`sysCond*`/`sysSem*` behind
   `translator/runtime/thread.h`; run `cthreads` in the ps3-emulator lane and, on a real PS3, the
   `-DCTHREADS_SB_REPORT` build (store-buffering count must be 0; neither lane nor QEMU can check ordering).
 - libnx's thread calls (`threadCreate`, `svc*`, `__aarch64_read_tp`/TLS) for SDL2; `TPIDR_EL0` is refused for
@@ -182,6 +182,16 @@ Findings deferred at ticket close, and questions for later tickets. Add the tick
 - `pthread_exit` from a `qsort` comparator leaks qsort's temporary heap block.
 - Limits documented: exclusive-monitor ABA; host objects keyed by guest address go stale if memory is reused without
   `destroy`; error-checking mutexes and `pthread_exit` from main stop the program; `pthread_cond_timedwait` absent.
+
+## From 033
+- Owner, when a PS3 is at hand: install the store-buffering package. It is built by `make pkg CTHREADS_SB_REPORT=1`
+  in a copy of `tests/ps3-emulator/xlat_cthreads`, with `tests/translator/sb-build.sh`. Read
+  `/dev_hdd0/tmp/xlat_cthreads.txt`; the forbidden-outcome count must be 0. A non-zero count means seq_cst is not
+  enough on Cell.
+- PS3 limits (documented): rebinding a condition variable while woken waiters still count stops the program, although
+  POSIX allows it. The 32-entry pending mutex list fills if a program destroys mutexes and never destroys or reuses
+  their condition variables.
+- Threads on the PS3 are untested beyond the two lane programs: no frame-based or long-running threaded program yet.
 
 ## Decided
 - 001 (decided at 003's close): the owner gives check results in the chat; the main session writes them into the
