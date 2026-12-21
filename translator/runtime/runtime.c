@@ -293,19 +293,23 @@ static uint64_t h_bf(float f)
   return u;
 }
 
-/* A host result that is a NaN came from an invalid operation on non-NaN inputs: the default NaN. */
+#if !(defined(__FP_FAST_FMA) && defined(__FP_FAST_FMAF))
+/* A host result that is a NaN came from an invalid operation on non-NaN inputs: the default NaN. Only the integer
+ * fused multiply-add uses it since 032. */
 static uint64_t f_fix(uint64_t r, int dbl)
 {
   return f_isnan(r, dbl) ? F_DNAN(dbl) : r;
 }
+#endif
 
 enum { F_ADD, F_SUB, F_MUL, F_DIV };
 
+/* Result first (ticket 032): the host operation runs before any NaN test. A NaN input always gives a NaN result, so
+ * a result that is not a NaN came from inputs that are not NaNs, and the host's IEEE round-to-nearest-even result is
+ * the Arm result. Only a NaN result goes through FPProcessNaNs, and the default NaN when no input was a NaN. */
 static uint64_t f_arith(int op, uint64_t a, uint64_t b, int dbl)
 {
   uint64_t r;
-  if (f_nan2(a, b, dbl, &r))
-    return r;
   if (dbl) {
     double x = h_d(a), y = h_d(b);
     r = h_bd(op == F_ADD ? x + y : op == F_SUB ? x - y : op == F_MUL ? x * y : x / y);
@@ -313,7 +317,11 @@ static uint64_t f_arith(int op, uint64_t a, uint64_t b, int dbl)
     float x = h_f(a), y = h_f(b);
     r = h_bf(op == F_ADD ? x + y : op == F_SUB ? x - y : op == F_MUL ? x * y : x / y);
   }
-  return f_fix(r, dbl);
+  if (!f_isnan(r, dbl))
+    return r;
+  if (f_nan2(a, b, dbl, &r))
+    return r;
+  return F_DNAN(dbl);
 }
 
 /* An unsigned key that orders non-NaN values as numbers (the two zeros are compared separately). */
@@ -542,19 +550,28 @@ static uint64_t f_fma_int(uint64_t a, uint64_t n, uint64_t m, int dbl)
 }
 #endif
 
-/* FPMulAdd(addend, op1, op2). */
+/* FPMulAdd's NaN and invalid cases: 1 with *r set when one applies (a quiet-NaN addend with infinity times zero
+ * gives the default NaN, then FPProcessNaNs3, then infinity times zero), else 0. */
+static int f_muladd_nan(uint64_t a, uint64_t n, uint64_t m, int dbl, uint64_t *r)
+{
+  int done = f_nan3(a, n, m, dbl, r);
+  int infzero = (f_isinf(n, dbl) && f_iszero(m, dbl)) || (f_iszero(n, dbl) && f_isinf(m, dbl));
+  if ((f_isnan(a, dbl) && !f_issnan(a, dbl) && infzero) || (!done && infzero)) {
+    *r = F_DNAN(dbl);
+    return 1;
+  }
+  return done;
+}
+
+/* FPMulAdd(addend, op1, op2). With a host fused multiply-add instruction, result first as f_arith (ticket 032): a
+ * NaN input or infinity times zero always gives a NaN, so a result that is not a NaN is the Arm result. The integer
+ * version below reads NaNs and infinities as finite numbers, so it keeps the NaN tests first. */
 static uint64_t f_muladd(uint64_t a, uint64_t n, uint64_t m, int dbl)
 {
   uint64_t r;
-  int done = f_nan3(a, n, m, dbl, &r);
-  int infzero = (f_isinf(n, dbl) && f_iszero(m, dbl)) || (f_iszero(n, dbl) && f_isinf(m, dbl));
-  if (f_isnan(a, dbl) && !f_issnan(a, dbl) && infzero)
-    return F_DNAN(dbl);
-  if (done)
-    return r;
-  if (infzero)
-    return F_DNAN(dbl);
 #if !(defined(__FP_FAST_FMA) && defined(__FP_FAST_FMAF))
+  if (f_muladd_nan(a, n, m, dbl, &r))
+    return r;
   /* An infinite or zero product is exact, so one host addition rounds once. An infinite addend with a finite
    * product is the result. A zero addend with a finite nonzero product: the product rounded once, with its sign. */
   if (!(f_isinf(n, dbl) || f_isinf(m, dbl) || f_iszero(n, dbl) || f_iszero(m, dbl))) {
@@ -568,9 +585,12 @@ static uint64_t f_muladd(uint64_t a, uint64_t n, uint64_t m, int dbl)
     return f_fix(h_bd(h_d(n) * h_d(m) + h_d(a)), dbl);
   return f_fix(h_bf(h_f(n) * h_f(m) + h_f(a)), dbl);
 #else
-  if (dbl)
-    return f_fix(h_bd(__builtin_fma(h_d(n), h_d(m), h_d(a))), dbl);
-  return f_fix(h_bf(__builtin_fmaf(h_f(n), h_f(m), h_f(a))), dbl);
+  r = dbl ? h_bd(__builtin_fma(h_d(n), h_d(m), h_d(a))) : h_bf(__builtin_fmaf(h_f(n), h_f(m), h_f(a)));
+  if (!f_isnan(r, dbl))
+    return r;
+  if (f_muladd_nan(a, n, m, dbl, &r))
+    return r;
+  return F_DNAN(dbl);
 #endif
 }
 

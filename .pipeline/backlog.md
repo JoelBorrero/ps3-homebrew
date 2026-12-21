@@ -151,7 +151,7 @@ Findings deferred at ticket close, and questions for later tickets. Add the tick
   if C + G/4.0 > 33,300 us.
 - 028 must measure whether memory writes, not instructions, cap the 4.0x (3.7 MB frame vs 512 KB L2), and re-measure
   the per-label counts (the 027 experiment lives only in the report's description).
-- 032: add a `--count` test on a floating-point program (the helper-counting form is untested for FP and SIMD).
+- Done in 032: add a `--count` test on a floating-point program (the helper-counting form is untested for FP and SIMD).
 - The `--count` run of `xlat_breakout_count` takes about 5 s against the lane's 10 s timeout on the owner's Mac.
 - Rounding in `docs/assessment.md`: 47.96 M (not 47.8 M) and 98.7% (not 98.6%); no range changes.
 
@@ -192,6 +192,13 @@ Findings deferred at ticket close, and questions for later tickets. Add the tick
   POSIX allows it. The 32-entry pending mutex list fills if a program destroys mutexes and never destroys or reuses
   their condition variables.
 - Threads on the PS3 are untested beyond the two lane programs: no frame-based or long-running threaded program yet.
+
+## From 032
+- Keep FP values in FPRs (host `float`/`double` locals) across guest instructions. On the PPU each inline FP
+  instruction still moves its values through memory 1 to 3 times (load-hit-store stalls on a real Cell, which QEMU
+  does not count). The owner decides whether to make this a ticket, ideally after a PS3 timing run.
+- Inline forms for FNMUL, FMADD and its family, and FCCMP. GNU C mode games contract `a*b+c` into FMADD.
+- `tools/fpcost.sh:82`: a failed start-up count does not stop the script. The count is informational only.
 
 ## Decided
 - 001 (decided at 003's close): the owner gives check results in the chat; the main session writes them into the

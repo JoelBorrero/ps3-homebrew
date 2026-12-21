@@ -927,6 +927,8 @@ def vfp_expand_imm(imm8, sz):
 
 
 FP2 = {0: 'FMUL', 1: 'FDIV', 2: 'FADD', 3: 'FSUB', 4: 'FMAX', 5: 'FMIN', 6: 'FMAXNM', 7: 'FMINNM', 8: 'FNMUL'}
+# The scalar forms with an inline fast path in guest.h (ticket 032): the function name without its _s or _d.
+FP2_INLINE = {'FADD': 'g_fadd_', 'FSUB': 'g_fsub_', 'FMUL': 'g_fmul_', 'FDIV': 'g_fdiv_'}
 FRINT = {8: ('FRINTN', 0), 9: ('FRINTP', 1), 10: ('FRINTM', 2), 11: ('FRINTZ', 3), 12: ('FRINTA', 4),
          14: ('FRINTX', 0), 15: ('FRINTI', 0)}
 
@@ -1046,7 +1048,8 @@ def decode_fp(w, pc):
             name = 'FCMPE' if sig else 'FCMP'
             m = fcst(sz, 0) if zero else vrd(sz, rm)
             text = '%s %s, %s' % (name.lower(), vname(sz, rn), '#0.0' if zero else vname(sz, rm))
-            return Insn(name, sz, 'zero' if zero else 'reg', text, ['g_setnzcv(cpu, rt_fcmp_%s(%s, %s));' % (sfx, n, m)])
+            # the inline fast path of guest.h (032)
+            return Insn(name, sz, 'zero' if zero else 'reg', text, ['g_setnzcv(cpu, g_fcmp_%s(%s, %s));' % (sfx, n, m)])
         if (w >> 10) & 7 == 4:  # immediate
             if (w >> 5) & 0x1f:
                 return None
@@ -1065,7 +1068,9 @@ def decode_fp(w, pc):
         name = FP2.get((w >> 12) & 0xf)
         if name is None:
             return None
-        e = 'rt_%s_%s(%s, %s)' % ('fmul' if name == 'FNMUL' else name.lower(), sfx, n, vrd(sz, rm))
+        # FADD, FSUB, FMUL and FDIV call guest.h's inline fast paths (032); the others their rt_ helpers
+        fn = FP2_INLINE.get(name) or 'rt_%s_' % ('fmul' if name == 'FNMUL' else name.lower())
+        e = '%s%s(%s, %s)' % (fn, sfx, n, vrd(sz, rm))
         if name == 'FNMUL':  # FPNeg of the product, so a NaN result changes sign too
             e = '(%s ^ %s)' % (e, sign)
         text = '%s %s, %s, %s' % (name.lower(), vname(sz, rd), vname(sz, rn), vname(sz, rm))
