@@ -171,3 +171,63 @@ Concurrency audit of the runtime under `RT_THREADS`. Unless a finding below says
 release LSE variants must be `seq_cst` to keep AArch64's RCsc semantics. Everything else in the threading runtime held
 up under review. The minors are cheap and worth doing in the same round, especially the output lock (the PS3 console
 hook) and the nx exclusion.
+
+## Round 2
+verdict: APPROVE
+
+This round reviews only the round-2 fixes (`04-triage.md`, the "Round 2" section of `02-impl-report.md`), uncommitted
+in the working tree. Light review (D19): no checks.sh, no full lanes, no RPCS3. The implementer's checks.sh result
+(`ALL CHECKS PASSED`) is taken from the report.
+
+### Commands run
+- **Host tests:** `gcc -std=c11 -O2 -Wall -Wextra -Werror tests/host/xlat_cthreads{,_lse}/main.c -lm` in the lanes
+  container, each run twice. 4/4 exited 0 and were byte-identical to the regenerated `.expected` files.
+- **Memory orders in the generated C:** I tallied the atomic helper calls in `tests/translator/generated/cthreads_lse.c`
+  and checked `cthreads.c` for weaker orders:
+  - `ldar`/`stlr` are `SEQ_CST`. `casal`/`casalb` are `SEQ_CST` on success and acquire on failure.
+  - `ldaddal`/`ldaddalh`, `ldeoral`, `ldsetl` and `swpal` are `SEQ_CST`.
+  - `ldclra` (A only) stays `ACQUIRE`, and the plain `ldadd` stays `RELAXED`.
+  - No `__ATOMIC_ACQ_REL` or `__ATOMIC_RELEASE` is left in either generated file.
+- **Unchanged files:** `git status` shows no change to any tracked file under `tests/` (switch-host, host, big-endian,
+  `translator/generated`, `translator/expected`). Only the untracked `cthreads*` files are new.
+
+### Checks
+- **The seq_cst mapping is exactly what triage asked for.**
+  - The table: `MO` is `(0,0)` relaxed, `(1,0)` acquire, `(0,1)` and `(1,1)` seq_cst (`recomp.py:706`). `LDAR`/`STLR`
+    are seq_cst (`:766`/`:769`), and `LDAXR`/`STLXR` are seq_cst when o0 is set, relaxed otherwise (`:779`/`:786`).
+  - The failure orders stay acquire or relaxed. Both are allowed with a seq_cst success.
+  - "Everywhere" for the exclusives and LSE forms cannot change a non-threaded program: before 031 those forms were
+    unsupported, so no existing generated file contains them. In non-threaded programs `LDAR`/`STLR` keep 021's plain
+    path. The unchanged tracked generated files confirm it.
+- **The store-buffering test is scheduling-independent.** It prints only the constant `store buffering: 2000 rounds`;
+  the forbidden-outcome count is behind `-DCTHREADS_SB_REPORT`.
+  - Rounds are fenced by `sb_start`/`sb_done`, so the test always terminates, and round i stores i + 1, so the
+    old-value test is well defined.
+  - It cannot fail on the lanes. It documents the intent and is there for a hardware run.
+  - Because qemu-aarch64 8.2 itself showed one forbidden outcome, printing only the round count is the right call.
+  - The PS3 backend ticket should run the `-DCTHREADS_SB_REPORT` build on the PPU (already noted in the source and
+    the docs).
+- **Output lock.** `puts` (string and newline together), `putchar`, `fputs`, `fputc`, `fwrite` and `fflush` take
+  `c_io_lock`.
+  - Each `c_ptr`/`c_strlen` check runs before the lock, so a bad address cannot exit while the lock is held. Even if
+    it did, the exit path does not take the lock.
+  - It is the same lock as printf, so the output hook is entered from one thread at a time.
+- **libnx programs.**
+  - `lib_set = (LIB_SET - LIB_THREADS_SET) | NX_SET` for `--nx-map` (`recomp.py:1506`).
+  - `MRS`/`MSR TPIDR_EL0` return None when `NX_MODE[0]` is set (`:606`). It is set in `lib_program` on every path that
+    builds a `LibProgram`, so it covers `--stats`, `--lib-calls` and generation alike.
+  - No 024–030 output changed.
+- **`pthread_once` reset is race-free.** The control goes back to 0 and the waiters are woken under `c_thr_lock`. A
+  waiter loops while the control is 1 and then claims a 0 itself, as glibc does.
+  - The saved and restored `exit_to` nests correctly. A routine that calls `pthread_once` on another control saves
+    and restores its own copy.
+  - Locals used after `setjmp` are not modified between the `setjmp` and the `longjmp`, so they need no `volatile`.
+  - Copying a `jmp_buf` with `memcpy` and using it on the same thread is fine on glibc and on newlib/PSL1GHT. The
+    main thread cannot reach that path (`pthread_exit` from main stops).
+- **Errno doc nit:** fixed. The `qsort` leak nit went to the backlog, as triaged.
+
+### Findings
+None at blocker or major. No new minors.
+
+### Verdict
+`APPROVE`: the round-1 major and all three minors are fixed as triaged.

@@ -17,3 +17,15 @@ the major, the three minors and the errno doc nit.
 | Docs: the errno word is 4 bytes, not 8 | nit | Fix |
 
 Round 2: rerun checks.sh once at the end (D19).
+
+---
+round: 2
+decision: close
+---
+# Triage, round 2
+
+The adversary approved round 2 (`03-review.md`, "Round 2"): the major and the three minors are fixed as triaged, no
+new findings. checks.sh ALL CHECKS PASSED (implementer's run after the fixes).
+
+## Usage
+- Rounds used: 2 of 3. Two checks.sh runs; lanes one at a time (D19).
