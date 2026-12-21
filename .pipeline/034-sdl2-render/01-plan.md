@@ -137,8 +137,8 @@ Round 1 (`00-plan-review.md`, PLAN_CHANGES). All findings are accepted:
 - m4: `-lm`.
 - m5: an exact `unsupported: 0` match.
 - m6: `generate.sh` writes `<out>/sdlrender.elf` and `<out>/sdlrender.map`.
-- n1: `SDL_GetError` is printed after a failing call: `SDL_SetTextureBlendMode` with an invalid mode on a texture
-  stops instead, so the line is printed after `SDL_Init` as an empty string, and the unit test checks the stop.
+- n1: noted. The empty `SDL_GetError` line stays (no supported call fails); the unit test covers the failing paths,
+  which stop.
 - n2: `--sdl-list` is documented and compared with the docs list.
 - n3: the stop on a bad handle is a documented deviation.
 
