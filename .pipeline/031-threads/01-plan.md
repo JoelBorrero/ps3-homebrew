@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 ticket: 031
 base_sha: 9d4b9c7
 lanes: host, big-endian, switch-host
@@ -92,3 +92,40 @@ This is the first of the two tickets 027 sized for threads (D21). Not in it: the
 
 ## Checks for the owner
 - None.
+
+## Plan review triage
+The adversary's light review (`00-plan-review.md`, PLAN_CHANGES, 4 majors) was accepted in full; it overrides the
+decisions above where they differ. Its experiment confirmed the instruction scope: `LDXR`/`STXR`, `LDAXR`/`STLXR`,
+`LDAR`, `MRS TPIDR_EL0` (exclusives build), `CASAL`, `LDADD`, `LDAR` (LSE build); `pthread_*` and `sem_*` are plain
+calls; the plan's `-mno-outline-atomics` avoids libgcc's outline helpers; neither lane needs `-pthread` (glibc 2.39),
+and qemu-ppc64 runs static threaded programs.
+
+- **Per-thread errno (M2):** each thread has its own errno word (its guest address in the thread's TLS block or
+  stack area); `rt_c_errno_location` returns the calling thread's. The test checks that one thread's errno does not
+  change another's.
+- **Plain loads in spin loops (M3):** for programs that use threads (recomp sees `pthread_create`), the generated C
+  puts a compiler barrier (`__asm__ volatile("" ::: "memory")` or equivalent) at every backward-branch target inside
+  a chunk, so a `volatile`/relaxed guest load in a loop is re-read; programs without threads are unchanged (028's
+  speed and every existing generated file stay). `cthreads.c` gets a spin-wait on a `volatile` flag.
+- **The PS3 build (M4):** the thread layer is compiled only when the generated C defines a macro (`RT_THREADS`) that
+  recomp emits for threaded programs, so `apps/breakout` and `apps/nxhello` build as before. checks.sh adds a
+  build-only `make` of `apps/breakout` with ppu-gcc (no RPCS3), outside the repo.
+- **Declarations (minor 5):** `runtime.c` (and any runtime file that needs them) defines `_XOPEN_SOURCE 700` before
+  its includes.
+- **TLS (minor 6):** TP aligned to `max(16, p_align)`; each thread's block allocated from the guest heap; recomp
+  emits the `PT_TLS` image (file and memory sizes, alignment) and keeps the `.tdata` bytes through 023's data writer;
+  `.tbss` zeroed only in each block; the test uses a `.tdata` and a `.tbss` variable.
+- **Host objects by guest address (minor 7):** created on first use under a lock; the mutex kind read from the guest
+  object (`__kind` at offset 16) on first use, so `PTHREAD_RECURSIVE_MUTEX_INITIALIZER_NP` works; the mapping
+  removed on `destroy`; reuse of an address without `destroy` is documented as a limit.
+- **Timed waits (minor 8):** `pthread_cond_timedwait` is dropped unless the survey finds it.
+- **Stacks and the symbol list (minor 9):** thread stacks come from the 32 MiB guest heap (the arena layout stays);
+  `pthread_create` returns `EAGAIN` when it is full. The wrapper list is exactly what the survey finds the test
+  programs call; Decision 2's list is a guide, not a requirement.
+- **Fences (minor 10):** neither lane can catch a missing fence (both run on x86-64); `docs/translator.md` documents
+  the memory-order mapping, and a check on real PPU ordering belongs to the PS3 backend ticket.
+- **Nits:** exclusives record the raw guest bytes at `LDXR` and `STXR` compares those (big-endian safe); only
+  `LDADD`/`LDCLR`/`LDEOR`/`LDSET` need a CAS loop on a byte-swapped host; 16-byte forms, if ever found, use a lock;
+  `pthread_exit` from a nested run unwinds the host thread with `longjmp`.
+- **Split if needed:** if the round grows, stop after atomics, TLS, per-thread state, `create`/`join`/mutex and
+  report; condition variables, semaphores, `once`, keys and sleep then become the next ticket.

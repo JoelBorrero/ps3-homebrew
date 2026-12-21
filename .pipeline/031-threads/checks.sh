@@ -44,9 +44,15 @@ tail -n 1 "$L/swhost.log" | grep -qx "host lane: $ns passed, 0 failed" || bad "t
 
 # 4. Repeatability: the threaded tests pass 5 more times on the host lane (scheduling must not change the output)
 for i in 1 2 3 4 5; do
-  bash tools/host-lane.sh xlat_cthreads xlat_cthreads_lse > "$L/rep$i.log" 2>&1
+  bash tools/host-lane.sh tests/host/xlat_cthreads tests/host/xlat_cthreads_lse > "$L/rep$i.log" 2>&1
   tail -n 1 "$L/rep$i.log" | grep -qx "host lane: 2 passed, 0 failed" || bad "repeat $i of the threaded host tests failed (log: $L/rep$i.log)"
 done
+
+# 4b. The PS3 build of the runtime is unchanged for programs without threads: build apps/breakout with ppu-gcc
+before=$(git status --porcelain --untracked-files=all --ignored apps ports third_party tests translator tools)
+mkdir -p "$L/app" && printf 'include %s/apps/breakout/Makefile\n' "$PWD" > "$L/app/Makefile"
+( source tools/ps3dev-env.sh > /dev/null 2>&1; cd "$L/app" && env -u BREAKOUT_PROFILE make > "$L/app.log" 2>&1 ) || bad "apps/breakout does not build with ppu-gcc (log: $L/app.log)"
+test "$(git status --porcelain --untracked-files=all --ignored apps ports third_party tests translator tools)" = "$before" || bad "building apps/breakout wrote files in the repo"
 
 # 5. No personal data; nothing built in the repo
 if test -n "$WORDS" && test -f "$WORDS"; then
