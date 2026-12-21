@@ -6,9 +6,9 @@
  *
  * Threads (ticket 031): a program that starts threads is built with RT_THREADS defined before this file is included
  * (its generated C stops the build otherwise). Only then are the thread layer (thread.h, thread.c: POSIX threads on
- * the hosts) and the thread wrappers (pthread.c) compiled, and the C library wrappers' shared state locked or made
- * per-thread; without RT_THREADS this file compiles as before. The POSIX declarations need _XOPEN_SOURCE, which must
- * come before the first system header.
+ * the hosts; thread_ps3.c: LV2 on the PS3, ticket 033) and the thread wrappers (pthread.c) compiled, and the C
+ * library wrappers' shared state locked or made per-thread; without RT_THREADS this file compiles as before. The
+ * POSIX declarations need _XOPEN_SOURCE, which must come before the first system header.
  */
 #if defined(RT_THREADS) && !defined(_XOPEN_SOURCE)
 #define _XOPEN_SOURCE 700
@@ -847,7 +847,11 @@ void rt_v_fmul_elem_4s(uint64_t *d, const uint64_t *n, const uint64_t *m, unsign
 #include "libc.c"
 
 #ifdef RT_THREADS
+#if defined(__lv2ppu__)
+#include "thread_ps3.c" /* the PS3's LV2 calls (ticket 033) */
+#else
 #include "thread.c"
+#endif
 /* The thread wrappers (ticket 031). */
 #include "pthread.c"
 #endif

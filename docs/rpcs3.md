@@ -92,7 +92,9 @@ exit 0; booting an `.elf` instead of a `.self` crashes (`Access violation execut
   the run script adds one, so an `.expected` file always ends with a newline. The lane takes the lines between the
   first `--- TTY ---` and the last `--- end TTY ---`; a guest line equal to one of the markers is not supported.
   Test folder names must not contain spaces (PSL1GHT's `make` rules fail on them).
-- A test program prints what it checks, then calls `fflush(stdout)` and `sysProcessExit(0)`. A program that never
+- A test program prints what it checks, then calls `fflush(stdout)` and `sysProcessExit(0)`. (The translated threaded
+  tests `xlat_cthreads` and `xlat_cthreads_lse`, ticket 033, end with the C library's `exit()` from the generated
+  `main`, which ends the run as cleanly; see `docs/translator.md`, "On the PS3 (033)".) A program that never
   exits runs into the timeout and fails. Because the exit status is lost, a failing check must show in the output,
   which then differs from `.expected`.
 
