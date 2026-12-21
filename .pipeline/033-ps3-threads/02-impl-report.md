@@ -107,6 +107,30 @@ All in the lanes container (`ps3-homebrew-lanes`, `ps3dev-opt` at /opt, devkitPr
   forbidden-outcome count was 0 in the one SB trial; the real PS3 run is the owner's check.
 - The `-Wclobbered` pragma (see Deviations).
 
+## Round 2
+Fix plan: `04-triage.md`, "Fix plan (round 2)". All 5 steps applied, nothing else changed.
+1. `translator/runtime/pthread.c:366`: `c_thread *const volatile self = c_self();` with a one-line comment (volatile:
+   kept across setjmp/longjmp, no -Wclobbered). No other change in `pthread.c`.
+2. `translator/runtime/runtime.c`: the `-Wclobbered` pragma, its push/pop and its comment are removed;
+   `#include "pthread.c"` is back to its 031 form. The head comment is re-wrapped to 120 columns. (Three longer lines
+   at 64, 747 and 748 were already there at `base_sha` and are untouched.)
+3. `docs/translator.md`, "On the PS3 (033)": the pragma sentence is replaced by the `volatile` one, and a "Limits on
+   the PS3" bullet lists (a) a rebind while threads still wait or are still returning from a wait with the first
+   mutex (woken by a broadcast but still counted) stops the program, though POSIX allows it, and (b) the 32-entry
+   pending list fills when a program destroys mutexes whose condition variables it never destroys or reuses; the
+   33rd stops the program.
+4. `thread_ps3.c`: the `longjmp` comment now says it is there for `pthread.c`'s `-Werror` build on the PS3, and why
+   it lives in this file.
+5. A ppu-gcc build of `xlat_cthreads` without the pragma (`-Wall -Wextra -Werror`) gave no warning. Then checks.sh,
+   once (`PRIVATE_WORDS=/scratch/private-words.txt SB_PKG_OUT=/scratch/impl033 bash .pipeline/033-ps3-threads/checks.sh`):
+   **ALL CHECKS PASSED**, 449 s. ps3-emulator runs (both tests each, `PS3_TIMEOUT=180`): 59 s, 58 s, 58 s. Host,
+   big-endian (with `xlat_cthreads` and `xlat_cthreads_lse`), switch-host, regenerate (committed test files
+   unchanged), breakout, scope and personal-data checks all passed.
+   SB package, rebuilt: `/scratch/impl033/sb033/xlat_cthreads.pkg`, on the owner's Mac
+   `/private/tmp/claude-501/s/537476007550/scratchpad/impl033/sb033/xlat_cthreads.pkg` (166,704 bytes, replaces
+   round 1's file).
+- The round-1 deviation about the pragma no longer applies.
+
 ## Owner's checklist and results
 1. When a PS3 is at hand (optional; it does not block closing this ticket): install the `xlat_cthreads.pkg` the
    report names (`/private/tmp/claude-501/s/537476007550/scratchpad/impl033/sb033/xlat_cthreads.pkg` on the owner's Mac). Run it and read the TTY or the screen (on a real PS3: the file
