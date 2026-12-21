@@ -200,6 +200,15 @@ Findings deferred at ticket close, and questions for later tickets. Add the tick
 - Inline forms for FNMUL, FMADD and its family, and FCCMP. GNU C mode games contract `a*b+c` into FMADD.
 - `tools/fpcost.sh:82`: a failed start-up count does not stop the script. The count is informational only.
 
+## From 034
+- 035, SDL2 render part 2: `SDL_Surface` functions, `SDL_RenderCopyEx`, logical size and scaling, render targets,
+  lines and points. After that: events and controllers, timers, audio, files, then a first SDL2 game.
+- Library data in the generated C: the translator copies the ELF's whole data segments, so SDL2's, Mesa's and
+  libstdc++'s tables end up in the generated C and the package (3 MB of C for `sdlrender`). Drop data that the
+  program's own code never references.
+- `sdl_wrappers_test`: put garbage in the upper bits of the `UpdateTexture` pitch, the `FillRects` count and the
+  `CreateTexture` width and height.
+
 ## Decided
 - 001 (decided at 003's close): the owner gives check results in the chat; the main session writes them into the
   ticket's report on its branch (the pull request stays open, so the ticket stays In review), and the close copies

@@ -1,0 +1,46 @@
+the guest program:
+ok   SDL_CreateWindow before SDL_Init stops
+ok   SDL_Init(SDL_INIT_VIDEO), garbage in the register's upper half: returns 0
+ok   SDL_CreateWindow 640x480 stops
+ok   SDL_CreateWindow 1280x720: a non-null handle
+ok   a second SDL_CreateWindow stops
+ok   SDL_CreateRenderer(win, -1, ACCELERATED | PRESENTVSYNC): a new handle
+ok   SDL_GetError: an empty guest string
+ok   SDL_RenderPresent: the hook gets the target, stride 5120
+ok   default draw colour: RenderClear gives 0, 0, 0, 255
+ok   default draw blend mode NONE: FillRect writes 200, 100, 50, 40 as it is
+ok   SetRenderDrawColor uses each Uint8's low 8 bits (0x165 -> 101)
+ok   RenderClear ignores the blend mode
+ok   BLEND fill on 200, 100, 50, 40 with 0, 255, 100, 128 gives 100, 178, 75, 147
+ok   FillRect(NULL) covers the target with the blend mode in force (dst alpha 255 stays 255)
+ok   FillRects returns 0
+ok   FillRect with a negative width returns 0
+ok   FillRects: a rect partly off the top-left is clipped
+ok   a zero-width and a negative-width rect draw nothing
+ok   FillRects: a rect partly off the bottom-right is clipped
+ok   UpdateTexture(NULL rect, pitch 32) returns 0
+ok   RenderCopy returns 0
+ok   a 2x copy clipped at the left samples as the unclipped copy; new texture: NONE and alpha mod 255
+ok   a source rect leaving the texture is clipped to it and stretched over the whole destination
+ok   a copy off the bottom-right is clipped, sampling from the destination's origin
+ok   alpha mod 128 under NONE: the written alpha is a * 128 / 255
+ok   alpha mod 128 under BLEND: blends with a * 128 / 255
+ok   a texture made after a destroy never gets the destroyed handle
+ok   ARGB8888: memory B, G, R, A becomes R, G, B, A
+ok   locking a locked texture stops
+ok   updating a locked texture stops
+ok   LockTexture returns 0
+ok   LockTexture: *pitch is 16, a little-endian int
+ok   LockTexture: *pixels is the buffer + 1 * 16 + 1 * 4; the buffer starts zeroed (updates do not write it)
+ok   UnlockTexture converts the locked rect
+ok   UnlockTexture leaves the rest of the texture as UpdateTexture wrote it
+ok   UnlockTexture of an unlocked texture does nothing
+ok   a texture handle passed as a renderer stops
+ok   a null renderer stops
+ok   a texture used after SDL_DestroyTexture stops
+ok   SetTextureBlendMode(SDL_BLENDMODE_ADD) stops
+ok   SetRenderDrawBlendMode(SDL_BLENDMODE_MOD) stops
+ok   CreateTexture with another pixel format stops
+ok   CreateTexture with SDL_TEXTUREACCESS_TARGET stops
+ok   DestroyWindow destroys its renderer, and the renderer its textures
+ok   SDL_Quit

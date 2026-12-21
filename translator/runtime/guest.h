@@ -207,6 +207,31 @@ void rt_nx_framebufferBegin(guest_cpu *cpu, uint64_t at);
 void rt_nx_framebufferEnd(guest_cpu *cpu, uint64_t at);
 void rt_nx_framebufferClose(guest_cpu *cpu, uint64_t at);
 
+/* ---- SDL2 by symbol, video and render (ticket 034; docs/translator.md, "SDL2 video and render (034)"). With
+ * --nx-map, a call to a function on recomp.py's SDL list goes to rt_sdl_<name> (sdl.c), with the same conventions
+ * as the libnx wrappers. SDL_RenderPresent calls the framebuffer hook below. */
+void rt_sdl_SDL_Init(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_Quit(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_GetError(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_CreateWindow(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_DestroyWindow(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_CreateRenderer(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_DestroyRenderer(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_CreateTexture(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_DestroyTexture(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_UpdateTexture(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_LockTexture(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_UnlockTexture(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_SetTextureBlendMode(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_SetTextureAlphaMod(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_SetRenderDrawColor(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_SetRenderDrawBlendMode(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_RenderClear(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_RenderFillRect(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_RenderFillRects(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_RenderCopy(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_RenderPresent(guest_cpu *cpu, uint64_t at);
+
 /* The host hooks (ticket 025; docs/translator.md, "Host hooks (025)"): what the platform does for the libnx
  * wrappers. nx.c defines them as the lanes' behaviour (the scripted pad, always running, no output) unless
  * RT_NX_HOST_HOOKS is defined, in which case the program that includes runtime.c defines them (apps/nxhello). */

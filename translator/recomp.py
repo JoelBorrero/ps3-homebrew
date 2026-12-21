@@ -15,6 +15,8 @@
                                          relocations), loaded at 0x10000000; its libnx calls go to the runtime too.
                                          --stats, --functions and --lib-calls take --nx-map as they take --map
   recomp.py --nx-list                    print the libnx wrapper list
+  recomp.py --sdl-list                   (034) print the SDL2 wrapper list: with --nx-map, a call to one of these
+                                         goes to the runtime's rt_sdl_<name>
   recomp.py --count <in.elf> <out.c> --map|--nx-map <map>
                                          (027) the same translation, plus counters: guest instructions run per
                                          object file of the map, chunk dispatches, calls to each runtime wrapper and
@@ -1403,6 +1405,8 @@ class PlainError(RecompError):
 
 
 def wrapper_c(name):
+    if name in SDL_SET:
+        return 'rt_sdl_' + name
     return ('rt_nx_' if name in NX_SET else 'rt_c_') + name.lstrip('_')
 
 
@@ -1508,7 +1512,7 @@ class LibProgram:
 
     def __init__(self, data, maptext, nx=False):
         # (031) the thread wrappers take glibc's layouts: not for libnx programs, whose thread calls are newlib's
-        self.lib_set = (LIB_SET - LIB_THREADS_SET) | NX_SET if nx else LIB_SET
+        self.lib_set = (LIB_SET - LIB_THREADS_SET) | NX_SET | SDL_SET if nx else LIB_SET
         self.nx_entry = None
         if nx:
             img = NxImage(data)
@@ -1808,6 +1812,17 @@ NX_LIB = ['consoleInit', 'consoleUpdate', 'consoleExit', 'padConfigureInput', 'p
           'nwindowGetDefault', 'framebufferCreate', 'framebufferMakeLinear', 'framebufferBegin', 'framebufferEnd',
           'framebufferClose']
 NX_SET = frozenset(NX_LIB)
+# The SDL2 wrapper list (ticket 034): the SDL2 video and render functions 034's test program calls
+# (tests/switch/sdlrender). With --nx-map, each name goes to rt_sdl_<name> (translator/runtime/sdl.c); SDL2's own code
+# is never translated.
+SDL_LIB = ['SDL_Init', 'SDL_Quit', 'SDL_GetError',
+           'SDL_CreateWindow', 'SDL_DestroyWindow',
+           'SDL_CreateRenderer', 'SDL_DestroyRenderer',
+           'SDL_CreateTexture', 'SDL_DestroyTexture', 'SDL_UpdateTexture', 'SDL_LockTexture', 'SDL_UnlockTexture',
+           'SDL_SetTextureBlendMode', 'SDL_SetTextureAlphaMod',
+           'SDL_SetRenderDrawColor', 'SDL_SetRenderDrawBlendMode', 'SDL_RenderClear', 'SDL_RenderFillRect',
+           'SDL_RenderFillRects', 'SDL_RenderCopy', 'SDL_RenderPresent']
+SDL_SET = frozenset(SDL_LIB)
 
 
 class NxImage:
@@ -2415,7 +2430,7 @@ def read_file(path):
 
 
 USAGE = ('usage: recomp.py [--count|--count=words] <in.elf> <out.c> [--map|--nx-map <map>] | --stats <in.elf> [--map|--nx-map <map>] | '
-         '--vector-list | --lib-list | --nx-list | --functions <in.elf> --map|--nx-map <map> | '
+         '--vector-list | --lib-list | --nx-list | --sdl-list | --functions <in.elf> --map|--nx-map <map> | '
          '--lib-calls <in.elf> --map|--nx-map <map> | --relocs <in.elf> | --raw <in.bin> <hex base> <out.c>')
 
 
@@ -2448,6 +2463,8 @@ def run(argv):
         sys.stdout.write(''.join(e + '\n' for e in LIB_LIST))
     elif args == ['--nx-list'] and mapfile is None:
         sys.stdout.write(''.join(e + '\n' for e in NX_LIB))
+    elif args == ['--sdl-list'] and mapfile is None:
+        sys.stdout.write(''.join(e + '\n' for e in SDL_LIB))
     elif len(args) == 2 and args[0] == '--relocs' and mapfile is None:
         img = NxImage(read_file(args[1]))
         sys.stdout.write(''.join('%016x %016x\n' % (a, v) for a, v in sorted(img.relocs)))
