@@ -171,6 +171,18 @@ Findings deferred at ticket close, and questions for later tickets. Add the tick
 - Only the element sizes Breakout uses are supported (INS `.S`, UMOV `.D`, ZIP1 `.4S`, LD1 `.S` lane without
   writeback); other sizes and post-index LD1 stay unsupported until a program needs them.
 
+## From 031
+- PS3 thread backend (next threads ticket): PSL1GHT `sysThread*`/`sysMutex*`/`sysCond*`/`sysSem*` behind
+  `translator/runtime/thread.h`; run `cthreads` in the ps3-emulator lane and, on a real PS3, the
+  `-DCTHREADS_SB_REPORT` build (store-buffering count must be 0; neither lane nor QEMU can check ordering).
+- libnx's thread calls (`threadCreate`, `svc*`, `__aarch64_read_tp`/TLS) for SDL2; `TPIDR_EL0` is refused for
+  `--nx-map` programs until then.
+- No test proves the loop barrier is needed (GCC 13 at -O2 did not hoist the test's spin load); no test covers
+  `pthread_exit` inside a `pthread_once` routine.
+- `pthread_exit` from a `qsort` comparator leaks qsort's temporary heap block.
+- Limits documented: exclusive-monitor ABA; host objects keyed by guest address go stale if memory is reused without
+  `destroy`; error-checking mutexes and `pthread_exit` from main stop the program; `pthread_cond_timedwait` absent.
+
 ## Decided
 - 001 (decided at 003's close): the owner gives check results in the chat; the main session writes them into the
   ticket's report on its branch (the pull request stays open, so the ticket stays In review), and the close copies
