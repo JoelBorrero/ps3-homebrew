@@ -140,3 +140,55 @@ Lanes and builds ran one at a time, in the lanes container (D19). There was no R
 
 ## Owner's checklist and results
 none
+
+## Round 2
+Round 2 fixes the findings that `04-triage.md` accepted from `03-review.md`. The `qsort` leak nit goes to the
+backlog, as triaged.
+
+1. **Major: memory orders.** This applies in threaded programs (`LDAR`/`STLR`) and everywhere for the exclusive and
+   LSE forms.
+   - `LDAR`, `STLR`, `LDAXR` and `STLXR` are now `__ATOMIC_SEQ_CST`.
+   - The `L` and `AL` LSE forms are `__ATOMIC_SEQ_CST`; `MO` is changed in `recomp.py`, with a comment explaining
+     RCsc against RCpc.
+   - `A`-only forms stay acquire, and forms with no bit stay relaxed. A failed `CAS` is acquire if `A`, else relaxed.
+   - The memory-order table in `docs/translator.md` is updated, with the reason.
+
+   I added a store-buffering case to `cthreads.c` (`x = 1; r0 = y` against `y = 1; r1 = x`, seq_cst, 2,000 rounds).
+   - **QEMU breaks the test, not the translation:** `qemu-aarch64` 8.2 itself showed the forbidden outcome once in
+     2,000 rounds of the exclusives build. That is QEMU's own LDAR/STLR mapping on an x86-64 host. The translated
+     program showed 0 on the host and on big-endian.
+   - **So the count is not printed:** the expected output must come from QEMU, so the test prints only
+     `store buffering: 2000 rounds`.
+   - **Building with `-DCTHREADS_SB_REPORT`** prints the count, for the PS3 backend ticket's run on hardware.
+
+   This is documented in `cthreads.c` and in `docs/translator.md`. The survey lists in the docs now include the new
+   forms: `LDAR` W, `STLR` W, `STLXR` X and `LDADDAL` W. Both builds still report `unsupported: 0`.
+2. **Output lock.** Under `RT_THREADS`, `puts`, `putchar`, `fputs`, `fputc`, `fwrite` and `fflush` now take
+   `c_io_lock`, as `printf` and `fprintf` already did. The docs say so.
+3. **libnx programs.**
+   - The thread wrappers are removed from the `--nx-map` symbol set (`lib_set = (LIB_SET - LIB_THREADS_SET) |
+     NX_SET`), so libnx's (newlib's) thread calls still stop translation.
+   - `MRS`/`MSR TPIDR_EL0` decode as unsupported while an `--nx-map` program is processed (`NX_MODE`).
+   - 024 to 030's generated C and expected outputs are unchanged: switch-host passed in checks.sh, and
+     `git status` shows no change outside the round-1 file set.
+4. **`pthread_once`.** The wrapper now saves the thread's `exit_to` and installs its own `setjmp` around the
+   routine.
+   - If the routine leaves through `pthread_exit`, the control goes back to 0, the waiters are woken, and the thread
+     goes on unwinding to its start.
+   - A woken waiter that finds 0 runs the routine itself, as glibc does after cancellation.
+   - No lane test covers this path. It compiled with `-Werror` on the host and big-endian.
+5. **Docs:** the errno word is described as 4 bytes (an `int`).
+
+### Lanes run (round 2)
+Everything ran one at a time in the lanes container; there was no RPCS3 run.
+- **Scratch builds of both variants:** translated, built host and big-endian, and compared with QEMU's output. All
+  matched. The host binary was run 8 more times per variant, and every run matched.
+- **`regenerate.sh`:** only `cthreads*` outputs changed. Every other generated and expected file is unchanged.
+- **Final:** `PRIVATE_WORDS=/scratch/private-words.txt bash .pipeline/031-threads/checks.sh` printed
+  `ALL CHECKS PASSED` on its first run. It covers:
+  - host `host lane: 37 passed, 0 failed`
+  - big-endian, `xlat_cthreads*` included
+  - switch-host `host lane: 3 passed, 0 failed`
+  - 5 repeats of the threaded host tests
+  - the `ppu-gcc` build of `apps/breakout`
+  - regenerate equality, scope and privacy
