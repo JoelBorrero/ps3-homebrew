@@ -21,7 +21,7 @@ for f in translator/runtime/sdl.c tests/switch/sdlrender/Makefile tests/switch/s
 done
 cmp -s tests/switch-host/xlat_sdlrender.expected tests/switch-ps3-emulator/sdlrender_frames.expected || bad "the switch-host and PS3 expected files differ"
 grep -qE '^#+ .*SDL2.*034' docs/translator.md || bad "docs/translator.md has no SDL2 (034) section"
-grep -qi 'sdl2' docs/third-party.md || bad "docs/third-party.md has no SDL2 row"
+for lib in SDL2 EGL glapi drm_nouveau 'libstdc++'; do grep -qiF "$lib" docs/third-party.md || bad "docs/third-party.md has no $lib row"; done
 python3 translator/recomp.py --sdl-list > "$L/sdllist.txt" 2>&1 && grep -q '^SDL_RenderCopy$' "$L/sdllist.txt" || bad "recomp.py --sdl-list does not list SDL_RenderCopy (log: $L/sdllist.txt)"
 test -z "$(find third_party -iname '*sdl*' 2>/dev/null)" || bad "SDL source is in third_party"
 
@@ -38,12 +38,14 @@ test -z "$d" || bad "committed test files differ from regenerate.sh's output: $d
 # 3. The test program's library calls are all on the lists
 mkdir -p "$L/gen"
 bash tests/switch-host/xlat_sdlrender/generate.sh "$L/gen" > "$L/gen.log" 2>&1 || bad "xlat_sdlrender/generate.sh failed (log: $L/gen.log)"
-elf=$(find "$L/gen" -maxdepth 2 -name '*.elf' | head -n 1); map=$(find "$L/gen" -maxdepth 3 -name '*.map' | head -n 1)
-if test -n "$elf" && test -n "$map"; then
+elf=$L/gen/sdlrender.elf; map=$L/gen/sdlrender.map
+if test -s "$elf" && test -s "$map"; then
   python3 translator/recomp.py --lib-calls "$elf" --nx-map "$map" > "$L/libcalls.txt" 2>&1 || bad "recomp.py --lib-calls failed (log: $L/libcalls.txt)"
   grep -q 'SDL_RenderPresent' "$L/libcalls.txt" || bad "--lib-calls shows no SDL_RenderPresent (log: $L/libcalls.txt)"
+  for nm in $(grep -oE 'SDL_[A-Za-z0-9_]+' "$L/libcalls.txt" | sort -u); do grep -qx "$nm" "$L/sdllist.txt" || bad "$nm is called but not on --sdl-list"; done
+  for nm in $(cat "$L/sdllist.txt"); do grep -q "\`$nm\`" docs/translator.md || bad "$nm is on --sdl-list but not in docs/translator.md"; done
   python3 translator/recomp.py --stats "$elf" --nx-map "$map" > "$L/stats.txt" 2>&1
-  grep -q 'unsupported: 0' "$L/stats.txt" || bad "the test program has unsupported instructions (log: $L/stats.txt)"
+  grep -qx 'unsupported: 0' "$L/stats.txt" || bad "the test program has unsupported instructions (log: $L/stats.txt)"
 else
   bad "generate.sh left no ELF and map in its out dir"
 fi
@@ -62,6 +64,7 @@ PS3_TESTS_DIR=tests/switch-ps3-emulator PS3_TIMEOUT=180 bash tools/ps3-emulator-
 tail -n 1 "$L/ps3.log" | grep -qx "ps3-emulator lane: 2 passed, 0 failed" || bad "the switch-ps3-emulator lane failed (log: $L/ps3.log)"
 
 # 5. The PS3 program builds a package; nothing built in the repo
+git diff --quiet "$BASE" -- engine || bad "engine/ changed"
 before=$(git status --porcelain --untracked-files=all --ignored apps ports third_party tests translator tools engine)
 mkdir -p "$L/app" && printf 'include %s/apps/sdlrender/Makefile\n' "$(printf '%s' "$PWD" | sed 's/ /\\ /g')" > "$L/app/Makefile"
 ( source tools/ps3dev-env.sh > /dev/null 2>&1; cd "$L/app" && make pkg > "$L/app.log" 2>&1 ) || bad "apps/sdlrender does not build its package (log: $L/app.log)"
@@ -79,7 +82,7 @@ test -z "$hits" || bad "email address in: $hits"
 test -z "$( { git ls-files; git ls-files --others --exclude-standard; } | grep -E '\.(elf|self|pkg|o|nro|nso|map|nacp)$|/gen/')" || bad "a build output is in the repo"
 
 # 7. Scope
-allowed='^(translator/recomp\.py|translator/runtime/(sdl\.c|runtime\.c|guest\.h)|tests/switch/sdlrender/.+|tests/switch-host/xlat_sdlrender(/.+|\.expected)|tests/switch-ps3-emulator/sdlrender_frames(/.+|\.expected)|tests/host/sdl_wrappers_test\.(c|expected)|apps/sdlrender/.+|apps/breakout/.+|engine/ps3/.+|docs/(translator|sdlrender|third-party|plan)\.md|\.pipeline/(backlog\.md|summaries/034-sdl2-render\.md))$'
+allowed='^(translator/recomp\.py|translator/runtime/(sdl\.c|runtime\.c|guest\.h)|tests/switch/sdlrender/.+|tests/switch-host/xlat_sdlrender(/.+|\.expected)|tests/switch-ps3-emulator/sdlrender_frames(/.+|\.expected)|tests/host/sdl_wrappers_test\.(c|expected)|apps/sdlrender/.+|apps/breakout/.+|docs/(translator|sdlrender|third-party|plan)\.md|\.pipeline/(backlog\.md|summaries/034-sdl2-render\.md))$'
 changed=$( { git diff --name-only "$BASE" -- . ":(exclude)$T"; git ls-files --others --exclude-standard -- . ":(exclude)$T"; } | sort -u)
 out=$(printf '%s\n' "$changed" | grep -vE "$allowed" | tr '\n' ' ' | sed 's/ *$//')
 test -z "$out" || bad "files outside scope: $out"
