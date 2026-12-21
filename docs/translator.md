@@ -12,6 +12,7 @@ third-party game (see "Framebuffer (026)"); ticket 027 added `--count` (see "Cou
 faster: switch cases only where control can enter, guest registers and flags in C locals, flags only where read (see
 "Entry points (028)", "Locals and flags (028)" and "Measuring the translated code (028)"); ticket 030 added four
 SIMD forms; ticket 031 added threads, atomics and thread-local storage for C library programs (see "Threads (031)").
+Ticket 034 added SDL2 programs' video and render calls, by symbol (see "SDL2 video and render (034)").
 It handles
 only the `write` and `exit` system calls. N64Recomp and XenonRecomp are the models (decision D7 in `docs/plan.md`).
 The tool uses only Python 3's standard library, so nothing is vendored and `docs/third-party.md` has no row for it.
@@ -27,6 +28,7 @@ python3 translator/recomp.py --lib-calls <in.elf> --map <map>  # the replaced li
 python3 translator/recomp.py --lib-list                # print the wrapper list (see "C library")
 python3 translator/recomp.py <in.elf> <out.c> --nx-map <map>  # a libnx program (see "libnx programs (024)")
 python3 translator/recomp.py --nx-list                 # print the libnx wrapper list (see "libnx programs (024)")
+python3 translator/recomp.py --sdl-list                # print the SDL2 wrapper list (see "SDL2 video and render (034)")
 python3 translator/recomp.py --count <in.elf> <out.c> --nx-map <map>  # the same C plus counters (see "Counting (027)")
 python3 translator/recomp.py --count=words <in.elf> <out.c> --nx-map <map>  # plus a counter per word (028)
 python3 tools/expansion.py --breakout <out dir> [--recomp <recomp.py>]  # PPU instructions per guest instruction (028)
@@ -1226,6 +1228,152 @@ and a double operation 1 (its operands are loaded with `lfd` straight from `cpu-
 4 per guest FP instruction. That likely dominates the fast path's cost on a real Cell. Keeping FP values in FPRs
 across instructions (host `float`/`double` locals in `recomp.py`) is the follow-up, a backlog entry for the owner to
 decide on.
+
+## SDL2 video and render (034)
+
+Ticket 034 runs an SDL2 program, `tests/switch/sdlrender` (written for this project), through the translator. As
+with the C library (023) and libnx (024), SDL2's own code is never translated: the program's calls to SDL functions
+go by symbol to wrappers in the runtime, `translator/runtime/sdl.c` (included from `runtime.c` after `nx.c`). This
+is part 1 of the SDL2 work that ticket 027 sized: video and render. See [sdlrender.md](sdlrender.md) for the PS3
+program.
+
+```sh
+python3 translator/recomp.py --sdl-list                                              # print the SDL2 wrapper list
+python3 translator/recomp.py --lib-calls sdlrender.elf --nx-map sdlrender.map        # SDL, libnx and C library calls
+```
+
+**The program.** `tests/switch/sdlrender` is built with devkitA64 and linked with devkitPro's SDL2 portlib
+(`switch-sdl2` 2.28.5): `sdl2.pc`'s libraries (`-lSDL2 -lEGL -lstdc++ -lglapi -ldrm_nouveau -lnx -lpthread`) plus
+`-lm`, which Mesa's nv50 code needs for `exp2f` and `log2f`. `SDL_main.h` has no Switch case, so `main` stays
+`main`, and the ELF has RELR relocations only and no `PT_TLS` segment, so `--nx-map` takes it as it is. 023's map
+rule picks the program's own code (`main.o`): `libSDL2.a`'s members, EGL, Mesa, libdrm_nouveau and libstdc++ are
+never translated. `--functions` gives `main`; `--stats` reports `unsupported: 0`. `--lib-calls` gives the 21 SDL
+functions below and `printf`.
+
+**Routing.** `recomp.py` has an SDL list next to the libnx list. With `--nx-map`, a call whose target symbol is on it
+goes to `rt_sdl_<name>` (for example `rt_sdl_SDL_RenderCopy`), with the arguments and result as AAPCS64 passes them;
+anything on no list still stops translation (`recomp: library function <name> called at 0x<addr> is not replaced`).
+`python3 translator/recomp.py --sdl-list` prints the list; it must equal the lines below.
+
+<!-- sdl-list -->
+```
+SDL_Init
+SDL_Quit
+SDL_GetError
+SDL_CreateWindow
+SDL_DestroyWindow
+SDL_CreateRenderer
+SDL_DestroyRenderer
+SDL_CreateTexture
+SDL_DestroyTexture
+SDL_UpdateTexture
+SDL_LockTexture
+SDL_UnlockTexture
+SDL_SetTextureBlendMode
+SDL_SetTextureAlphaMod
+SDL_SetRenderDrawColor
+SDL_SetRenderDrawBlendMode
+SDL_RenderClear
+SDL_RenderFillRect
+SDL_RenderFillRects
+SDL_RenderCopy
+SDL_RenderPresent
+```
+<!-- /sdl-list -->
+
+By group: set-up `SDL_Init`, `SDL_Quit` and `SDL_GetError`; windows `SDL_CreateWindow` and `SDL_DestroyWindow`;
+renderers `SDL_CreateRenderer` and `SDL_DestroyRenderer`; textures `SDL_CreateTexture`, `SDL_DestroyTexture`,
+`SDL_UpdateTexture`, `SDL_LockTexture`, `SDL_UnlockTexture`, `SDL_SetTextureBlendMode` and `SDL_SetTextureAlphaMod`;
+drawing `SDL_SetRenderDrawColor`, `SDL_SetRenderDrawBlendMode`, `SDL_RenderClear`, `SDL_RenderFillRect`,
+`SDL_RenderFillRects`, `SDL_RenderCopy` and `SDL_RenderPresent`.
+
+**Arguments.** The caller leaves the register bits above a parameter's C type undefined (GCC passes
+`SDL_SetRenderDrawColor(r, f, 2 * f, 3 * f, 255)` with 357 in `w3` and `0xffffffff` in `w4`), so each argument is
+masked to its type: `Uint8` is `(uint8_t)x[n]`, `int` and enums `(int32_t)(uint32_t)x[n]`, `Uint32`
+`(uint32_t)x[n]`; a pointer is the whole register. Guest structs are read field by field, little-endian, with
+`g_ld32`: an `SDL_Rect` is 4 `int`s, each cast to `int32_t`, and `SDL_RenderFillRects` reads its array 16 bytes a
+rect. `SDL_LockTexture` writes `*pixels` with `g_st64` and `*pitch` with `g_st32`.
+
+**Handles.** `SDL_Window`, `SDL_Renderer` and `SDL_Texture` pointers are guest addresses of 16-byte zeroed guest
+heap blocks (the types are opaque, so the guest never reads them). The host state for each sits in a table keyed by
+that address. The blocks are never freed, and a destroyed handle stays in the table marked destroyed, so a later
+handle never reuses its address. **Deviation:** a null, wrong-kind or destroyed handle stops the program with
+`recomp: SDL_<name>: 0x<addr> is not a <kind>` or `... the <kind> 0x<addr> was destroyed` (exit 3), where SDL
+returns -1 or NULL and sets "Invalid renderer" or "Invalid texture". `SDL_DestroyRenderer` destroys the renderer's
+live textures, and `SDL_DestroyWindow` the window's renderer, as SDL does; `SDL_Quit` destroys everything left.
+
+**What each wrapper accepts.** Anything else stops with `recomp: SDL_<name>: <what> is not supported (call at
+0x<addr>)` (exit 3), never a silent wrong picture. No supported call fails, so every supported call returns 0 (or a
+handle), and `SDL_GetError` returns an empty guest string.
+- `SDL_Init(flags)`: `SDL_INIT_VIDEO` and `SDL_INIT_EVENTS` only. `SDL_Quit()`.
+- `SDL_CreateWindow(title, x, y, w, h, flags)`: one window at a time, 1280x720 only, after `SDL_Init(SDL_INIT_VIDEO)`.
+  The title, position and flags are ignored. `SDL_DestroyWindow(window)`.
+- `SDL_CreateRenderer(window, index, flags)`: one per window; `index` -1 or 0; `flags` from `SDL_RENDERER_SOFTWARE`,
+  `_ACCELERATED` and `_PRESENTVSYNC` (`_TARGETTEXTURE` stops). `SDL_DestroyRenderer(renderer)`.
+- `SDL_CreateTexture(renderer, format, access, w, h)`: `SDL_PIXELFORMAT_ABGR8888` or `SDL_PIXELFORMAT_ARGB8888`;
+  `SDL_TEXTUREACCESS_STATIC` or `_STREAMING` (`_TARGET` stops); sides 1 to 4096. `SDL_DestroyTexture(texture)`.
+- `SDL_UpdateTexture(texture, rect, pixels, pitch)`: the rect (NULL: the whole texture) is clipped to the texture,
+  and its rows of `w * 4` bytes are read from `pixels`, `pitch` bytes apart (the caller's pitch, not `w * 4`), and
+  converted. Nothing left after clipping returns 0. A null `pixels`, a pitch of 0 or less (SDL returns -1) and a
+  locked texture stop.
+- `SDL_LockTexture(texture, rect, &pixels, &pitch)`: streaming textures only. The rect (NULL: the whole texture) is
+  clipped to the texture; `*pixels` is the texture's guest buffer plus `rect.y * pitch + rect.x * 4`, and `*pitch`
+  the texture's width times 4, a little-endian `int`. The guest buffer (`w * h * 4` bytes of guest heap, zeroed when
+  the texture is made) is not written by `SDL_UpdateTexture`, as the Switch's GLES2 backend keeps its lock buffer
+  apart from the texture. Locking a locked texture, or a rect with nothing left, stops.
+- `SDL_UnlockTexture(texture)`: converts only the locked rect from the guest buffer, so the rest of the texture keeps
+  what `SDL_UpdateTexture` wrote. For a static or unlocked texture it does nothing, as SDL.
+- `SDL_SetTextureBlendMode(texture, mode)` and `SDL_SetRenderDrawBlendMode(renderer, mode)`: `SDL_BLENDMODE_NONE` or
+  `SDL_BLENDMODE_BLEND` (`ADD`, `MOD` and `MUL` stop). `SDL_SetTextureAlphaMod(texture, alpha)`.
+  `SDL_SetRenderDrawColor(renderer, r, g, b, a)`.
+- `SDL_RenderClear(renderer)`, `SDL_RenderFillRect(renderer, rect)`, `SDL_RenderFillRects(renderer, rects, count)`
+  (a count below 1 draws nothing; a null array stops), `SDL_RenderCopy(renderer, texture, srcrect, dstrect)` (a
+  texture of another renderer stops) and `SDL_RenderPresent(renderer)`.
+
+**Renderer rules** (decision D24: our own software renderer, the same pixels on every lane; real SDL's pixels are not
+matched bit for bit):
+- The target is one 1280x720 buffer in host memory, R, G, B, A bytes in memory order, all zero when the renderer is
+  made. `SDL_RenderPresent` calls 026's framebuffer hook, `rt_nx_host_framebuffer`, with it and a stride of 5120, in
+  the same byte order as `framebufferEnd`. The target keeps its pixels after a present.
+- Defaults: the draw colour is (0, 0, 0, 255) and the draw blend mode `NONE`; a new texture has blend mode `NONE`
+  and alpha mod 255 (checked in `libSDL2.a`'s `SDL_CreateTexture`, which never writes the blend mode; only
+  `SDL_CreateTextureFromSurface` picks `BLEND`), and all pixels zero.
+- `SDL_RenderClear` ignores the blend mode and writes the draw colour over the whole target. `SDL_RenderFillRect`
+  with NULL covers the whole target with the blend mode in force.
+- Blend mode `NONE` writes R, G, B, A. `BLEND` uses `dst = (src * a + dst * (255 - a) + 127) / 255` for each of R, G
+  and B, and `dstA = a + dstA * (255 - a) / 255`, in integers.
+- A rect with zero or negative width or height draws nothing and returns 0. This is this project's rule; the
+  Switch's GLES2 backend may differ.
+- Fill rects are clipped to the screen (negative x and y, rects wider than the screen).
+- `SDL_RenderCopy` first clips the source rect (NULL: the whole texture) to the texture; as in SDL, this leaves the
+  destination rect (NULL: the whole target) unchanged, and an empty source draws nothing. It then scales with
+  nearest-neighbour sampling: the source pixel for destination x is
+  `src.x + (int)(((int64_t)(x - dst.x) * src.w) / dst.w)`, and the same for y, in 64 bits. The destination is clipped
+  to the screen after that, so a clipped copy samples the same pixels as an unclipped one.
+- The texture alpha mod multiplies the source alpha: `a * mod / 255`, under `NONE` too (the written alpha). The
+  texture's own blend mode applies to copies; the draw blend mode to fills.
+- Texture formats are converted to R, G, B, A when a texture is updated or unlocked: `ABGR8888` is R, G, B, A in
+  memory on the little-endian guest, `ARGB8888` is B, G, R, A. Each texture keeps its converted copy in host memory,
+  freed on destroy; a streaming texture's guest buffer goes back to the guest heap then.
+
+**Limits.** One window, 1280x720 only, one renderer, two pixel formats, two blend modes. Not supported (part 2,
+035): `SDL_Surface` functions, `SDL_RenderCopyEx` (rotation and flips), logical size and scaling, render targets,
+`SDL_RenderGeometry`, lines and points, colour mod. Events, game controllers, timers, audio and files come in later
+tickets.
+
+**Library data.** `--nx-map` keeps every library input section except code (023's rule), so SDL's, Mesa's, newlib's
+and libstdc++'s data sections (tables, strings) are copied into the generated C: about 3.1 MB of C for a `main` of a
+few hundred words. That C, and `apps/sdlrender`'s package, are built locally and never committed or published (see
+`docs/third-party.md`). Dropping library data the program never references is a backlog item.
+
+**Tests.** `tests/switch-host/xlat_sdlrender` builds and translates the program (`generate.sh <out>` writes
+`<out>/sdlrender.elf`, `<out>/sdlrender.map` and `<out>/sdlrender.c`), runs its 120 frames and prints the
+`SDL_GetError` line, the FNV-1a 64 hash of frames 1, 2, 30, 60 and 120, and the frame count;
+`tests/switch-ps3-emulator/sdlrender_frames` prints the same lines in RPCS3 (the two expected files are the same
+file). `tests/host/sdl_wrappers_test.c` calls the wrappers from a hand-made guest program: the defaults, a blend on
+known pixels, clipped and scaled copies, the alpha mod, both format conversions, a partial lock after an update, the
+argument masking, and the stops (a wrong handle, a texture used after it is destroyed, a wrong size, unsupported
+blend modes, formats and access), each stop in a child process.
 
 ## System calls
 

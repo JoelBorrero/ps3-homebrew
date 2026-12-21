@@ -878,3 +878,6 @@ void rt_v_fmul_elem_4s(uint64_t *d, const uint64_t *n, const uint64_t *m, unsign
 
 /* libnx by symbol (ticket 024). */
 #include "nx.c"
+
+/* SDL2 by symbol, video and render (ticket 034). */
+#include "sdl.c"

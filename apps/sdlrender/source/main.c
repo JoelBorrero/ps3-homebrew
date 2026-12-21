@@ -1,0 +1,96 @@
+/* SDL2 render test (ticket 034; docs/sdlrender.md): tests/switch/sdlrender, an SDL2 program built with devkitA64
+ * and devkitPro's SDL2 portlib, translated to C by translator/recomp.py while the program is built (guest.c), runs
+ * as a PSL1GHT program. Its SDL calls go to the runtime's wrappers (translator/runtime/sdl.c), whose software
+ * renderer hands each SDL_RenderPresent's 1280x720 picture to the framebuffer hook here. The hook converts it to
+ * A8R8G8B8 and draws it over the whole screen with the RSX, with Switch Breakout's frame upload
+ * (apps/breakout/source/frame.c and rgba.c, shared by file name in the Makefile). video_flip waits for the previous
+ * flip, so the program shows one picture per display frame. The program draws 120 frames and quits.
+ *
+ * SDLRENDER_TEST_FRAMES=<n> (the emulator lane's test build, n = 120) also prints "frame <n> hash <FNV-1a 64>" at
+ * tests/switch-host/xlat_sdlrender/frames.h's checkpoints, over the picture's bytes before conversion, and
+ * "frames <n>" at exit, exactly as the switch-host test does, so the two lanes' expected outputs are the same file.
+ * The normal build prints "sdlrender: done after <n> frames" at exit instead. The guest's own output (its
+ * "sdl error: [...]" line) goes to stdout, the TTY, in both.
+ * Byte order: the picture's bytes go to frame.c as they are (R, G, B, A); texels are the PPU's own big-endian
+ * values, which the RSX reads. */
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+/* PSL1GHT's headers write inline assembly with the GNU keyword asm, which -std=c11 (needed by guest.h) does not
+ * have; __asm__ means the same in every mode. */
+#define asm __asm__
+#include <sys/process.h>
+#include <sysutil/sysutil.h>
+#undef asm
+
+#include "frame.h" /* apps/breakout/source/frame.h */
+#include "guest.h" /* translator/runtime/guest.h: the framebuffer hook (the runtime is in guest.c) */
+#include "video.h" /* engine/ps3/video.h */
+#ifdef SDLRENDER_TEST_FRAMES
+#include "frames.h" /* tests/switch-host/xlat_sdlrender/frames.h */
+#endif
+
+SYS_PROCESS_PARAM(1001, 0x100000)
+
+/* The translated program's main (guest.c). */
+int sdlrender_guest_main(void);
+
+static int video_ready; /* video is set up and not yet finished: frames may be drawn */
+static uint32_t frames; /* SDL_RenderPresent calls */
+
+static void sysutil_callback(u64 status, u64 param, void *usrdata) {
+  (void)status;
+  (void)param;
+  (void)usrdata;
+}
+
+void rt_nx_host_framebuffer(const uint8_t *rgba, uint32_t stride) {
+  sysUtilCheckCallback();
+  frames++;
+#ifdef SDLRENDER_TEST_FRAMES
+  if (sdlrender_checkpoint(frames)) {
+    printf("frame %u hash %016llx\n", (unsigned)frames,
+           (unsigned long long)sdlrender_fnv1a64(rgba, (size_t)stride * FRAME_H));
+    fflush(stdout);
+  }
+#endif
+  if (!video_ready) return;
+  const int texture = (int)(frames % FRAME_TEXTURES);
+  frame_convert(rgba, stride, texture);
+  frame_draw(texture);
+  video_flip();
+}
+
+/* At exit (the guest's main returned, or it called exit): no frame is drawn after this. */
+static void done(void) {
+#ifdef SDLRENDER_TEST_FRAMES
+  printf("frames %u\n", (unsigned)frames);
+  if (frames != (uint32_t)(SDLRENDER_TEST_FRAMES))
+    printf("sdlrender: error the program drew %u frames, not %u\n", (unsigned)frames,
+           (unsigned)(SDLRENDER_TEST_FRAMES));
+#else
+  printf("sdlrender: done after %u frames\n", (unsigned)frames);
+#endif
+  fflush(stdout);
+  if (video_ready) {
+    video_ready = 0;
+    video_finish();
+  }
+  sysUtilUnregisterCallback(0);
+}
+
+int main(void) {
+  if (video_init("sdlrender") != 0 || frame_init() != 0) {
+    fflush(stdout);
+    sysProcessExit(1);
+  }
+  video_ready = 1;
+  sysUtilRegisterCallback(0, sysutil_callback, NULL);
+  if (atexit(done) != 0) {
+    printf("sdlrender: error atexit failed\n");
+    done();
+    sysProcessExit(1);
+  }
+  return sdlrender_guest_main();
+}
