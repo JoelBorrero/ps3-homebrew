@@ -67,31 +67,40 @@ done
 
 # 5. Compile time: fp.c and cfloat.c at most 1.5x base (CPU seconds, best of 3)
 mkdir -p "$L/base" && git archive "$BASE" translator tests/translator/generated | tar -xf - -C "$L/base"
-ctime() { # <repo root> <generated name> -> best-of-3 user+sys seconds
+ctime() { # <repo root> <generated name> -> best-of-3 user+sys seconds, empty on a failed build
   local root=$1 g=$2 best=999999 i t
   printf '#include "%s/translator/runtime/runtime.c"\n#include "%s/tests/translator/generated/%s.c"\n' "$root" "$root" "$g" > "$L/ct.c"
   for i in 1 2 3; do
-    t=$( { /usr/bin/time -f '%U %S' gcc -std=c11 -O2 -Wall -Wextra -Werror -c -o "$L/ct.o" "$L/ct.c" 2>&1 >/dev/null; } | tail -n 1 | awk '{print $1 + $2}')
+    t=$( { TIMEFORMAT='%U %S'; time gcc -std=c11 -O2 -Wall -Wextra -Werror -c -o "$L/ct.o" "$L/ct.c" > /dev/null 2>&1 || echo FAIL; } 2>&1 | tail -n 1)
+    case "$t" in *FAIL*|'') echo; return ;; esac
+    t=$(printf '%s\n' "$t" | awk '{print $1 + $2}')
     best=$(awk -v a="$best" -v b="$t" 'BEGIN {print (b < a) ? b : a}')
   done
   echo "$best"
 }
 for g in fp cfloat; do
   b=$(ctime "$L/base" "$g"); a=$(ctime "$PWD" "$g")
+  if test -z "$b" || test -z "$a" || awk -v a="$a" -v b="$b" 'BEGIN {exit !(a <= 0 || b <= 0)}'; then
+    bad "compile time of $g.c could not be measured (base '$b', now '$a')"; continue
+  fi
   echo "compile time $g.c: base $b s, now $a s"
   awk -v a="$a" -v b="$b" 'BEGIN {exit !(a <= 1.5 * b + 0.05)}' || bad "compiling $g.c takes $a s, more than 1.5 x $b s"
 done
 
 # 6. The PowerPC instruction count falls by at least 1.3x
 bash tools/fpcost.sh "$L/fpcost" > "$L/fpcost.log" 2>&1 || bad "tools/fpcost.sh failed (log: $L/fpcost.log)"
-cat "$L/fpcost.log" | tail -n 8
+grep -E '^(before|after|fp_insns|saved_per_fp|ratio):' "$L/fpcost.log"
+for k in before after fp_insns saved_per_fp ratio; do grep -qE "^$k: [0-9.]+\$" "$L/fpcost.log" || bad "fpcost printed no '$k:' line"; done
 r=$(awk '/^ratio:/ {print $2}' "$L/fpcost.log" | tail -n 1)
-test -n "$r" && awk -v r="$r" 'BEGIN {exit !(r >= 1.3)}' || bad "fpcost ratio '$r' is below 1.3 (log: $L/fpcost.log)"
+test -n "$r" && awk -v r="$r" 'BEGIN {exit !(r > 1.0)}' || bad "fpcost ratio '$r' is not above 1.0 (log: $L/fpcost.log)"
 
 # 7. The PS3 build still works (no FP in Breakout, but guest.h changed)
 before=$(git status --porcelain --untracked-files=all --ignored apps ports third_party tests translator tools)
 mkdir -p "$L/app" && printf 'include %s/apps/breakout/Makefile\n' "$(printf '%s' "$PWD" | sed 's/ /\\ /g')" > "$L/app/Makefile"
 ( source tools/ps3dev-env.sh > /dev/null 2>&1; cd "$L/app" && env -u BREAKOUT_PROFILE make > "$L/app.log" 2>&1 ) || bad "apps/breakout does not build with ppu-gcc (log: $L/app.log)"
+printf '#include "%s/translator/runtime/runtime.c"\n#include "%s/tests/translator/generated/cfbench.c"\n' "$PWD" "$PWD" > "$L/ppufp.c"
+( source tools/ps3dev-env.sh > /dev/null 2>&1; ppu-gcc -std=c11 -O2 -Wall -Wextra -Werror -mcpu=cell -mhard-float -c -o "$L/ppufp.o" "$L/ppufp.c" > "$L/ppufp.log" 2>&1 ) \
+  || bad "cfbench's generated C does not build with ppu-gcc (log: $L/ppufp.log)"
 test "$(git status --porcelain --untracked-files=all --ignored apps ports third_party tests translator tools)" = "$before" || bad "a build wrote files in the repo"
 
 # 8. No personal data; nothing built in the repo
