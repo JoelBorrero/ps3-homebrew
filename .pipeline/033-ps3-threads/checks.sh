@@ -81,10 +81,12 @@ test -z "$hits" || bad "email address in: $hits"
 test -z "$( { git ls-files; git ls-files --others --exclude-standard; } | grep -E '\.(elf|self|pkg|o|nro|nso|map)$|/gen/')" || bad "a build output is in the repo"
 
 # 7. Scope
-allowed='^(translator/runtime/(thread\.h|thread_ps3\.c|runtime\.c)|tests/ps3-emulator/xlat_cthreads(_lse)?(/[A-Za-z0-9_./-]+|\.expected)|tests/translator/([a-z0-9_-]+\.sh|libsrc/cthreads\.c)|docs/(translator|rpcs3|plan)\.md|\.pipeline/(backlog\.md|summaries/033-ps3-threads\.md))$'
+allowed='^(translator/runtime/(thread\.h|thread_ps3\.c|runtime\.c|pthread\.c)|tests/ps3-emulator/xlat_cthreads(_lse)?(/[A-Za-z0-9_./-]+|\.expected)|tests/translator/([a-z0-9_-]+\.sh|libsrc/cthreads\.c)|docs/(translator|rpcs3|plan)\.md|\.pipeline/(backlog\.md|summaries/033-ps3-threads\.md))$'
 changed=$( { git diff --name-only "$BASE" -- . ":(exclude)$T"; git ls-files --others --exclude-standard -- . ":(exclude)$T"; } | sort -u)
 out=$(printf '%s\n' "$changed" | grep -vE "$allowed" | tr '\n' ' ' | sed 's/ *$//')
 test -z "$out" || bad "files outside scope: $out"
 git diff "$BASE" -- translator/runtime/thread.c | grep -q . && bad "thread.c (the POSIX layer) changed"
+grep -q "Wclobbered" translator/runtime/runtime.c && bad "runtime.c still turns off -Wclobbered"
+test "$(git diff --numstat "$BASE" -- translator/runtime/pthread.c | awk '{print $1+$2}')" -le 4 2>/dev/null || test -z "$(git diff "$BASE" -- translator/runtime/pthread.c)" || bad "pthread.c changed beyond one declaration"
 
 if test "$fail" = 0; then echo "ALL CHECKS PASSED"; rm -rf "$L"; else echo "CHECKS FAILED (logs in $L)"; exit 1; fi

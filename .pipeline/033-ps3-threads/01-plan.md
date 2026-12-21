@@ -3,7 +3,7 @@ status: approved
 ticket: 033
 base_sha: 92c5b5e
 lanes: host, big-endian, ps3-emulator
-round: 1
+round: 2
 ---
 # 033: PS3 thread backend
 
@@ -18,13 +18,13 @@ threads tickets (D21).
 - libnx's thread calls (`threadCreate`, `svc*`, TLS for `--nx-map` programs): later, with SDL2.
 - PSL1GHT's `libpthread.a` (Pthreads-embedded, LGPL). It is not used: linking it statically into our programs brings
   licence duties, and thread.h needs only five small things.
-- Any change to `recomp.py`, `pthread.c`'s wrappers, guest memory orders or the generated C.
+- Any change to `recomp.py`, `pthread.c`'s wrappers (round 2 allows one `volatile` declaration, see `04-triage.md`), guest memory orders or the generated C.
 - Proving the memory ordering on a real PS3. A package is built for that (see "Checks for the owner"), and the run
   waits until the owner has a PS3.
 - `pthread_cond_timedwait`, priorities, the limits 031 documented.
 
 ## Acceptance criteria (testable)
-- [ ] `thread.h` chooses its platform by `__PPU__` (ppu-gcc defines it): the POSIX types and
+- [ ] `thread.h` chooses its platform by `__lv2ppu__` (only PSL1GHT's ppu-gcc defines it; the big-endian lane's gcc defines `__PPU__` too): the POSIX types and
       `thread.c` on the hosts, unchanged; on the PS3 new types and a new `thread_ps3.c`, included from the same place
       in `runtime.c`. The host and big-endian builds compile the same source as at `base_sha` (the POSIX path is
       byte-identical in `git diff`, apart from the `#if`).
