@@ -3,7 +3,16 @@
  *
  * Guest memory is one arena and keeps the guest's byte order (little-endian bytes); the load and store helpers in
  * guest.h swap on a big-endian host.
+ *
+ * Threads (ticket 031): a program that starts threads is built with RT_THREADS defined before this file is included
+ * (its generated C stops the build otherwise). Only then are the thread layer (thread.h, thread.c: POSIX threads on
+ * the hosts) and the thread wrappers (pthread.c) compiled, and the C library wrappers' shared state locked or made
+ * per-thread; without RT_THREADS this file compiles as before. The POSIX declarations need _XOPEN_SOURCE, which must
+ * come before the first system header.
  */
+#if defined(RT_THREADS) && !defined(_XOPEN_SOURCE)
+#define _XOPEN_SOURCE 700
+#endif
 #include "guest.h"
 
 #include <stdio.h>
@@ -169,6 +178,13 @@ _Noreturn void rt_stop_dispatch(uint64_t addr)
 _Noreturn void rt_bad_address(uint64_t addr, uint64_t pc)
 {
   fprintf(stderr, "recomp: bad guest address 0x%llx at 0x%llx\n", (unsigned long long)addr,
+          (unsigned long long)pc);
+  rt_fatal();
+}
+
+_Noreturn void rt_bad_atomic(uint64_t addr, uint64_t pc)
+{
+  fprintf(stderr, "recomp: unaligned atomic access to 0x%llx at 0x%llx\n", (unsigned long long)addr,
           (unsigned long long)pc);
   rt_fatal();
 }
@@ -822,8 +838,19 @@ void rt_v_fmul_elem_4s(uint64_t *d, const uint64_t *n, const uint64_t *m, unsign
   d[1] = r[1];
 }
 
+/* The thread layer (ticket 031), before the C library wrappers, which lock through it. */
+#ifdef RT_THREADS
+#include "thread.h"
+#endif
+
 /* The C library by symbol (ticket 023). */
 #include "libc.c"
+
+#ifdef RT_THREADS
+#include "thread.c"
+/* The thread wrappers (ticket 031). */
+#include "pthread.c"
+#endif
 
 /* libnx by symbol (ticket 024). */
 #include "nx.c"

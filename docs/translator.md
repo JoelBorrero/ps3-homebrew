@@ -10,7 +10,9 @@ returns and indirect branches; ticket 022 added floating point and a committed l
 wrappers in the runtime (see "C library"); ticket 024 added libnx programs (see "libnx programs (024)"); ticket 026 added the framebuffer and `itoa` for a
 third-party game (see "Framebuffer (026)"); ticket 027 added `--count` (see "Counting (027)"); ticket 028 made the C
 faster: switch cases only where control can enter, guest registers and flags in C locals, flags only where read (see
-"Entry points (028)", "Locals and flags (028)" and "Measuring the translated code (028)"). It handles
+"Entry points (028)", "Locals and flags (028)" and "Measuring the translated code (028)"); ticket 030 added four
+SIMD forms; ticket 031 added threads, atomics and thread-local storage for C library programs (see "Threads (031)").
+It handles
 only the `write` and `exit` system calls. N64Recomp and XenonRecomp are the models (decision D7 in `docs/plan.md`).
 The tool uses only Python 3's standard library, so nothing is vendored and `docs/third-party.md` has no row for it.
 
@@ -38,7 +40,8 @@ is `-` for instructions with one form, and for the byte and halfword loads and s
 register. The form is one of `imm`, `sreg` (shifted register), `ereg` (extended register), `reg` or `none`; for loads
 and stores it is the addressing form: `uoff` (unsigned scaled offset), `pre`, `post`, `unsc` (unscaled, the
 `LDUR`/`STUR` family, reported under the `LDR`/`STR` name), `lit` (PC-relative literal), `off` (pair signed offset),
-`base` (`LDAR`/`STLR`), or `reg-lsl`, `reg-uxtw`, `reg-sxtw`, `reg-sxtx` for a register offset, with `-s` appended
+`base` (`LDAR`/`STLR`, and since 031 the exclusives, `CAS` and the LSE operations), `tpidr` (031: `MRS`/`MSR` of
+`TPIDR_EL0`), or `reg-lsl`, `reg-uxtw`, `reg-sxtw`, `reg-sxtx` for a register offset, with `-s` appended
 when the `S` bit (scale) is set. Floating-point and vector instructions use other widths and forms, listed under
 "Floating point and vectors". Then (ticket 028) `entries: <n> of <m> words`, the words that get a `case` (see
 "Entry points (028)"), and `functions kept whole: <k>`, the functions whose every word is an entry because they hold
@@ -214,12 +217,16 @@ Both the 32-bit `W` and the 64-bit `X` forms are supported wherever both exist. 
     with an unsigned scaled offset, pre-index, post-index, a register offset (`LSL`, `UXTW`, `SXTW`, `SXTX`, scaled by
     the access size when `S` is set) and the unscaled `LDUR` family. `LDR` (`W`, `X`) and `LDRSW` also as literals.
   - `LDP` and `STP` (`W` and `X`) and `LDPSW`: signed offset, pre-index and post-index.
-  - `LDAR`, `LDARB`, `LDARH`, `STLR`, `STLRB`, `STLRH` as plain loads and stores (the guest has one thread).
+  - `LDAR`, `LDARB`, `LDARH`, `STLR`, `STLRB`, `STLRH` as plain loads and stores in a program without threads; in a
+    threaded program (ticket 031) as acquire loads and release stores.
+  - Ticket 031 (see "Threads (031)"): the exclusives `LDXR`, `LDAXR`, `STXR`, `STLXR` (`B`, `H`, `W`, `X`), `CAS`
+    with its `A`/`L` variants and sizes, the LSE operations `LDADD`, `LDCLR`, `LDEOR`, `LDSET` and `SWP` (and the
+    `ST<op>` aliases) with their `A`/`L` variants and sizes, `DMB`, and `MRS`/`MSR` of `TPIDR_EL0`.
   - `PRFM` and `PRFUM` (immediate, register, literal and unscaled) as no-ops: they never access memory, so a
     prefetch of a bad address does nothing.
   - The FP and SIMD registers' loads and stores: see "Floating point and vectors".
-  - Unsupported (`rt_unsupported`): exclusives and atomics (`LDXR`, `STXR`,
-    `CAS`, `LDADD` and every word with bit 21 set in the single-register class, except the register offset),
+  - Unsupported (`rt_unsupported`): the exclusive and compare-and-swap pairs (`LDXP`, `STXP`, `CASP`), the LSE
+    `LDSMAX`, `LDSMIN`, `LDUMAX`, `LDUMIN`, `CLREX`, `DSB`, `ISB`,
     `LDRAA`/`LDRAB`, `LDLAR`/`STLLR`, `LDAPR`, `LDAPUR`; the unprivileged `LDTR` and the general-register non-temporal
     `LDNP`/`STNP` forms; `STGP` and pair `opc=11`; single-register `size=10/11` with `opc=11`, and `PRFM`'s encoding with pre- or
     post-index; a register offset with `option<1> == 0`; `LDAR`/`STLR` whose `Rs` or `Rt2` field is not all ones; and
@@ -453,8 +460,8 @@ up to 64 KiB, then the 64 KiB gap and the 1 MiB stack, all inside the 192 MiB li
 with `argc` = 1 and `argv` = `{"prog", NULL}` in guest memory, SP 16-byte aligned and x30 set to `RT_RET_MAIN`, an
 address no code has. Reaching it ends the dispatch loop, and `main`'s result goes to `exit`: host `stdout` and
 `stderr` are flushed and the process exits with the low 8 bits. A nested run of the loop (a `qsort` comparator)
-returns at another such address, `RT_RET_NESTED`. Constructors, destructors, `atexit` and thread-local storage are
-not supported.
+returns at another such address, `RT_RET_NESTED`. Constructors, destructors and `atexit` are not supported;
+thread-local storage is, since ticket 031 (see "Threads (031)").
 
 **Data.** The segments go into the generated C as runs of non-zero bytes over a zeroed arena (`rt_bytes`; runs closer
 than 8 zero bytes are joined). Bytes the program cannot need are left out (zero): every executable section's bytes
@@ -532,8 +539,37 @@ qsort
 exit
 itoa
 __errno_location
+pthread_create
+pthread_join
+pthread_exit
+pthread_self
+pthread_once
+pthread_mutex_init
+pthread_mutex_lock
+pthread_mutex_unlock
+pthread_mutex_destroy
+pthread_mutexattr_init
+pthread_mutexattr_settype
+pthread_mutexattr_destroy
+pthread_cond_init
+pthread_cond_wait
+pthread_cond_signal
+pthread_cond_broadcast
+pthread_cond_destroy
+pthread_key_create
+pthread_key_delete
+pthread_getspecific
+pthread_setspecific
+sem_init
+sem_wait
+sem_post
+sem_getvalue
+sem_destroy
+sched_yield
 ```
 <!-- /lib-list -->
+
+The names from `pthread_create` on are the thread wrappers (ticket 031): see "Threads (031)".
 
 **Arguments and results.** A wrapper follows AAPCS64: arguments in x0 to x7 (and v0 to v7 for FP), the rest on the
 stack in 8-byte slots from SP; the result in x0. It returns to x30, like a `RET`, and changes no guest register but x0
@@ -579,7 +615,8 @@ not fit returns NULL and sets the guest `errno` to `ENOMEM` (12). A `free` of a 
 36, as glibc 2.39 does them for C11 programs: no `0b` prefix; `"0x"` with no hex digit converts the `0` and leaves
 `*endptr` at the `x`). `strtol` and `strtoul` write `*endptr` as a little-endian guest pointer and set the guest
 `errno` to `ERANGE` (34) on overflow, or `EINVAL` (22) for a bad base; `atoi` is `(int) strtol(s, NULL, 10)` as in
-glibc. `__errno_location` returns the address of one guest word at the start of the heap. `qsort` is the runtime's
+glibc. `__errno_location` returns the address of the calling thread's errno word: for the main thread, one guest
+word at the start of the heap (ticket 031: see "Threads (031)" for the others). `qsort` is the runtime's
 own merge sort that follows glibc 2.39's `msort`: top-down, `n1 = n / 2`, the left element taken when the comparator
 returns <= 0, the merged run copied back through a temporary heap block. So equal keys keep glibc's order and the
 comparator is called with the same pairs in the same order (newlib's quicksort would differ). Each comparison is a
@@ -884,6 +921,178 @@ GCC moves between words follows its source line. The path through a hot loop, co
 disassembly, is the check on both (see docs/assessment.md, "After 028"). Instructions with no guest word and no
 chunk prologue line are `unassigned`; the tool fails if their weighted share is above 5% in either attribution.
 
+## Threads (031)
+
+Ticket 031 lets a translated C library program start threads and synchronise them: `pthread_create` and `join`,
+mutexes (normal and recursive), condition variables, semaphores, `pthread_once`, thread-specific keys, atomics (the
+exclusives and the LSE forms), `DMB` and `__thread` variables. It runs on the hosts' POSIX threads, in the host and
+big-endian lanes. The PS3 thread backend (PSL1GHT's `sysThread*`), libnx's thread calls and RPCS3 runs are a later
+ticket.
+
+**Building.** A threaded program is built with the C library programs' flags plus `-pthread -mno-outline-atomics`,
+and with `-march=armv8.1-a` as well for the LSE forms:
+
+```sh
+F="-std=c11 -O2 -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0 -fno-stack-protector -mbranch-protection=none -fno-pic -fno-tree-vectorize"
+aarch64-linux-gnu-gcc $F -pthread -mno-outline-atomics [-march=armv8.1-a] -c -o prog.o prog.c
+aarch64-linux-gnu-gcc -static -no-pie -pthread -Wl,--build-id=none -Wl,-Map=prog.map -o prog.elf prog.o
+python3 translator/recomp.py prog.elf prog-out.c --map prog.map
+```
+
+Without `-mno-outline-atomics`, GCC 13 calls libgcc's helpers for every atomic (`__aarch64_cas8_acq_rel`,
+`__aarch64_ldadd8_relax`, ...), which pick exclusives or LSE at run time; they are library functions not on the
+wrapper list. The flag makes the atomics inline instructions. With `_GNU_SOURCE`, glibc 2.39's headers rename
+`strtol` to `__isoc23_strtol` (not on the list); the test program defines `_GNU_SOURCE` (for
+`PTHREAD_RECURSIVE_MUTEX_INITIALIZER_NP`), so it calls no `strto*` function.
+
+**The survey.** The scope is what `tests/translator/libsrc/cthreads.c` needs, built both ways (`recomp.py --stats`
+with `--map`, and `aarch64-linux-gnu-objdump -d` of the object; the library calls from its `R_AARCH64_CALL26` and
+`JUMP26` relocations):
+
+- Exclusives build: `LDXR` (`W`, `X`), `LDAXR` (`W`, `X`, `B`, `H`), `STXR` (`W`, `X`), `STLXR` (`W`, `X`, `B`,
+  `H`), `LDAR` (`W`), `LDARB`, `STLR` (`W`), `DMB ISH`, `DMB ISHLD`, `MRS x, TPIDR_EL0`.
+- LSE build: `CASAL`, `CASALB`, `LDADD` (`W`, `X`), `LDADDAL` (`W`), `LDADDALH`, `LDCLRA`, `LDEORAL`, `LDSETL`,
+  `SWPAL` (`X`), `LDAR` (`W`), `LDARB`, `STLR` (`W`), `DMB ISH`, `DMB ISHLD`, `MRS x, TPIDR_EL0`.
+- Library calls (both builds): `pthread_create`, `pthread_join`, `pthread_exit`, `pthread_self`, `pthread_once`,
+  `pthread_mutex_init`, `_lock`, `_unlock`, `_destroy`, `pthread_mutexattr_init`, `_settype`, `_destroy`,
+  `pthread_cond_init`, `_wait`, `_signal`, `_broadcast`, `_destroy`, `pthread_key_create`, `_delete`,
+  `pthread_getspecific`, `pthread_setspecific`, `sem_init`, `sem_wait`, `sem_post`, `sem_getvalue`, `sem_destroy`,
+  `sched_yield`, and 023's `malloc`, `free`, `printf`, `__errno_location`. `pthread_equal` is inline in glibc's
+  header, so it is not a call.
+
+The translator implements each instruction family it found for every size and acquire/release variant (one code
+path each); `CLREX`, `DSB`, `ISB`, the pairs (`LDXP`, `STXP`, `CASP`), `LDAPR` and the LSE `MAX`/`MIN` forms were not
+found and stay unsupported. The wrappers are exactly the calls above (`--lib-list` prints them after
+`__errno_location`); `pthread_detach`, `pthread_mutex_trylock`, `pthread_cond_timedwait`, `sem_trywait`,
+`nanosleep`, `usleep` and the others still stop translation as library functions that are not replaced.
+
+**Threaded programs and RT_THREADS.** A program that calls any thread wrapper is threaded. The thread wrappers are
+for C library (`--map`) programs only: they follow glibc's object layouts, so a libnx (`--nx-map`) program's thread
+calls (newlib's) still stop translation as library functions that are not replaced. Its generated C starts
+with `#if !defined(RT_THREADS)` / `#error`, so the program that includes the runtime must define `RT_THREADS` before
+`#include "translator/runtime/runtime.c"` (the lane tests' `main.c`, which `regenerate.sh` writes, does). Only then
+does `runtime.c` define `_XOPEN_SOURCE 700` (the POSIX declarations under `-std=c11`) and compile the thread layer
+(`thread.h`, `thread.c`) and the wrappers (`pthread.c`), and lock the C library wrappers' shared state. Without
+`RT_THREADS` the runtime compiles as before, so `apps/breakout` and `apps/nxhello` (built with `ppu-gcc`) are
+unchanged. The generated C of a program without threads is unchanged too: the thread wrappers' indirect-branch stubs
+(glibc's own code has `pthread_mutex_lock` and others) are left out of it, `LDAR`/`STLR` stay plain, and there are no
+loop barriers.
+
+**Guest threads.** Each guest thread has its own `guest_cpu` (registers, flags, vector registers, `tpidr` =
+`TPIDR_EL0` and the exclusive monitor `excl`) and runs the dispatch loop on its own host thread. `pthread_create`
+(attributes must be NULL, or it stops) takes a 256 KiB stack from the 32 MiB guest heap and, when the program has
+TLS, a thread-local block; it returns `EAGAIN` when the heap has no room or the host cannot start a thread. The new
+CPU has x0 = the argument, SP 16 bytes below the stack's top (the 4 bytes at SP are the thread's errno word, an `int`), x30 =
+`RT_RET_THREAD` (`0xfffffffffffff020`, an address no code has) and PC = the start routine. Reaching `RT_RET_THREAD`
+ends the thread with x0 as its result; `pthread_exit` unwinds the host thread (`longjmp`) from any depth, nested runs
+included. Then the key destructors run (as nested runs, up to 4 rounds, as glibc), and the stack and the TLS block go
+back to the heap. The guest's `pthread_t` is a small number: 1 for the main thread, then 2, 3, ... in creation order;
+`pthread_create` writes it before the thread starts. `pthread_join` waits for the host thread and frees the record
+(`ESRCH` for an unknown thread, `EDEADLK` for itself or the main thread). `exit` from any thread ends the process,
+and `main` returning ends it whatever the other threads are doing, as on Linux.
+
+**Synchronisation objects.** A guest `pthread_mutex_t`, `pthread_cond_t` or `sem_t` is guest memory, 8-byte aligned.
+The runtime keeps a host object per guest address (a hash table under one lock), made on first use, so zeroed
+statics (`PTHREAD_MUTEX_INITIALIZER`, `PTHREAD_COND_INITIALIZER`) work, and removed by `destroy` (and by an `init` over
+an address already used). A mutex's type is glibc's `__kind`, the `int` at offset 16, read on first use, so
+`PTHREAD_RECURSIVE_MUTEX_INITIALIZER_NP` works; `pthread_mutex_init` writes it from the attribute (whose first `int`
+holds the type that `pthread_mutexattr_settype` stores). Types 0 (normal) and 3 (adaptive, run as normal) and 1
+(recursive) are supported; error-checking (2) stops. A recursive mutex counts its owner's locks; a normal one relocked
+by its owner deadlocks, as glibc's does. `pthread_cond_wait` releases and retakes the host mutex with the guest
+mutex's owner and depth. Condition attributes must be NULL. A semaphore is a host mutex, condition variable and count
+(`pshared` is ignored: one process); `sem_*` return 0 or -1 with errno. `pthread_once` keeps 0 (not run), 1 (running)
+or 2 (done) in the guest's `int` and runs the routine as a nested run in the calling thread; others wait until it is
+done. Keys are indexes 0 to 127 (`EAGAIN` beyond); a key's values are per thread, under a sequence number, so a
+value set under a deleted key is not seen under a new one. `sched_yield` yields the host thread.
+
+**Per-thread runtime state.** errno is per thread: `__errno_location` returns the calling thread's word (the main
+thread's at the heap's start, another's at its stack's top), and the wrappers that set errno set the calling
+thread's. The heap allocator runs under one lock; every output wrapper (the `printf` family, `puts`, `putchar`, `fputs`,
+`fputc`, `fwrite`, `fflush`) writes under another, so one call's output is never split by another thread's and the
+output hook (025) is never entered by two threads at once. `printf`'s digit buffer is per call. The dispatch loop, nested runs and
+the translated chunks keep no static state.
+
+**The host thread layer.** `thread.h` is everything the runtime needs from the platform: plain mutexes, condition
+variables, start and join of a host thread, yield, and one pointer per host thread (the guest thread it runs).
+`thread.c` implements it on POSIX threads; the PS3 backend will replace the two files.
+
+**Atomics.** Every atomic access must be naturally aligned, or the program stops with `recomp: unaligned atomic
+access to 0x<addr> at 0x<pc>` (exit 3). The arena is `calloc`'d at a page-aligned guest base, so an aligned guest
+address is an aligned host address, and each atomic is a host `__atomic` builtin of the same size on the guest bytes
+(1, 2, 4 and 8 bytes are lock-free on both lanes' targets, so no `libatomic`).
+
+- `LDXR` reads the bytes atomically and records the address, the size and the raw bytes (as the host holds them, not
+  swapped) in the CPU's monitor. `STXR` succeeds (status 0) only if the monitor holds the same address and size, by
+  an atomic compare-and-swap of the recorded raw bytes with the new value's guest bytes; any `STXR` clears the
+  monitor. This is the usual emulation: a value changed and changed back between the two (ABA) does not make the
+  `STXR` fail, as it would on hardware. That does not break the compare-and-swap loops compilers emit, but code that
+  relies on a store by another CPU always clearing the monitor is not supported.
+- `CAS` compares and swaps raw bytes (the comparison value converted to guest bytes), so it needs no loop on either
+  byte order. `SWP` is an atomic exchange. `LDCLR`, `LDEOR` and `LDSET` are atomic AND NOT, XOR and OR, which work on
+  raw bytes in any byte order. `LDADD` is an atomic add on a little-endian host and a compare-and-swap loop on a
+  big-endian one (a carry crosses bytes).
+
+The memory orders:
+
+| Guest | Host |
+|---|---|
+| `DMB` with an `LD` option (`ISHLD`, ...) | `__atomic_thread_fence(__ATOMIC_ACQUIRE)` |
+| `DMB` with an `ST` option (`ISHST`, ...) | `__atomic_thread_fence(__ATOMIC_RELEASE)` |
+| `DMB` with any other option (`ISH`, `SY`, ...) | `__atomic_thread_fence(__ATOMIC_SEQ_CST)` |
+| `LDAR` / `STLR` (threaded programs) | seq_cst load / seq_cst store |
+| `LDXR` / `LDAXR` | relaxed / seq_cst load |
+| `STXR` / `STLXR` | relaxed / seq_cst compare-and-swap (a failed one relaxed) |
+| LSE forms | by variant: none relaxed, `A` acquire, `L` and `AL` seq_cst; a failed `CAS`/`CASL` relaxed, a failed `CASA`/`CASAL` acquire |
+
+Why seq_cst and not C's release and acquire: AArch64's acquire and release are RCsc. A store-release (`STLR`, the
+release half of `STLXR` or of an `L`/`AL` form) followed in program order by a load-acquire (`LDAR`, `LDAXR`, an
+`A` form) is never reordered, and GCC's `seq_cst` atomics are exactly those bare instructions, with no `DMB`. C's
+release and acquire are RCpc: they let the load pass the store (x86-64's store buffer does so for plain `mov`s, and
+PowerPC's `lwsync` never orders a store before a load). So every release form is mapped to `__ATOMIC_SEQ_CST`; an
+acquire-only form needs nothing more than acquire. `cthreads` has a store-buffering case (`x = 1; r0 = y` against
+`y = 1; r1 = x`, 2,000 rounds) that counts the outcome r0 = r1 = old, which this ordering forbids. The count is
+not in the expected output: `qemu-aarch64` 8.2 itself (on an x86-64 host) showed the forbidden outcome once in
+2,000 rounds of the exclusives build, while the translated program showed none on either lane. So the test prints
+only that the rounds ran, and states the intent more than it tests it; built with `-DCTHREADS_SB_REPORT` it prints
+the count, which the PS3 backend ticket should check on a real PPU.
+
+Neither lane can show a missing fence: both run on x86-64, and `qemu-ppc64` on an x86-64 host is in effect TSO, so
+PowerPC's weaker ordering is not exercised. A check of the mapping on a real PPU belongs to the PS3 backend ticket.
+
+**Plain loads in loops.** A guest `volatile` or relaxed-atomic load is a plain `LDR`, which becomes a non-volatile
+`memcpy` load in C; with the guest registers in C locals (028), GCC could hoist it out of a loop with no call and no
+store, and a spin-wait on a flag another thread sets would never end. So in a threaded program the generated C puts
+`__atomic_signal_fence(__ATOMIC_SEQ_CST)` (a compiler barrier, no instruction) at every backward-branch target inside
+a chunk: each turn of a loop reads guest memory again. A loop that leaves the chunk goes through the dispatch loop,
+a function call, which also reads memory again. (GCC 13 at `-O2` did not hoist the test's spin loop even without the
+barrier; the barrier makes it a guarantee, not a property of one compiler version.)
+
+**Thread-local storage.** `MRS`/`MSR` of `TPIDR_EL0` read and write the CPU's `tpidr` (in a libnx program they stay
+unsupported: it gets no TLS block, and libnx's thread calls are not wrapped). When the program's code uses
+`TPIDR_EL0` and the ELF has a `PT_TLS` segment, the generated C has a `rt_tls` with its address, file size, memory
+size and alignment, and `main` calls `rt_set_tls` before `rt_start`. Each thread, the main one included, then gets a
+block from the guest heap laid out as AArch64's variant 1, which the linker's local-exec offsets
+(`add xN, xN, #:tprel_hi12:v` / `#:tprel_lo12_nc:v`) assume: TP points to a 16-byte thread control block (zeros), the
+TLS block starts at TP + `align_up(16, p_align)`, and TP is aligned to `max(16, p_align)`. The `.tdata` bytes are
+copied from the image (023's data writer keeps them: they are in a `PT_LOAD` segment) and the `.tbss` bytes are zeroed
+in each block only, never at their link address, which overlaps the sections after `.tdata`. A thread's block is
+freed when it ends. glibc's own TLS (in the same segment) is laid out too, but no translated code touches it. A
+libnx program's `PT_TLS` is still refused (024).
+
+**Limits.**
+- Not supported: signals, `fork`, cancellation, `pthread_kill`, real-time scheduling, robust, process-shared or
+  error-checking mutexes, thread attributes (stack size, detached state), `pthread_detach`, timed waits, and
+  `pthread_exit` from the main thread (it stops).
+- A guest mutex, condition variable or semaphore freed and its memory reused without `destroy` keeps its old host
+  object: its type and state can be stale. Objects must be 8-byte aligned.
+- `--count` counters are not thread-safe: count single-threaded programs only.
+- The exclusive monitor's ABA case above; `LDXR`/`STXR` to different addresses or sizes make the `STXR` fail (the
+  architecture allows either).
+- A nested run (a `qsort` comparator, a `pthread_once` routine, a key destructor) runs on the calling thread's
+  stack below its SP.
+- glibc's own internal locking (`stdio`, `malloc`) is not run: the runtime's wrappers lock instead.
+- Thread stacks are fixed at 256 KiB, from the 32 MiB heap, which bounds the number of live threads (about 120).
+
 ## System calls
 
 `SVC #0` at address `addr` calls `rt_syscall(cpu, addr)`. The number is in `x8`:
@@ -994,7 +1203,16 @@ chunk prologue line are `unassigned`; the tool fails if their weighted share is 
   - `cexit` (checks only): stdout, `fflush`, two lines on `stderr` (one through `fwrite`), `exit(3)` from a nested
     function; its stdout, stderr and status must match `qemu-aarch64`'s. `err_lib` calls `fopen` (translation stops
     with exit 2), `err_fmt` prints with `%a` and `err_free` frees a pointer into a block (both stop with exit 3).
-  - Together the three lane programs call every name on the wrapper list.
+  - Together the three lane programs call every name on the wrapper list before the thread wrappers.
+  - `cthreads` (ticket 031; built as `cthreads` with exclusives and `cthreads_lse` with `-march=armv8.1-a`, see
+    "Threads (031)"): 4 threads × 100,000 atomic increments of 64- and 16-bit counters, a 32-bit compare-and-swap
+    loop and an 8-bit one, exchange, OR, AND NOT and XOR; a sum under a mutex with heap blocks in each thread; a
+    producer and consumer with two condition variables; a semaphore hand-off; `pthread_once`; recursive mutexes made
+    by `pthread_mutexattr_settype` and by `PTHREAD_RECURSIVE_MUTEX_INITIALIZER_NP`; a key with a destructor;
+    `.tdata` and `.tbss` `__thread` variables read and then written by each thread; per-thread errno (a failed
+    `malloc` and the thread's own value); `pthread_self`; `pthread_exit`; thread results; a spin-wait on
+    `volatile` flags with fences; and a store-buffering count (round 2 of 031). It prints only totals after the joins and per-thread checks, so `qemu-aarch64`'s
+    output is the expected output on every lane, whatever the scheduling. Its lane tests define `RT_THREADS`.
 - `tests/host/xlat_entry` (ticket 028) checks the entry points with a program `gen.py` writes in Python; see "Entry
   points (028)". It is not made by `regenerate.sh` and needs no cross tools.
 - The host and big-endian lanes build and run the `xlat_*` tests, so the translation runs on a little-endian and a
@@ -1016,11 +1234,10 @@ chunk prologue line are `unassigned`; the tool fails if their weighted share is 
   jumps to it stops with `no code at 0x...` instead of running.
 
 - Floating point only in single and double precision with FPCR = 0 and no exception flags; vectors only on the
-  list (see "Floating point and vectors"). No threads, signals, exclusives or atomics, no memory permissions and no
-  self-modifying code.
-- C library programs (see "C library"): static, glibc, only the 34 functions on the wrapper list, only `stdout` and
-  `stderr`; no `vprintf` or other `va_list` functions, `scanf`, files, locale, threads, TLS, signals, constructors or
-  `atexit`. 128-bit floating point is done by `libgcc` functions, which are library calls not on the list.
+  list (see "Floating point and vectors"). No signals, no memory permissions and no self-modifying code. Threads,
+  atomics and TLS only as "Threads (031)" says, with its limits.
+- C library programs (see "C library"): static, glibc, only the functions on the wrapper list, only `stdout` and
+  `stderr`; no `vprintf` or other `va_list` functions, `scanf`, files, locale, signals, constructors or `atexit`. 128-bit floating point is done by `libgcc` functions, which are library calls not on the list.
   `qsort` needs a heap block as big as the array. The heap is 32 MiB and its addresses are not glibc's. Matching the
   PS3's newlib `printf` output (`%g`, NaN spelling) is ticket 025's to check.
 - Before ticket 028 every word was a `switch` case and a label, so GCC could not keep values in registers across
@@ -1042,8 +1259,9 @@ chunk prologue line are `unassigned`; the tool fails if their weighted share is 
   `SP` forms such as `PACIASP` and `AUTIASP`) are unsupported: under `qemu-aarch64`'s default CPU they change x17 or
   x30, or kill the program on a bad pointer, so a no-op would be silently wrong. Other hints, `BTI` included, run as
   no-ops. The cross GCC here does not turn on branch protection by default.
-- `LDAR` and `STLR` work at any alignment here, as every access does. On hardware without FEAT_LSE2 an unaligned
-  one faults, so a program that relies on that fault behaves differently.
+- `LDAR` and `STLR` work at any alignment in a program without threads, as every access does. On hardware without
+  FEAT_LSE2 an unaligned one faults, so a program that relies on that fault behaves differently. In a threaded
+  program they, like every atomic, must be naturally aligned (see "Threads (031)").
 - `SMULH` and `UMULH` with an `Ra` field other than 31 (a should-be-one field) are unsupported.
 - `write` cuts the fd to 32 bits as Linux does. Its errors are simplified: a failing host write gives the guest -5
   (`EIO`), and a zero-length write returns 0 before the fd is checked; Linux would give -9 (`EBADF`) in both cases.

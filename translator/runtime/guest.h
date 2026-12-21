@@ -28,11 +28,23 @@
  * nf, zf, cf and vf are the NZCV flags, each 0 or 1. v[n][0] holds bits 0 to 63 of FP and SIMD register n, v[n][1]
  * bits 64 to 127; element i of e bits sits at bit i*e. Elements are read and written with shifts and masks, never
  * through a byte view, so the layout is the same on both byte orders. */
+/* The exclusive monitor of one CPU (ticket 031): LDXR records the address, the size and the raw guest bytes it read
+ * (as the host holds them, before any byte swap); STXR succeeds only for the same address and size, by an atomic
+ * compare-and-swap of those bytes, and clears it. */
+typedef struct {
+  uint64_t addr, raw;
+  uint32_t size, valid;
+} g_monitor;
+
+/* tpidr is TPIDR_EL0 (ticket 031), the thread pointer; excl the exclusive monitor. Each guest thread has its own
+ * guest_cpu. */
 typedef struct {
   uint64_t x[32];
   uint64_t sp, pc;
   uint32_t nf, zf, cf, vf;
   uint64_t v[32][2];
+  uint64_t tpidr;
+  g_monitor excl;
 } guest_cpu;
 
 /* One PT_LOAD segment of the guest program: memsz bytes at guest address addr, the first filesz from data. */
@@ -93,6 +105,16 @@ typedef struct {
  * ends one nested run of the dispatch loop (a qsort comparator returned). */
 #define RT_RET_MAIN UINT64_C(0xfffffffffffff000)
 #define RT_RET_NESTED UINT64_C(0xfffffffffffff010)
+/* (031) Reaching RT_RET_THREAD ends a guest thread: its start routine returned, with the result in x0. */
+#define RT_RET_THREAD UINT64_C(0xfffffffffffff020)
+
+/* (031) A program's PT_TLS segment: filesz bytes of initial values at guest address addr, memsz bytes in all, aligned
+ * to align. rt_set_tls, called before rt_start, makes every thread (the main one too) get a block made from it, with
+ * TPIDR_EL0 pointing to it (docs/translator.md, "Threads (031)"). */
+typedef struct {
+  uint64_t addr, filesz, memsz, align;
+} rt_tls;
+void rt_set_tls(const rt_tls *tls);
 
 /* Builds the arena with a 32 MiB heap between the segments and the stack, then calls main(1, {"prog", NULL}) with
  * x30 = RT_RET_MAIN, and exits with main's result. */
@@ -136,6 +158,36 @@ void rt_c_qsort(guest_cpu *cpu, uint64_t at);
 void rt_c_itoa(guest_cpu *cpu, uint64_t at); /* ticket 026 */
 _Noreturn void rt_c_exit(guest_cpu *cpu, uint64_t at);
 void rt_c_errno_location(guest_cpu *cpu, uint64_t at);
+
+/* The thread wrappers (ticket 031; docs/translator.md, "Threads (031)"): defined only when runtime.c is built with
+ * RT_THREADS, which a threaded program's generated C requires. */
+void rt_c_pthread_create(guest_cpu *cpu, uint64_t at);
+void rt_c_pthread_join(guest_cpu *cpu, uint64_t at);
+_Noreturn void rt_c_pthread_exit(guest_cpu *cpu, uint64_t at);
+void rt_c_pthread_self(guest_cpu *cpu, uint64_t at);
+void rt_c_pthread_once(guest_cpu *cpu, uint64_t at);
+void rt_c_pthread_mutex_init(guest_cpu *cpu, uint64_t at);
+void rt_c_pthread_mutex_lock(guest_cpu *cpu, uint64_t at);
+void rt_c_pthread_mutex_unlock(guest_cpu *cpu, uint64_t at);
+void rt_c_pthread_mutex_destroy(guest_cpu *cpu, uint64_t at);
+void rt_c_pthread_mutexattr_init(guest_cpu *cpu, uint64_t at);
+void rt_c_pthread_mutexattr_settype(guest_cpu *cpu, uint64_t at);
+void rt_c_pthread_mutexattr_destroy(guest_cpu *cpu, uint64_t at);
+void rt_c_pthread_cond_init(guest_cpu *cpu, uint64_t at);
+void rt_c_pthread_cond_wait(guest_cpu *cpu, uint64_t at);
+void rt_c_pthread_cond_signal(guest_cpu *cpu, uint64_t at);
+void rt_c_pthread_cond_broadcast(guest_cpu *cpu, uint64_t at);
+void rt_c_pthread_cond_destroy(guest_cpu *cpu, uint64_t at);
+void rt_c_pthread_key_create(guest_cpu *cpu, uint64_t at);
+void rt_c_pthread_key_delete(guest_cpu *cpu, uint64_t at);
+void rt_c_pthread_getspecific(guest_cpu *cpu, uint64_t at);
+void rt_c_pthread_setspecific(guest_cpu *cpu, uint64_t at);
+void rt_c_sem_init(guest_cpu *cpu, uint64_t at);
+void rt_c_sem_wait(guest_cpu *cpu, uint64_t at);
+void rt_c_sem_post(guest_cpu *cpu, uint64_t at);
+void rt_c_sem_getvalue(guest_cpu *cpu, uint64_t at);
+void rt_c_sem_destroy(guest_cpu *cpu, uint64_t at);
+void rt_c_sched_yield(guest_cpu *cpu, uint64_t at);
 
 /* ---- libnx by symbol (ticket 024; docs/translator.md, "libnx programs (024)"). A libnx program translated with
  * --nx-map also starts through rt_start: its rt_program's main_addr is a generated entry that sets x0 = x1 = 0 and
@@ -274,6 +326,132 @@ G_INLINE void g_st64m(unsigned char *mem, uint64_t lo, uint64_t size, uint64_t a
   v = G_LE64(v);
   memcpy(g_atm(mem, lo, size, addr, 8, pc), &v, 8);
 }
+
+/* ---- Atomics (ticket 031; docs/translator.md, "Threads (031)"). Each works on naturally aligned guest bytes (a
+ * misaligned address stops through rt_bad_atomic) with a host atomic of the same size. The arena is calloc'd at a
+ * page-aligned guest address, so an aligned guest address is an aligned host address. Values are converted between
+ * the guest's little-endian bytes and host values with G_LE*; a compare-and-swap compares raw bytes, so it needs no
+ * conversion of what it reads, and AND, OR and XOR work on raw bytes in any byte order; only LDADD needs a
+ * compare-and-swap loop on a big-endian host. mo is the memory order (__ATOMIC_*), mof that of a failed
+ * compare-and-swap. */
+_Noreturn void rt_bad_atomic(uint64_t addr, uint64_t pc);
+
+typedef uint8_t __attribute__((may_alias)) g_a8;
+typedef uint16_t __attribute__((may_alias)) g_a16;
+typedef uint32_t __attribute__((may_alias)) g_a32;
+typedef uint64_t __attribute__((may_alias)) g_a64;
+#define G_LE8(v) (v)
+
+G_INLINE unsigned char *g_atomic_at(unsigned char *mem, uint64_t lo, uint64_t size, uint64_t addr, uint64_t len,
+                                    uint64_t pc)
+{
+  if (addr & (len - 1))
+    rt_bad_atomic(addr, pc);
+  return g_atm(mem, lo, size, addr, len, pc);
+}
+
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+#define G_FETCH_ADD(N, T, p, v, mo)                                                                                   \
+  ({                                                                                                                  \
+    T o_ = __atomic_load_n(p, __ATOMIC_RELAXED), n_;                                                                  \
+    do                                                                                                                \
+      n_ = (T)G_LE##N((T)((T)G_LE##N(o_) + (T)(v)));                                                                  \
+    while (!__atomic_compare_exchange_n(p, &o_, n_, 1, mo, __ATOMIC_RELAXED));                                        \
+    o_;                                                                                                               \
+  })
+#else
+#define G_FETCH_ADD(N, T, p, v, mo) __atomic_fetch_add(p, (T)(v), mo)
+#endif
+
+#define G_ATOMICS(N)                                                                                                  \
+  G_INLINE uint64_t g_ldar##N(unsigned char *mem, uint64_t lo, uint64_t size, uint64_t addr, int mo, uint64_t pc)     \
+  {                                                                                                                   \
+    g_a##N *p = (g_a##N *)(void *)g_atomic_at(mem, lo, size, addr, N / 8, pc);                                        \
+    uint##N##_t r = __atomic_load_n(p, mo);                                                                           \
+    return (uint##N##_t)G_LE##N(r);                                                                                   \
+  }                                                                                                                   \
+  G_INLINE void g_stlr##N(unsigned char *mem, uint64_t lo, uint64_t size, uint64_t addr, uint64_t v, int mo,          \
+                          uint64_t pc)                                                                                \
+  {                                                                                                                   \
+    g_a##N *p = (g_a##N *)(void *)g_atomic_at(mem, lo, size, addr, N / 8, pc);                                        \
+    uint##N##_t x = (uint##N##_t)v;                                                                                   \
+    __atomic_store_n(p, (uint##N##_t)G_LE##N(x), mo);                                                                 \
+  }                                                                                                                   \
+  G_INLINE uint64_t g_ldx##N(g_monitor *m, unsigned char *mem, uint64_t lo, uint64_t size, uint64_t addr, int mo,     \
+                             uint64_t pc)                                                                             \
+  {                                                                                                                   \
+    g_a##N *p = (g_a##N *)(void *)g_atomic_at(mem, lo, size, addr, N / 8, pc);                                        \
+    uint##N##_t r = __atomic_load_n(p, mo);                                                                           \
+    m->addr = addr;                                                                                                   \
+    m->raw = r;                                                                                                       \
+    m->size = N / 8;                                                                                                  \
+    m->valid = 1;                                                                                                     \
+    return (uint##N##_t)G_LE##N(r);                                                                                   \
+  }                                                                                                                   \
+  G_INLINE uint64_t g_stx##N(g_monitor *m, unsigned char *mem, uint64_t lo, uint64_t size, uint64_t addr, uint64_t v, \
+                             int mo, uint64_t pc)                                                                     \
+  {                                                                                                                   \
+    g_a##N *p = (g_a##N *)(void *)g_atomic_at(mem, lo, size, addr, N / 8, pc);                                        \
+    uint##N##_t e = (uint##N##_t)m->raw, x = (uint##N##_t)v;                                                          \
+    int same = m->valid && m->addr == addr && m->size == N / 8;                                                       \
+    m->valid = 0;                                                                                                     \
+    if (!same)                                                                                                        \
+      return 1;                                                                                                       \
+    return !__atomic_compare_exchange_n(p, &e, (uint##N##_t)G_LE##N(x), 0, mo, __ATOMIC_RELAXED);                     \
+  }                                                                                                                   \
+  G_INLINE uint64_t g_cas##N(unsigned char *mem, uint64_t lo, uint64_t size, uint64_t addr, uint64_t cmp, uint64_t v, \
+                             int mo, int mof, uint64_t pc)                                                            \
+  {                                                                                                                   \
+    g_a##N *p = (g_a##N *)(void *)g_atomic_at(mem, lo, size, addr, N / 8, pc);                                        \
+    uint##N##_t e = (uint##N##_t)cmp, x = (uint##N##_t)v;                                                             \
+    e = (uint##N##_t)G_LE##N(e);                                                                                      \
+    __atomic_compare_exchange_n(p, &e, (uint##N##_t)G_LE##N(x), 0, mo, mof);                                          \
+    return (uint##N##_t)G_LE##N(e);                                                                                   \
+  }                                                                                                                   \
+  G_INLINE uint64_t g_swp##N(unsigned char *mem, uint64_t lo, uint64_t size, uint64_t addr, uint64_t v, int mo,       \
+                             uint64_t pc)                                                                             \
+  {                                                                                                                   \
+    g_a##N *p = (g_a##N *)(void *)g_atomic_at(mem, lo, size, addr, N / 8, pc);                                        \
+    uint##N##_t x = (uint##N##_t)v, r;                                                                                \
+    r = __atomic_exchange_n(p, (uint##N##_t)G_LE##N(x), mo);                                                          \
+    return (uint##N##_t)G_LE##N(r);                                                                                   \
+  }                                                                                                                   \
+  G_INLINE uint64_t g_ldadd##N(unsigned char *mem, uint64_t lo, uint64_t size, uint64_t addr, uint64_t v, int mo,     \
+                               uint64_t pc)                                                                           \
+  {                                                                                                                   \
+    g_a##N *p = (g_a##N *)(void *)g_atomic_at(mem, lo, size, addr, N / 8, pc);                                        \
+    uint##N##_t r = G_FETCH_ADD(N, uint##N##_t, p, v, mo);                                                            \
+    return (uint##N##_t)G_LE##N(r);                                                                                   \
+  }                                                                                                                   \
+  G_INLINE uint64_t g_ldclr##N(unsigned char *mem, uint64_t lo, uint64_t size, uint64_t addr, uint64_t v, int mo,     \
+                               uint64_t pc)                                                                           \
+  {                                                                                                                   \
+    g_a##N *p = (g_a##N *)(void *)g_atomic_at(mem, lo, size, addr, N / 8, pc);                                        \
+    uint##N##_t x = (uint##N##_t)~v, r;                                                                               \
+    r = __atomic_fetch_and(p, (uint##N##_t)G_LE##N(x), mo);                                                           \
+    return (uint##N##_t)G_LE##N(r);                                                                                   \
+  }                                                                                                                   \
+  G_INLINE uint64_t g_ldeor##N(unsigned char *mem, uint64_t lo, uint64_t size, uint64_t addr, uint64_t v, int mo,     \
+                               uint64_t pc)                                                                           \
+  {                                                                                                                   \
+    g_a##N *p = (g_a##N *)(void *)g_atomic_at(mem, lo, size, addr, N / 8, pc);                                        \
+    uint##N##_t x = (uint##N##_t)v, r;                                                                                \
+    r = __atomic_fetch_xor(p, (uint##N##_t)G_LE##N(x), mo);                                                           \
+    return (uint##N##_t)G_LE##N(r);                                                                                   \
+  }                                                                                                                   \
+  G_INLINE uint64_t g_ldset##N(unsigned char *mem, uint64_t lo, uint64_t size, uint64_t addr, uint64_t v, int mo,     \
+                               uint64_t pc)                                                                           \
+  {                                                                                                                   \
+    g_a##N *p = (g_a##N *)(void *)g_atomic_at(mem, lo, size, addr, N / 8, pc);                                        \
+    uint##N##_t x = (uint##N##_t)v, r;                                                                                \
+    r = __atomic_fetch_or(p, (uint##N##_t)G_LE##N(x), mo);                                                            \
+    return (uint##N##_t)G_LE##N(r);                                                                                   \
+  }
+
+G_ATOMICS(8)
+G_ATOMICS(16)
+G_ATOMICS(32)
+G_ATOMICS(64)
 
 /* The same accesses on the global arena, for the runtime's wrappers. */
 static inline uint64_t g_ld8(uint64_t addr, uint64_t pc)

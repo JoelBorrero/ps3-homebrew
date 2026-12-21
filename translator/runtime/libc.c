@@ -25,7 +25,25 @@
 #define GUEST_ERANGE 34
 
 static const rt_program *c_prog;
-static uint64_t c_errno_addr;
+static uint64_t c_errno_addr; /* the main thread's errno word */
+static const rt_tls *c_tls;   /* (031) the program's PT_TLS image, or NULL */
+static uint64_t c_tls_new(uint64_t *blk, uint64_t at);
+
+/* Threads (ticket 031): with RT_THREADS the heap is locked, every output wrapper (the printf family, puts, putchar,
+ * fputs, fputc, fwrite, fflush) writes under one lock (so one call's output is never split by another thread's, and
+ * the output hook is never entered by two threads at once), and errno is the calling thread's (pthread.c). Without it these are nothing. */
+#ifdef RT_THREADS
+static rt_th_mutex c_heap_lock = RT_TH_MUTEX_INIT, c_io_lock = RT_TH_MUTEX_INIT;
+#define C_LOCK(m) rt_th_lock(&(m))
+#define C_UNLOCK(m) rt_th_unlock(&(m))
+static uint64_t c_thread_errno(void);
+static void c_threads_start(guest_cpu *cpu);
+#define C_ERRNO_ADDR c_thread_errno()
+#else
+#define C_LOCK(m) ((void)0)
+#define C_UNLOCK(m) ((void)0)
+#define C_ERRNO_ADDR c_errno_addr
+#endif
 /* The heap: blocks of 16 << class bytes, from c_heap_lo up to the bump pointer c_heap_top, below c_heap_end. Freed
  * blocks go on one list per class, linked through their first 8 bytes (guest memory). c_heap_cls holds, for each
  * 16-byte granule, 0 or the class + 1 of the block that starts there, with C_FREE while it is free; so a free of
@@ -91,7 +109,7 @@ static const unsigned char *c_str(uint64_t addr)
 
 static void c_set_errno(uint32_t e)
 {
-  g_st32(c_errno_addr, e, 0);
+  g_st32(C_ERRNO_ADDR, e, 0);
 }
 
 _Noreturn static void c_exit_status(uint64_t status)
@@ -161,6 +179,17 @@ _Noreturn void rt_start(guest_cpu *cpu, const rt_program *prog)
   cpu->x[29] = 0;
   cpu->x[30] = RT_RET_MAIN;
   cpu->pc = prog->main_addr;
+  if (c_tls) {
+    uint64_t blk;
+    cpu->tpidr = c_tls_new(&blk, 0);
+    if (!cpu->tpidr) {
+      fprintf(stderr, "recomp: out of memory for the thread-local block\n");
+      rt_fatal();
+    }
+  }
+#ifdef RT_THREADS
+  c_threads_start(cpu);
+#endif
   c_loop(cpu, RT_RET_MAIN);
   c_exit_status(cpu->x[0]);
 }
@@ -168,7 +197,18 @@ _Noreturn void rt_start(guest_cpu *cpu, const rt_program *prog)
 /* ---- Memory allocation */
 
 /* A block of at least n bytes, 16-byte aligned, or 0 when the heap has no room. */
+static uint64_t c_alloc_locked(uint64_t n, uint64_t at);
+
 static uint64_t c_alloc(uint64_t n, uint64_t at)
+{
+  uint64_t a;
+  C_LOCK(c_heap_lock);
+  a = c_alloc_locked(n, at);
+  C_UNLOCK(c_heap_lock);
+  return a;
+}
+
+static uint64_t c_alloc_locked(uint64_t n, uint64_t at)
 {
   unsigned k = 0;
   uint64_t size = 16, a;
@@ -205,18 +245,51 @@ static uint64_t c_alloc(uint64_t n, uint64_t at)
 /* The class + 1 of the live block that starts at p, or 0. */
 static unsigned c_block(uint64_t p)
 {
-  unsigned c;
-  if (p < c_heap_lo || p >= c_heap_top || (p - c_heap_lo) % 16)
-    return 0;
-  c = c_heap_cls[(p - c_heap_lo) / 16];
-  return (c & C_FREE) ? 0 : c;
+  unsigned c = 0;
+  C_LOCK(c_heap_lock);
+  if (p >= c_heap_lo && p < c_heap_top && (p - c_heap_lo) % 16 == 0) {
+    c = c_heap_cls[(p - c_heap_lo) / 16];
+    if (c & C_FREE)
+      c = 0;
+  }
+  C_UNLOCK(c_heap_lock);
+  return c;
 }
 
 static void c_release(uint64_t p, unsigned cls, uint64_t at)
 {
+  C_LOCK(c_heap_lock);
   g_st64(p, c_free_head[cls - 1], at);
   c_free_head[cls - 1] = p;
   c_heap_cls[(p - c_heap_lo) / 16] = (unsigned char)(C_FREE | cls);
+  C_UNLOCK(c_heap_lock);
+}
+
+/* ---- Thread-local storage (ticket 031): AArch64's variant 1. TP points to a 16-byte thread control block (zero);
+ * the block follows at TP + align_up(16, p_align), as the linker's local-exec offsets assume, with the .tdata bytes
+ * copied from the image and the .tbss bytes zeroed. TP is aligned to max(16, p_align). The block is a heap block. */
+void rt_set_tls(const rt_tls *tls)
+{
+  c_tls = tls;
+}
+
+/* A new block: returns TP, and the heap block to free in *blk; 0 when the heap has no room. */
+static uint64_t c_tls_new(uint64_t *blk, uint64_t at)
+{
+  uint64_t align = c_tls->align < 16 ? 16 : c_tls->align, off = (16 + c_tls->align - 1) & ~(c_tls->align - 1);
+  uint64_t size, b, tp;
+  if (c_tls->memsz > RT_HEAP_SIZE || c_tls->filesz > c_tls->memsz)
+    return 0;
+  size = off + c_tls->memsz + align - 16;
+  b = c_alloc(size, at);
+  if (!b)
+    return 0;
+  tp = (b + align - 1) & ~(align - 1);
+  memset(c_ptr(tp, off + c_tls->memsz, at), 0, (size_t)(off + c_tls->memsz));
+  if (c_tls->filesz)
+    memcpy(c_ptr(tp + off, c_tls->filesz, at), c_ptr(c_tls->addr, c_tls->filesz, at), (size_t)c_tls->filesz);
+  *blk = b;
+  return tp;
 }
 
 void rt_c_malloc(guest_cpu *cpu, uint64_t at)
@@ -582,7 +655,7 @@ void rt_c_itoa(guest_cpu *cpu, uint64_t at)
 void rt_c_errno_location(guest_cpu *cpu, uint64_t at)
 {
   (void)at;
-  cpu->x[0] = c_errno_addr;
+  cpu->x[0] = C_ERRNO_ADDR;
 }
 
 _Noreturn void rt_c_exit(guest_cpu *cpu, uint64_t at)
@@ -700,9 +773,11 @@ static void c_putc(unsigned c, FILE *f)
 void rt_c_puts(guest_cpu *cpu, uint64_t at)
 {
   uint64_t s = cpu->x[0], len = c_strlen(s, at);
+  C_LOCK(c_io_lock);
   if (len)
     c_write(stdout, c_str(s), (size_t)len);
   c_putc('\n', stdout);
+  C_UNLOCK(c_io_lock);
   cpu->x[0] = len + 1 < C_INT_MAX ? len + 1 : C_INT_MAX;
 }
 
@@ -710,7 +785,9 @@ void rt_c_putchar(guest_cpu *cpu, uint64_t at)
 {
   unsigned c = (unsigned)(cpu->x[0] & 0xff);
   (void)at;
+  C_LOCK(c_io_lock);
   c_putc(c, stdout);
+  C_UNLOCK(c_io_lock);
   cpu->x[0] = c;
 }
 
@@ -718,15 +795,20 @@ void rt_c_fputs(guest_cpu *cpu, uint64_t at)
 {
   uint64_t s = cpu->x[0], len = c_strlen(s, at);
   FILE *f = c_stream(cpu->x[1], at);
+  C_LOCK(c_io_lock);
   if (len)
     c_write(f, c_str(s), (size_t)len);
+  C_UNLOCK(c_io_lock);
   cpu->x[0] = 1;
 }
 
 void rt_c_fputc(guest_cpu *cpu, uint64_t at)
 {
   unsigned c = (unsigned)(cpu->x[0] & 0xff);
-  c_putc(c, c_stream(cpu->x[1], at));
+  FILE *f = c_stream(cpu->x[1], at);
+  C_LOCK(c_io_lock);
+  c_putc(c, f);
+  C_UNLOCK(c_io_lock);
   cpu->x[0] = c;
 }
 
@@ -740,18 +822,26 @@ void rt_c_fwrite(guest_cpu *cpu, uint64_t at)
     cpu->x[0] = 0;
     return;
   }
-  c_write(f, c_ptr(p, size * n, at), (size_t)(size * n));
+  {
+    unsigned char *bytes = c_ptr(p, size * n, at);
+    C_LOCK(c_io_lock);
+    c_write(f, bytes, (size_t)(size * n));
+    C_UNLOCK(c_io_lock);
+  }
   cpu->x[0] = n;
 }
 
 void rt_c_fflush(guest_cpu *cpu, uint64_t at)
 {
-  if (cpu->x[0] == 0) {
+  FILE *f = cpu->x[0] ? c_stream(cpu->x[0], at) : NULL;
+  C_LOCK(c_io_lock);
+  if (!f) {
     fflush(stdout);
     fflush(stderr);
   } else {
-    fflush(c_stream(cpu->x[0], at));
+    fflush(f);
   }
+  C_UNLOCK(c_io_lock);
   cpu->x[0] = 0;
 }
 
@@ -878,10 +968,15 @@ static void c_int(c_out *o, const c_spec *s, int neg, uint64_t mag, char conv, i
 
 /* f F e E g G: infinities and NaNs written here as glibc spells them ("-nan" for a NaN with its sign bit set);
  * the digits of a finite magnitude from the host's snprintf (%f for %F), the sign and padding here. */
+#ifndef RT_THREADS
 static char c_fbuf[4096];
+#endif
 
 static void c_float(c_out *o, const c_spec *s, uint64_t bits, char conv)
 {
+#ifdef RT_THREADS
+  char c_fbuf[4096]; /* (031) each thread's own */
+#endif
   char pre[1], f[8];
   uint64_t npre = 0, zeros = 0;
   int upper = conv == 'F' || conv == 'E' || conv == 'G', k = 0, nd;
@@ -1088,7 +1183,9 @@ static void c_printf_to(guest_cpu *cpu, FILE *f, uint64_t fmt, unsigned named, u
   c_args a;
   c_out o = {f, 0, 0, 0, at};
   c_args_init(&a, cpu, named, at);
+  C_LOCK(c_io_lock);
   c_format(&o, fmt, &a);
+  C_UNLOCK(c_io_lock);
   cpu->x[0] = c_result(o.n);
 }
 

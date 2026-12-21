@@ -1,0 +1,11 @@
+atomics: c64 1200000 c32 800000 c16 6784 c8 168 xchg 10 or 00001111 and ffffdddd xor 000000ff results 64
+mutex: sum 2000100000 heap 4
+queue: total 87517500 ordered 1 left 0
+semaphore: turns 4000 errors 0 value 0
+worker 0: 3f
+worker 1: 13f
+worker 2: 23f
+worker 3: 33f
+once 1 recursive 28 destructed 10 main tls 77 0 errno 0
+spin: 15
+store buffering: 2000 rounds

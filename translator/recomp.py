@@ -42,7 +42,7 @@ import tempfile
 MASK64 = (1 << 64) - 1
 MASK32 = (1 << 32) - 1
 
-PT_LOAD, PT_DYNAMIC, PT_INTERP = 1, 2, 3
+PT_LOAD, PT_DYNAMIC, PT_INTERP, PT_TLS = 1, 2, 3, 7
 SHT_SYMTAB, SHT_NOBITS = 2, 8
 STT_FUNC = 2
 CHUNK_WORDS = 1024
@@ -63,8 +63,9 @@ def fail(reason):
 # ELF input
 
 class Program:
-    def __init__(self, segments, code, entry, funcs=(), scan=None, skip=None):
+    def __init__(self, segments, code, entry, funcs=(), scan=None, skip=None, tls=None):
         self.segments = segments  # [(vaddr, memsz, flags, bytes)]
+        self.tls = tls            # (031) the PT_TLS segment: (vaddr, filesz, memsz, align), or None
         self.code = code          # [(addr, bytes)], sorted, from the SHF_EXECINSTR sections
         self.entry = entry
         self.funcs = sorted(set(funcs))  # addresses of the STT_FUNC symbols (chunk starts)
@@ -96,9 +97,15 @@ def read_elf(data):
     if e_phoff + e_phnum * 56 > len(data):
         fail('program headers past the end of the file')
     segments = []
+    tls = None
     for i in range(e_phnum):
-        p_type, p_flags, p_offset, p_vaddr, _paddr, p_filesz, p_memsz, _align = struct.unpack_from(
+        p_type, p_flags, p_offset, p_vaddr, _paddr, p_filesz, p_memsz, p_align = struct.unpack_from(
             '<IIQQQQQQ', data, e_phoff + i * 56)
+        if p_type == PT_TLS:  # (031) the thread-local image; its bytes are in a PT_LOAD segment
+            if tls is not None or p_filesz > p_memsz or (p_align & (p_align - 1)) or p_align > 0x10000:
+                fail('bad PT_TLS segment %d' % i)
+            tls = (p_vaddr, p_filesz, p_memsz, max(p_align, 1))
+            continue
         if p_type == PT_INTERP:
             fail('has a PT_INTERP segment (dynamically linked)')
         if p_type == PT_DYNAMIC:
@@ -154,7 +161,7 @@ def read_elf(data):
     for (a, b), (c, _d) in zip(code, code[1:]):
         if a + len(b) > c:
             fail('executable sections overlap')
-    return Program(segments, code, e_entry, funcs)
+    return Program(segments, code, e_entry, funcs, tls=tls)
 
 
 def raw_program(data, base):
@@ -595,6 +602,25 @@ def decode(w, pc):
             return None
         return Insn('NOP', '-', 'none', 'nop' if imm == 0 else 'hint #%d' % imm, [])
 
+    # TPIDR_EL0 (ticket 031): MRS reads and MSR writes the CPU's thread pointer. No other system register.
+    if w & 0xffdfffe0 == 0xd51bd040 and NX_MODE[0]:  # a libnx program gets no TLS block: unsupported there
+        return None
+    if w & 0xffffffe0 == 0xd53bd040:
+        return Insn('MRS', 'X', 'tpidr', 'mrs %s, tpidr_el0' % rname(1, rd), [wr(1, rd, 'cpu->tpidr')])
+    if w & 0xffffffe0 == 0xd51bd040:
+        return Insn('MSR', 'X', 'tpidr', 'msr tpidr_el0, %s' % rname(1, rd), ['cpu->tpidr = %s;' % rd_(1, rd)])
+
+    # DMB (ticket 031): the load-load/load-store options (LD) are an acquire fence, the store-store options (ST) a
+    # release fence, the others a sequentially consistent fence. A CRm of 0 is reserved.
+    if w & 0xfffff0ff == 0xd50330bf:
+        crm = (w >> 8) & 0xf
+        if crm == 0:
+            return None
+        order = {1: '__ATOMIC_ACQUIRE', 2: '__ATOMIC_RELEASE'}.get(crm & 3, '__ATOMIC_SEQ_CST')
+        opt = {1: 'oshld', 2: 'oshst', 3: 'osh', 5: 'nshld', 6: 'nshst', 7: 'nsh', 9: 'ishld', 10: 'ishst', 11: 'ish',
+               13: 'ld', 14: 'st', 15: 'sy'}.get(crm, '#%d' % crm)
+        return Insn('DMB', '-', 'none', 'dmb %s' % opt, ['__atomic_thread_fence(%s);' % order])
+
     # Supervisor call: SVC #0 only
     if w & 0xffe0001f == 0xd4000001:
         if (w >> 5) & 0xffff:
@@ -671,24 +697,101 @@ def mem_insn(name, width, form, rt_text, rn, off, pc, body, wb):
     return Insn(name, width, form, text, ['uint64_t a = %s;' % first] + body('a') + ['%s = %s;' % (dst, after)])
 
 
+# Memory orders of the acquire (A) and release (L) bits, for the atomics (ticket 031): by (A, L), and the order of a
+# failed compare-and-swap by A.
+# AArch64's acquire and release are RCsc: a store-release followed by a load-acquire is never reordered, and GCC's
+# seq_cst atomics are bare LDAR/STLR, LDAXR/STLXR and *AL forms that rely on it. C's acquire and release are RCpc
+# (they allow that reordering, on x86-64 and on PowerPC alike), so every release (L) form is __ATOMIC_SEQ_CST; an
+# acquire-only (A) form stays acquire (031 code review, major finding).
+MO = {(0, 0): '__ATOMIC_RELAXED', (1, 0): '__ATOMIC_ACQUIRE', (0, 1): '__ATOMIC_SEQ_CST', (1, 1): '__ATOMIC_SEQ_CST'}
+MO_FAIL = {0: '__ATOMIC_RELAXED', 1: '__ATOMIC_ACQUIRE'}
+LSE_OPS = {0: ('LDADD', 'g_ldadd'), 1: ('LDCLR', 'g_ldclr'), 2: ('LDEOR', 'g_ldeor'), 3: ('LDSET', 'g_ldset')}
+# THREADS[0]: set while a threaded program (one that calls a thread wrapper) is translated (generate_lib): LDAR and STLR become acquire and
+# release accesses, and loops get a compiler barrier (docs/translator.md, "Threads (031)").
+THREADS = [False]
+# NX_MODE[0]: set while a libnx program (--nx-map) is read and translated: MRS/MSR TPIDR_EL0 stay unsupported there.
+NX_MODE = [False]
+
+
+def decode_lse(w, pc):
+    """The LSE atomic memory operations (ticket 031): LDADD, LDCLR, LDEOR, LDSET and SWP, every size, with their A
+    and L variants (ST<op> is LD<op> with Rt = ZR). The signed and unsigned MAX and MIN and LDAPR are unsupported."""
+    size, a, r, rs, o3, opc, rn, rt = w >> 30, (w >> 23) & 1, (w >> 22) & 1, (w >> 16) & 0x1f, (w >> 15) & 1, \
+        (w >> 12) & 7, (w >> 5) & 0x1f, w & 0x1f
+    bits = 8 << size
+    sfx = {0: 'B', 1: 'H', 2: '', 3: ''}[size]
+    width = {0: '-', 1: '-', 2: 'W', 3: 'X'}[size]
+    dsf = 1 if size == 3 else 0
+    if o3:
+        if opc != 0:
+            return None
+        op, fn = 'SWP', 'g_swp'
+    elif opc in LSE_OPS:
+        op, fn = LSE_OPS[opc]
+    else:
+        return None
+    name = op + ('A' if a else '') + ('L' if r else '') + sfx
+    text = '%s %s, %s, [%s]' % (name.lower(), rname(dsf, rs), rname(dsf, rt), rname(1, rn, sp=True))
+    code = wr(dsf, rt, '%s%d(mem, mem_lo, mem_n, %s, %s, %s, %s)' % (
+        fn, bits, rd_(1, rn, sp=True), rd_(1, rs), MO[(a, r)], cst(1, pc)), side=True)
+    return Insn(name, width, 'base', text, [code])
+
+
 def decode_ldst(w, pc):
     size, v, rn, rt = w >> 30, (w >> 26) & 1, (w >> 5) & 0x1f, w & 0x1f
     if v:
         return decode_ldst_fp(w, pc)
 
-    # Load/store ordered: LDAR and STLR (o2 = 1, o1 = 0, o0 = 1; Rs and Rt2 should be ones). One thread, so they
-    # are plain loads and stores. Exclusives, LDLAR/STLLR and compare-and-swap are unsupported.
+    # Load/store exclusive and ordered (ticket 031: docs/translator.md, "Threads (031)"): LDXR/LDAXR, STXR/STLXR,
+    # LDAR/STLR and CAS, every size. With threads (THREADS), LDAR and STLR are acquire loads and release stores; in a
+    # program without threads they stay the plain loads and stores of 021. Pairs (LDXP/STXP, CASP) and LDLAR/STLLR
+    # are unsupported.
     if w & 0x3f000000 == 0x08000000:
         o2, ld, o1, rs, o0, rt2 = (w >> 23) & 1, (w >> 22) & 1, (w >> 21) & 1, (w >> 16) & 0x1f, (w >> 15) & 1, \
             (w >> 10) & 0x1f
-        if not (o2 and not o1 and o0 and rs == 31 and rt2 == 31):
-            return None
         bits = 8 << size
-        name = ('LDAR' if ld else 'STLR') + {0: 'B', 1: 'H', 2: '', 3: ''}[size]
+        sfx = {0: 'B', 1: 'H', 2: '', 3: ''}[size]
         width = {0: '-', 1: '-', 2: 'W', 3: 'X'}[size]
-        spec = (name, width, bits, bool(ld), False, 1 if size == 3 else 0)
-        text = '%s %s, [%s]' % (name.lower(), rname(size == 3, rt), rname(1, rn, sp=True))
-        return Insn(name, width, 'base', text, [access(spec, rt, rd_(1, rn, sp=True), pc)])
+        dsf = 1 if size == 3 else 0
+        base = rd_(1, rn, sp=True)
+        if rt2 != 31:
+            return None
+        if o2 and not o1 and o0 and rs == 31:  # LDAR, STLR
+            name = ('LDAR' if ld else 'STLR') + sfx
+            spec = (name, width, bits, bool(ld), False, dsf)
+            text = '%s %s, [%s]' % (name.lower(), rname(dsf, rt), rname(1, rn, sp=True))
+            if not THREADS[0]:
+                return Insn(name, width, 'base', text, [access(spec, rt, base, pc)])
+            if ld:
+                code = wr(dsf, rt, 'g_ldar%d(mem, mem_lo, mem_n, %s, __ATOMIC_SEQ_CST, %s)' % (bits, base, cst(1, pc)),
+                          side=True)
+            else:
+                code = 'g_stlr%d(mem, mem_lo, mem_n, %s, %s, __ATOMIC_SEQ_CST, %s);' % (bits, base, rd_(1, rt),
+                                                                                       cst(1, pc))
+            return Insn(name, width, 'base', text, [code])
+        if not o2 and not o1:  # LDXR, LDAXR, STXR, STLXR
+            if ld:
+                if rs != 31:
+                    return None
+                name = ('LDAXR' if o0 else 'LDXR') + sfx
+                text = '%s %s, [%s]' % (name.lower(), rname(dsf, rt), rname(1, rn, sp=True))
+                code = wr(dsf, rt, 'g_ldx%d(&cpu->excl, mem, mem_lo, mem_n, %s, %s, %s)' % (
+                    bits, base, '__ATOMIC_SEQ_CST' if o0 else '__ATOMIC_RELAXED', cst(1, pc)), side=True)
+                return Insn(name, width, 'base', text, [code])
+            if rs == rt or (rs == rn and rn != 31):  # CONSTRAINED UNPREDICTABLE
+                return None
+            name = ('STLXR' if o0 else 'STXR') + sfx
+            text = '%s %s, %s, [%s]' % (name.lower(), rname(0, rs), rname(dsf, rt), rname(1, rn, sp=True))
+            code = wr(0, rs, 'g_stx%d(&cpu->excl, mem, mem_lo, mem_n, %s, %s, %s, %s)' % (
+                bits, base, rd_(1, rt), '__ATOMIC_SEQ_CST' if o0 else '__ATOMIC_RELAXED', cst(1, pc)), side=True)
+            return Insn(name, width, 'base', text, [code])
+        if o2 and o1:  # CAS, CASA, CASL, CASAL: Rs is compared, Rt stored, Rs gets the old value
+            name = 'CAS' + ('A' if ld else '') + ('L' if o0 else '') + sfx
+            text = '%s %s, %s, [%s]' % (name.lower(), rname(dsf, rs), rname(dsf, rt), rname(1, rn, sp=True))
+            code = wr(dsf, rs, 'g_cas%d(mem, mem_lo, mem_n, %s, %s, %s, %s, %s, %s)' % (
+                bits, base, rd_(1, rs), rd_(1, rt), MO[(ld, o0)], MO_FAIL[ld], cst(1, pc)), side=True)
+            return Insn(name, width, 'base', text, [code])
+        return None
 
     # Load register (literal): LDR W/X, LDRSW, PRFM
     if w & 0x3b000000 == 0x18000000:
@@ -738,7 +841,9 @@ def decode_ldst(w, pc):
         op4 = (w >> 10) & 3
         off = sext((w >> 12) & 0x1ff, 9)
         if (w >> 21) & 1:
-            if op4 != 2:  # atomic memory operations, LDRAA/LDRAB
+            if op4 == 0 and w & 0x3b000000 == 0x38000000:  # atomic memory operations (ticket 031)
+                return decode_lse(w, pc)
+            if op4 != 2:  # LDRAA/LDRAB
                 return None
             form, wb = 'reg', None
         else:
@@ -1266,8 +1371,19 @@ LIB_COMMON = ['printf', 'fprintf', 'snprintf', 'sprintf', 'puts', 'putchar', 'fp
 # the function that returns errno's address. Ticket 024 adds newlib's here.
 LIBC = {'glibc': {'stdout': '_IO_2_1_stdout_', 'stderr': '_IO_2_1_stderr_', 'errno': '__errno_location'}}
 LIBC_NAME = 'glibc'
-LIB_LIST = LIB_COMMON + [LIBC[LIBC_NAME]['errno']]
+# The thread wrappers (ticket 031): exactly what the survey of tests/translator/libsrc/cthreads.c found
+# (docs/translator.md, "Threads (031)"). A program that calls any of them (in practice pthread_create) is a threaded
+# program; in any other program they are left out of the indirect-branch stubs, since glibc's own code has them.
+LIB_THREADS = ['pthread_create', 'pthread_join', 'pthread_exit', 'pthread_self', 'pthread_once',
+               'pthread_mutex_init', 'pthread_mutex_lock', 'pthread_mutex_unlock', 'pthread_mutex_destroy',
+               'pthread_mutexattr_init', 'pthread_mutexattr_settype', 'pthread_mutexattr_destroy',
+               'pthread_cond_init', 'pthread_cond_wait', 'pthread_cond_signal', 'pthread_cond_broadcast',
+               'pthread_cond_destroy',
+               'pthread_key_create', 'pthread_key_delete', 'pthread_getspecific', 'pthread_setspecific',
+               'sem_init', 'sem_wait', 'sem_post', 'sem_getvalue', 'sem_destroy', 'sched_yield']
+LIB_LIST = LIB_COMMON + [LIBC[LIBC_NAME]['errno']] + LIB_THREADS
 LIB_SET = frozenset(LIB_LIST)
+LIB_THREADS_SET = frozenset(LIB_THREADS)
 # Input sections of library objects whose bytes the program cannot need (left out of the generated C). Merged
 # constant and string sections (.rodata.cst*, .rodata.str*) are kept whoever the map credits them to, because the
 # linker merges the program's own constants into them.
@@ -1386,7 +1502,8 @@ class LibProgram:
     """A statically linked C library program, as --map sees it; with nx, a libnx program, as --nx-map sees it."""
 
     def __init__(self, data, maptext, nx=False):
-        self.lib_set = LIB_SET | NX_SET if nx else LIB_SET
+        # (031) the thread wrappers take glibc's layouts: not for libnx programs, whose thread calls are newlib's
+        self.lib_set = (LIB_SET - LIB_THREADS_SET) | NX_SET if nx else LIB_SET
         self.nx_entry = None
         if nx:
             img = NxImage(data)
@@ -1433,7 +1550,8 @@ class LibProgram:
             self.nx_entry = NX_ENTRY
         # (028) the data-word search reads the loaded image (relocated, for --nx-map) outside every executable
         # section; values outside the program's own code are dropped later
-        self.prog = Program(self.segments, code, self.main, funcs, skip=[(lo, hi) for lo, hi, _off in exe])
+        self.prog = Program(self.segments, code, self.main, funcs, skip=[(lo, hi) for lo, hi, _off in exe],
+                            tls=None if nx else base.tls)
         self.by_addr = {}
         for nm, v, t in det.symbols:
             if t in (STT_FUNC, STT_GNU_IFUNC) and nm:
@@ -1548,10 +1666,25 @@ def data_runs(data):
 
 def generate_lib(lp, counting=False):
     """counting: False, True (--count) or 'words' (--count=words)."""
+    calls = lp.calls()
+    THREADS[0] = any(n in LIB_THREADS_SET for n in calls.values())
+    try:
+        return generate_lib_body(lp, calls, counting)
+    finally:
+        THREADS[0] = False
+
+
+def tls_used(prog):
+    """(031) Whether the program's code reads or writes TPIDR_EL0."""
+    return any(w & 0xffdfffe0 == 0xd51bd040 for _a, w in words_of(prog))
+
+
+def generate_lib_body(lp, calls, counting):
     prog = lp.prog
     chunks = chunks_of(prog)
-    calls = lp.calls()
     stubs = lp.entries()
+    if not THREADS[0]:
+        stubs = {a: n for a, n in stubs.items() if n not in LIB_THREADS_SET}
     count = Counting(lp, set(calls.values()) | set(stubs.values()), counting == 'words') if counting else None
     out = ['/* Generated by translator/recomp.py from an ARM64 program and its linker map: the program\'s own code;',
            ' * its C library calls go to the runtime (see docs/translator.md, "C library"). Do not edit. */',
@@ -1561,6 +1694,11 @@ def generate_lib(lp, counting=False):
                    'the' % NX_BASE,
                    ' * program\'s own code; its libnx and C library calls go to the runtime (see docs/translator.md,',
                    ' * "libnx programs (024)"). Do not edit. */']
+    if THREADS[0]:
+        out += ['/* (031) A threaded program: the runtime must be built with RT_THREADS (docs/translator.md, "Threads',
+                ' * (031)"). */', '#if !defined(RT_THREADS)',
+                '#error "this program uses threads: define RT_THREADS before including translator/runtime/runtime.c"',
+                '#endif', '']
     if count is not None:
         out += count.declarations()
     runs = data_runs(lp.data)
@@ -1631,9 +1769,17 @@ def generate_lib(lp, counting=False):
     out.append('  UINT64_C(0x%x), UINT64_C(0x%x), UINT64_C(0x%x)' % (start, lp.stdout, lp.stderr))
     out.append('};')
     out.append('')
+    tls = prog.tls if tls_used(prog) else None
+    if tls is not None:
+        out.append('/* (031) The PT_TLS image: each thread\'s block is made from it (docs/translator.md, "Threads (031)"). */')
+        out.append('static const rt_tls guest_tls = { UINT64_C(0x%x), UINT64_C(0x%x), UINT64_C(0x%x), UINT64_C(0x%x) };'
+                   % tls)
+        out.append('')
     out.append('int main(void)')
     out.append('{')
     out.append('  static guest_cpu cpu;')
+    if tls is not None:
+        out.append('  rt_set_tls(&guest_tls);')
     out.append('  rt_start(&cpu, &guest_program);')
     out.append('}')
     return ('\n'.join(out) + '\n').encode('ascii')
@@ -1645,7 +1791,6 @@ def generate_lib(lp, counting=False):
 # (docs/translator.md, "libnx programs (024)").
 
 ET_DYN = 3
-PT_TLS = 7
 SHN_UNDEF, SHN_ABS = 0, 0xfff1
 DT_NULL, DT_PLTRELSZ, DT_RELA, DT_RELASZ, DT_REL, DT_RELSZ, DT_JMPREL = 0, 2, 7, 8, 17, 18, 23
 DT_RELRSZ, DT_RELR, DT_RELRENT = 35, 36, 37
@@ -2066,10 +2211,19 @@ def emit_chunk(out, decoded, i, start, end, entries, outside=None, count=None):
         out.append('  case UINT64_C(0x%x): goto L_%x;' % (a, a))
     out.append('  default: rt_stop_dispatch(cpu->pc);')
     out.append('  }')
+    # (031) In a threaded program, a compiler barrier at every backward-branch target: a loop's plain guest loads are
+    # read again on each turn, so a spin-wait on a flag another thread sets ends (docs/translator.md, "Threads (031)").
+    loops = set()
+    if THREADS[0]:
+        loops = set(ins.target for a, _w, ins in words
+                    if ins is not None and ins.target is not None and start <= ins.target <= a and
+                    (outside is None or outside(ins, a) is None))
     for (a, w, ins), stmts in zip(words, bodies):
         out.append('  /* %x: %08x  %s */' % (a, w, ins.text if ins else '(unsupported)'))
         if a in labels:
             out.append('L_%x:' % a)
+        if a in loops:
+            out.append('  __atomic_signal_fence(__ATOMIC_SEQ_CST);')
         if count is not None:  # every word: exact whatever word the chunk is entered at
             out.append('  rt_guest_insns[%d]++;%s' % (count.object_of(start), count.word(a)))
         if ins is None:
@@ -2266,6 +2420,7 @@ def read_text(path):
 
 
 def lib_program(elf, mapfile, nx=False):
+    NX_MODE[0] = nx
     return LibProgram(read_file(elf), read_text(mapfile), nx)
 
 
