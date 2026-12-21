@@ -7,6 +7,9 @@
 #                                           libsrc/cthreads.c built for LSE (ticket 031)
 #   tests/translator/expected/<name>.txt    the original's stdout under qemu-aarch64 (it must exit 0)
 #   tests/{host,big-endian}/xlat_<name>/main.c and xlat_<name>.expected, the lane tests
+#   tests/translator/generated/cfbench_count.c, cfbench translated with --count (ticket 032), which
+#                                           tests/host/xlat_cfbench_count includes (its main.c and expected file are
+#                                           written by hand: the expected file holds counts, not QEMU's output)
 # Needs aarch64-linux-gnu-gcc and qemu-aarch64 (tools/cross-setup.sh) and python3; run it in the lanes container.
 # It finds the repo from its own location, so it also works in a copy. The .elf files are built in a temporary
 # folder and never kept, and so are the .o and .map files.
@@ -18,7 +21,7 @@ cd "$repo"
 
 ASM="arith logic muldiv branch loops memory calls fp simd simd2"
 CPROGS="cfuncs cswitch cmem cfloat cvec"
-LPROGS="clib cheap cstr cthreads cthreads_lse"
+LPROGS="clib cheap cstr cthreads cthreads_lse cfbench"
 PROGS="$ASM $CPROGS $LPROGS"
 # The C test programs: freestanding, no C library, no FP or SIMD registers (docs/translator.md). tiny.c and 021's
 # programs keep these flags.
@@ -84,7 +87,12 @@ for p in $PROGS; do
     exit 1
   fi
   case " $LPROGS " in
-    *" $p "*) python3 translator/recomp.py "$W/$p.elf" "tests/translator/generated/$p.c" --map "$W/$p.map" ;;
+    *" $p "*)
+      python3 translator/recomp.py "$W/$p.elf" "tests/translator/generated/$p.c" --map "$W/$p.map"
+      if [ "$p" = cfbench ]; then
+        python3 translator/recomp.py --count "$W/$p.elf" "tests/translator/generated/${p}_count.c" --map "$W/$p.map"
+      fi
+      ;;
     *) python3 translator/recomp.py "$W/$p.elf" "tests/translator/generated/$p.c" ;;
   esac
   cp "$W/$p.txt" "tests/translator/expected/$p.txt"

@@ -527,6 +527,111 @@ uint32_t rt_fcvt_ds(uint64_t a);
 /* FCMP and FCMPE: the NZCV value (N is bit 3): equal 0110, less 1000, greater 0010, unordered 0011. */
 uint32_t rt_fcmp_s(uint32_t a, uint32_t b);
 uint32_t rt_fcmp_d(uint64_t a, uint64_t b);
+
+/* Inline fast paths (ticket 032; docs/translator.md, "Floating-point speed (032)"): the generated C calls these for
+ * scalar FADD, FSUB, FMUL, FDIV, FCMP and FCMPE. Each does the host operation on the bits and returns at once when
+ * the result is not a NaN (r == r): a NaN input always gives a NaN result, so the inputs were not NaNs and the
+ * host's IEEE result is the Arm result. Otherwise it calls the full helper above. The compares return NZCV when
+ * the operands are ordered (-0 == +0 included), and call rt_fcmp_* for a NaN. They stay small: inlining the full
+ * helpers made the generated C several times slower to compile (022). */
+static inline float g_hf(uint32_t x)
+{
+  float f;
+  memcpy(&f, &x, 4);
+  return f;
+}
+
+static inline uint32_t g_bf(float f)
+{
+  uint32_t x;
+  memcpy(&x, &f, 4);
+  return x;
+}
+
+static inline double g_hd(uint64_t x)
+{
+  double d;
+  memcpy(&d, &x, 8);
+  return d;
+}
+
+static inline uint64_t g_bd(double d)
+{
+  uint64_t x;
+  memcpy(&x, &d, 8);
+  return x;
+}
+
+static inline uint32_t g_fadd_s(uint32_t a, uint32_t b)
+{
+  float r = g_hf(a) + g_hf(b);
+  return r == r ? g_bf(r) : rt_fadd_s(a, b);
+}
+
+static inline uint64_t g_fadd_d(uint64_t a, uint64_t b)
+{
+  double r = g_hd(a) + g_hd(b);
+  return r == r ? g_bd(r) : rt_fadd_d(a, b);
+}
+
+static inline uint32_t g_fsub_s(uint32_t a, uint32_t b)
+{
+  float r = g_hf(a) - g_hf(b);
+  return r == r ? g_bf(r) : rt_fsub_s(a, b);
+}
+
+static inline uint64_t g_fsub_d(uint64_t a, uint64_t b)
+{
+  double r = g_hd(a) - g_hd(b);
+  return r == r ? g_bd(r) : rt_fsub_d(a, b);
+}
+
+static inline uint32_t g_fmul_s(uint32_t a, uint32_t b)
+{
+  float r = g_hf(a) * g_hf(b);
+  return r == r ? g_bf(r) : rt_fmul_s(a, b);
+}
+
+static inline uint64_t g_fmul_d(uint64_t a, uint64_t b)
+{
+  double r = g_hd(a) * g_hd(b);
+  return r == r ? g_bd(r) : rt_fmul_d(a, b);
+}
+
+static inline uint32_t g_fdiv_s(uint32_t a, uint32_t b)
+{
+  float r = g_hf(a) / g_hf(b);
+  return r == r ? g_bf(r) : rt_fdiv_s(a, b);
+}
+
+static inline uint64_t g_fdiv_d(uint64_t a, uint64_t b)
+{
+  double r = g_hd(a) / g_hd(b);
+  return r == r ? g_bd(r) : rt_fdiv_d(a, b);
+}
+
+static inline uint32_t g_fcmp_s(uint32_t a, uint32_t b)
+{
+  if (g_hf(a) < g_hf(b))
+    return 8u;
+  if (g_hf(a) > g_hf(b))
+    return 2u;
+  if (g_hf(a) == g_hf(b))
+    return 6u;
+  return rt_fcmp_s(a, b);
+}
+
+static inline uint32_t g_fcmp_d(uint64_t a, uint64_t b)
+{
+  if (g_hd(a) < g_hd(b))
+    return 8u;
+  if (g_hd(a) > g_hd(b))
+    return 2u;
+  if (g_hd(a) == g_hd(b))
+    return 6u;
+  return rt_fcmp_d(a, b);
+}
+
 /* FPToFixed: a * 2^fbits rounded by mode (as rt_frint_*), saturated; NaN gives 0. flags: 1 unsigned, 2 64-bit
  * result (else 32-bit, zero-extended). */
 uint64_t rt_fcvti_s(uint32_t a, unsigned fbits, unsigned mode, unsigned flags);

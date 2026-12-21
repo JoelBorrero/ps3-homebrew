@@ -2334,7 +2334,7 @@ L_400658:
   }
   /* 400674: 1e613800  fsub d0, d0, d1 */
   {
-    cpu->v[0][0] = rt_fsub_d(cpu->v[0][0], cpu->v[1][0]);
+    cpu->v[0][0] = g_fsub_d(cpu->v[0][0], cpu->v[1][0]);
     cpu->v[0][1] = 0;
   }
   /* 400678: d2800102  movz x2, #0x8, lsl #0 */
@@ -2385,7 +2385,7 @@ L_40068c:
   /* 400698: 1e612800  fadd d0, d0, d1 */
 L_400698:
   {
-    cpu->v[0][0] = rt_fadd_d(cpu->v[0][0], cpu->v[1][0]);
+    cpu->v[0][0] = g_fadd_d(cpu->v[0][0], cpu->v[1][0]);
     cpu->v[0][1] = 0;
   }
   /* 40069c: d2800102  movz x2, #0x8, lsl #0 */
@@ -2510,7 +2510,7 @@ L_4006f0:
   /* 4006fc: 1e612010  fcmpe d0, d1 */
 L_4006fc:
   {
-    g_setnzcv(&nf, &zf, &cf, 0, rt_fcmp_d(cpu->v[0][0], cpu->v[1][0]));
+    g_setnzcv(&nf, &zf, &cf, 0, g_fcmp_d(cpu->v[0][0], cpu->v[1][0]));
   }
   /* 400700: 9a9f57e1  csinc x1, xzr, xzr, pl */
   {
@@ -2523,7 +2523,7 @@ L_4006fc:
   }
   /* 400708: 1e612000  fcmp d0, d1 */
   {
-    g_setnzcv(0, &zf, 0, 0, rt_fcmp_d(cpu->v[0][0], cpu->v[1][0]));
+    g_setnzcv(0, &zf, 0, 0, g_fcmp_d(cpu->v[0][0], cpu->v[1][0]));
   }
   /* 40070c: 540002a1  b.ne 0x400760 */
   {
@@ -2538,7 +2538,7 @@ L_400710:
   /* 400714: 1e612000  fcmp d0, d1 */
 L_400714:
   {
-    g_setnzcv(0, &zf, 0, 0, rt_fcmp_d(cpu->v[0][0], cpu->v[1][0]));
+    g_setnzcv(0, &zf, 0, 0, g_fcmp_d(cpu->v[0][0], cpu->v[1][0]));
   }
   /* 400718: 9a9f07e2  csinc x2, xzr, xzr, eq */
   {
@@ -2546,7 +2546,7 @@ L_400714:
   }
   /* 40071c: 1e612010  fcmpe d0, d1 */
   {
-    g_setnzcv(&nf, &zf, &cf, &vf, rt_fcmp_d(cpu->v[0][0], cpu->v[1][0]));
+    g_setnzcv(&nf, &zf, &cf, &vf, g_fcmp_d(cpu->v[0][0], cpu->v[1][0]));
   }
   /* 400720: aa021022  orr x2, x1, x2, lsl #4 */
   {
@@ -2584,7 +2584,7 @@ L_40072c:
   /* 400738: 1e611800  fdiv d0, d0, d1 */
 L_400738:
   {
-    cpu->v[0][0] = rt_fdiv_d(cpu->v[0][0], cpu->v[1][0]);
+    cpu->v[0][0] = g_fdiv_d(cpu->v[0][0], cpu->v[1][0]);
     cpu->v[0][1] = 0;
   }
   /* 40073c: d2800102  movz x2, #0x8, lsl #0 */
@@ -2598,7 +2598,7 @@ L_400738:
   /* 400744: 1e610800  fmul d0, d0, d1 */
 L_400744:
   {
-    cpu->v[0][0] = rt_fmul_d(cpu->v[0][0], cpu->v[1][0]);
+    cpu->v[0][0] = g_fmul_d(cpu->v[0][0], cpu->v[1][0]);
     cpu->v[0][1] = 0;
   }
   /* 400748: d2800102  movz x2, #0x8, lsl #0 */
@@ -2612,7 +2612,7 @@ L_400744:
   /* 400750: 1e612000  fcmp d0, d1 */
 L_400750:
   {
-    g_setnzcv(0, &zf, 0, 0, rt_fcmp_d(cpu->v[0][0], cpu->v[1][0]));
+    g_setnzcv(0, &zf, 0, 0, g_fcmp_d(cpu->v[0][0], cpu->v[1][0]));
   }
   /* 400754: b27f0021  orr x1, x1, #0x2 */
   {
@@ -2630,7 +2630,7 @@ L_400750:
   /* 400760: 1e612010  fcmpe d0, d1 */
 L_400760:
   {
-    g_setnzcv(&nf, &zf, &cf, &vf, rt_fcmp_d(cpu->v[0][0], cpu->v[1][0]));
+    g_setnzcv(&nf, &zf, &cf, &vf, g_fcmp_d(cpu->v[0][0], cpu->v[1][0]));
   }
   /* 400764: b27d0422  orr x2, x1, #0x18 */
   {
@@ -2770,7 +2770,7 @@ L_4007a8:
   }
   /* 4007c4: 1e213800  fsub s0, s0, s1 */
   {
-    cpu->v[0][0] = (uint32_t)(rt_fsub_s((uint32_t)cpu->v[0][0], (uint32_t)cpu->v[1][0]));
+    cpu->v[0][0] = (uint32_t)(g_fsub_s((uint32_t)cpu->v[0][0], (uint32_t)cpu->v[1][0]));
     cpu->v[0][1] = 0;
   }
   /* 4007c8: d2800082  movz x2, #0x4, lsl #0 */
@@ -2821,7 +2821,7 @@ L_4007dc:
   /* 4007e8: 1e212800  fadd s0, s0, s1 */
 L_4007e8:
   {
-    cpu->v[0][0] = (uint32_t)(rt_fadd_s((uint32_t)cpu->v[0][0], (uint32_t)cpu->v[1][0]));
+    cpu->v[0][0] = (uint32_t)(g_fadd_s((uint32_t)cpu->v[0][0], (uint32_t)cpu->v[1][0]));
     cpu->v[0][1] = 0;
   }
   /* 4007ec: d2800082  movz x2, #0x4, lsl #0 */
@@ -2946,7 +2946,7 @@ L_400840:
   /* 40084c: 1e212010  fcmpe s0, s1 */
 L_40084c:
   {
-    g_setnzcv(&nf, &zf, &cf, 0, rt_fcmp_s((uint32_t)cpu->v[0][0], (uint32_t)cpu->v[1][0]));
+    g_setnzcv(&nf, &zf, &cf, 0, g_fcmp_s((uint32_t)cpu->v[0][0], (uint32_t)cpu->v[1][0]));
   }
   /* 400850: 1a9f57e1  csinc w1, wzr, wzr, pl */
   {
@@ -2959,7 +2959,7 @@ L_40084c:
   }
   /* 400858: 1e212000  fcmp s0, s1 */
   {
-    g_setnzcv(0, &zf, 0, 0, rt_fcmp_s((uint32_t)cpu->v[0][0], (uint32_t)cpu->v[1][0]));
+    g_setnzcv(0, &zf, 0, 0, g_fcmp_s((uint32_t)cpu->v[0][0], (uint32_t)cpu->v[1][0]));
   }
   /* 40085c: 540002a1  b.ne 0x4008b0 */
   {
@@ -2974,7 +2974,7 @@ L_400860:
   /* 400864: 1e212000  fcmp s0, s1 */
 L_400864:
   {
-    g_setnzcv(0, &zf, 0, 0, rt_fcmp_s((uint32_t)cpu->v[0][0], (uint32_t)cpu->v[1][0]));
+    g_setnzcv(0, &zf, 0, 0, g_fcmp_s((uint32_t)cpu->v[0][0], (uint32_t)cpu->v[1][0]));
   }
   /* 400868: 1a9f07e2  csinc w2, wzr, wzr, eq */
   {
@@ -2982,7 +2982,7 @@ L_400864:
   }
   /* 40086c: 1e212010  fcmpe s0, s1 */
   {
-    g_setnzcv(&nf, &zf, &cf, &vf, rt_fcmp_s((uint32_t)cpu->v[0][0], (uint32_t)cpu->v[1][0]));
+    g_setnzcv(&nf, &zf, &cf, &vf, g_fcmp_s((uint32_t)cpu->v[0][0], (uint32_t)cpu->v[1][0]));
   }
   /* 400870: 2a021022  orr w2, w1, w2, lsl #4 */
   {
@@ -3020,7 +3020,7 @@ L_40087c:
   /* 400888: 1e211800  fdiv s0, s0, s1 */
 L_400888:
   {
-    cpu->v[0][0] = (uint32_t)(rt_fdiv_s((uint32_t)cpu->v[0][0], (uint32_t)cpu->v[1][0]));
+    cpu->v[0][0] = (uint32_t)(g_fdiv_s((uint32_t)cpu->v[0][0], (uint32_t)cpu->v[1][0]));
     cpu->v[0][1] = 0;
   }
   /* 40088c: d2800082  movz x2, #0x4, lsl #0 */
@@ -3034,7 +3034,7 @@ L_400888:
   /* 400894: 1e210800  fmul s0, s0, s1 */
 L_400894:
   {
-    cpu->v[0][0] = (uint32_t)(rt_fmul_s((uint32_t)cpu->v[0][0], (uint32_t)cpu->v[1][0]));
+    cpu->v[0][0] = (uint32_t)(g_fmul_s((uint32_t)cpu->v[0][0], (uint32_t)cpu->v[1][0]));
     cpu->v[0][1] = 0;
   }
   /* 400898: d2800082  movz x2, #0x4, lsl #0 */
@@ -3048,7 +3048,7 @@ L_400894:
   /* 4008a0: 1e212000  fcmp s0, s1 */
 L_4008a0:
   {
-    g_setnzcv(0, &zf, 0, 0, rt_fcmp_s((uint32_t)cpu->v[0][0], (uint32_t)cpu->v[1][0]));
+    g_setnzcv(0, &zf, 0, 0, g_fcmp_s((uint32_t)cpu->v[0][0], (uint32_t)cpu->v[1][0]));
   }
   /* 4008a4: 321f0021  orr w1, w1, #0x2 */
   {
@@ -3066,7 +3066,7 @@ L_4008a0:
   /* 4008b0: 1e212010  fcmpe s0, s1 */
 L_4008b0:
   {
-    g_setnzcv(&nf, &zf, &cf, &vf, rt_fcmp_s((uint32_t)cpu->v[0][0], (uint32_t)cpu->v[1][0]));
+    g_setnzcv(&nf, &zf, &cf, &vf, g_fcmp_s((uint32_t)cpu->v[0][0], (uint32_t)cpu->v[1][0]));
   }
   /* 4008b4: 321d0422  orr w2, w1, #0x18 */
   {
@@ -3228,7 +3228,7 @@ L_4008d0:
   /* 4008d4: 1e612010  fcmpe d0, d1 */
 L_4008d4:
   {
-    g_setnzcv(&nf, &zf, &cf, &vf, rt_fcmp_d(cpu->v[0][0], cpu->v[1][0]));
+    g_setnzcv(&nf, &zf, &cf, &vf, g_fcmp_d(cpu->v[0][0], cpu->v[1][0]));
   }
   /* 4008d8: 540007ec  b.gt 0x4009d4 */
 L_4008d8:
@@ -3306,7 +3306,7 @@ L_400908:
   /* 40090c: 1e612010  fcmpe d0, d1 */
 L_40090c:
   {
-    g_setnzcv(&nf, &zf, &cf, &vf, rt_fcmp_d(cpu->v[0][0], cpu->v[1][0]));
+    g_setnzcv(&nf, &zf, &cf, &vf, g_fcmp_d(cpu->v[0][0], cpu->v[1][0]));
   }
   /* 400910: 540007ac  b.gt 0x400a04 */
 L_400910:
@@ -3563,7 +3563,7 @@ L_4009c0:
   /* 4009c4: 1e612010  fcmpe d0, d1 */
 L_4009c4:
   {
-    g_setnzcv(&nf, &zf, &cf, &vf, rt_fcmp_d(cpu->v[0][0], cpu->v[1][0]));
+    g_setnzcv(&nf, &zf, &cf, &vf, g_fcmp_d(cpu->v[0][0], cpu->v[1][0]));
   }
   /* 4009c8: 5400012c  b.gt 0x4009ec */
 L_4009c8:
@@ -3597,7 +3597,7 @@ L_4009d8:
   /* 4009dc: 1e612010  fcmpe d0, d1 */
 L_4009dc:
   {
-    g_setnzcv(&nf, &zf, &cf, &vf, rt_fcmp_d(cpu->v[0][0], cpu->v[1][0]));
+    g_setnzcv(&nf, &zf, &cf, &vf, g_fcmp_d(cpu->v[0][0], cpu->v[1][0]));
   }
   /* 4009e0: 54000284  b.mi 0x400a30 */
 L_4009e0:
@@ -3634,7 +3634,7 @@ L_4009f0:
   /* 4009f4: 1e612010  fcmpe d0, d1 */
 L_4009f4:
   {
-    g_setnzcv(&nf, &zf, &cf, &vf, rt_fcmp_d(cpu->v[0][0], cpu->v[1][0]));
+    g_setnzcv(&nf, &zf, &cf, &vf, g_fcmp_d(cpu->v[0][0], cpu->v[1][0]));
   }
   /* 4009f8: 54000124  b.mi 0x400a1c */
 L_4009f8:
@@ -3666,7 +3666,7 @@ L_400a08:
   /* 400a0c: 1e612010  fcmpe d0, d1 */
 L_400a0c:
   {
-    g_setnzcv(&nf, &zf, &cf, &vf, rt_fcmp_d(cpu->v[0][0], cpu->v[1][0]));
+    g_setnzcv(&nf, &zf, &cf, &vf, g_fcmp_d(cpu->v[0][0], cpu->v[1][0]));
   }
   /* 400a10: 540000a4  b.mi 0x400a24 */
 L_400a10:
@@ -3872,7 +3872,7 @@ L_400a50:
   /* 400a54: 1e212010  fcmpe s0, s1 */
 L_400a54:
   {
-    g_setnzcv(&nf, &zf, &cf, &vf, rt_fcmp_s((uint32_t)cpu->v[0][0], (uint32_t)cpu->v[1][0]));
+    g_setnzcv(&nf, &zf, &cf, &vf, g_fcmp_s((uint32_t)cpu->v[0][0], (uint32_t)cpu->v[1][0]));
   }
   /* 400a58: 540007ac  b.gt 0x400b4c */
 L_400a58:
@@ -3940,7 +3940,7 @@ L_400a80:
   /* 400a84: 1e212010  fcmpe s0, s1 */
 L_400a84:
   {
-    g_setnzcv(&nf, &zf, &cf, &vf, rt_fcmp_s((uint32_t)cpu->v[0][0], (uint32_t)cpu->v[1][0]));
+    g_setnzcv(&nf, &zf, &cf, &vf, g_fcmp_s((uint32_t)cpu->v[0][0], (uint32_t)cpu->v[1][0]));
   }
   /* 400a88: 540007ec  b.gt 0x400b84 */
 L_400a88:
@@ -4197,7 +4197,7 @@ L_400b38:
   /* 400b3c: 1e212010  fcmpe s0, s1 */
 L_400b3c:
   {
-    g_setnzcv(&nf, &zf, &cf, &vf, rt_fcmp_s((uint32_t)cpu->v[0][0], (uint32_t)cpu->v[1][0]));
+    g_setnzcv(&nf, &zf, &cf, &vf, g_fcmp_s((uint32_t)cpu->v[0][0], (uint32_t)cpu->v[1][0]));
   }
   /* 400b40: 5400014c  b.gt 0x400b68 */
 L_400b40:
@@ -4234,7 +4234,7 @@ L_400b54:
   /* 400b58: 1e212010  fcmpe s0, s1 */
 L_400b58:
   {
-    g_setnzcv(&nf, &zf, &cf, &vf, rt_fcmp_s((uint32_t)cpu->v[0][0], (uint32_t)cpu->v[1][0]));
+    g_setnzcv(&nf, &zf, &cf, &vf, g_fcmp_s((uint32_t)cpu->v[0][0], (uint32_t)cpu->v[1][0]));
   }
   /* 400b5c: 54000284  b.mi 0x400bac */
 L_400b5c:
@@ -4274,7 +4274,7 @@ L_400b70:
   /* 400b74: 1e212010  fcmpe s0, s1 */
 L_400b74:
   {
-    g_setnzcv(&nf, &zf, &cf, &vf, rt_fcmp_s((uint32_t)cpu->v[0][0], (uint32_t)cpu->v[1][0]));
+    g_setnzcv(&nf, &zf, &cf, &vf, g_fcmp_s((uint32_t)cpu->v[0][0], (uint32_t)cpu->v[1][0]));
   }
   /* 400b78: 54000104  b.mi 0x400b98 */
 L_400b78:
@@ -4301,7 +4301,7 @@ L_400b84:
   /* 400b88: 1e212010  fcmpe s0, s1 */
 L_400b88:
   {
-    g_setnzcv(&nf, &zf, &cf, &vf, rt_fcmp_s((uint32_t)cpu->v[0][0], (uint32_t)cpu->v[1][0]));
+    g_setnzcv(&nf, &zf, &cf, &vf, g_fcmp_s((uint32_t)cpu->v[0][0], (uint32_t)cpu->v[1][0]));
   }
   /* 400b8c: 540000a4  b.mi 0x400ba0 */
 L_400b8c:
@@ -4760,7 +4760,7 @@ L_400c70:
   }
   /* 400ce4: 1e203863  fsub s3, s3, s0 */
   {
-    cpu->v[3][0] = (uint32_t)(rt_fsub_s((uint32_t)cpu->v[3][0], (uint32_t)cpu->v[0][0]));
+    cpu->v[3][0] = (uint32_t)(g_fsub_s((uint32_t)cpu->v[3][0], (uint32_t)cpu->v[0][0]));
     cpu->v[3][1] = 0;
   }
   /* 400ce8: 1e220041  scvtf s1, w2 */
@@ -4811,7 +4811,7 @@ L_400c70:
   }
   /* 400d10: 1e252800  fadd s0, s0, s5 */
   {
-    cpu->v[0][0] = (uint32_t)(rt_fadd_s((uint32_t)cpu->v[0][0], (uint32_t)cpu->v[5][0]));
+    cpu->v[0][0] = (uint32_t)(g_fadd_s((uint32_t)cpu->v[0][0], (uint32_t)cpu->v[5][0]));
     cpu->v[0][1] = 0;
   }
   /* 400d14: bc207861  str s1, [x3, x0, lsl #2] */
@@ -4821,7 +4821,7 @@ L_400c70:
   }
   /* 400d18: 1e243841  fsub s1, s2, s4 */
   {
-    cpu->v[1][0] = (uint32_t)(rt_fsub_s((uint32_t)cpu->v[2][0], (uint32_t)cpu->v[4][0]));
+    cpu->v[1][0] = (uint32_t)(g_fsub_s((uint32_t)cpu->v[2][0], (uint32_t)cpu->v[4][0]));
     cpu->v[1][1] = 0;
   }
   /* 400d1c: bc207840  str s0, [x2, x0, lsl #2] */
@@ -5019,7 +5019,7 @@ L_400da0:
   }
   /* 400dac: 1e273800  fsub s0, s0, s7 */
   {
-    cpu->v[0][0] = (uint32_t)(rt_fsub_s((uint32_t)cpu->v[0][0], (uint32_t)cpu->v[7][0]));
+    cpu->v[0][0] = (uint32_t)(g_fsub_s((uint32_t)cpu->v[0][0], (uint32_t)cpu->v[7][0]));
     cpu->v[0][1] = 0;
   }
   /* 400db0: bc6168b6  ldr s22, [x5, x1, lsl] */
@@ -5031,17 +5031,17 @@ L_400da0:
   }
   /* 400db4: 1e250821  fmul s1, s1, s5 */
   {
-    cpu->v[1][0] = (uint32_t)(rt_fmul_s((uint32_t)cpu->v[1][0], (uint32_t)cpu->v[5][0]));
+    cpu->v[1][0] = (uint32_t)(g_fmul_s((uint32_t)cpu->v[1][0], (uint32_t)cpu->v[5][0]));
     cpu->v[1][1] = 0;
   }
   /* 400db8: 1e250800  fmul s0, s0, s5 */
   {
-    cpu->v[0][0] = (uint32_t)(rt_fmul_s((uint32_t)cpu->v[0][0], (uint32_t)cpu->v[5][0]));
+    cpu->v[0][0] = (uint32_t)(g_fmul_s((uint32_t)cpu->v[0][0], (uint32_t)cpu->v[5][0]));
     cpu->v[0][1] = 0;
   }
   /* 400dbc: 1e240823  fmul s3, s1, s4 */
   {
-    cpu->v[3][0] = (uint32_t)(rt_fmul_s((uint32_t)cpu->v[1][0], (uint32_t)cpu->v[4][0]));
+    cpu->v[3][0] = (uint32_t)(g_fmul_s((uint32_t)cpu->v[1][0], (uint32_t)cpu->v[4][0]));
     cpu->v[3][1] = 0;
   }
   /* 400dc0: bc226821  str s1, [x1, x2, lsl] */
@@ -5051,7 +5051,7 @@ L_400da0:
   }
   /* 400dc4: 1e240802  fmul s2, s0, s4 */
   {
-    cpu->v[2][0] = (uint32_t)(rt_fmul_s((uint32_t)cpu->v[0][0], (uint32_t)cpu->v[4][0]));
+    cpu->v[2][0] = (uint32_t)(g_fmul_s((uint32_t)cpu->v[0][0], (uint32_t)cpu->v[4][0]));
     cpu->v[2][1] = 0;
   }
   /* 400dc8: bc236820  str s0, [x1, x3, lsl] */
@@ -5061,12 +5061,12 @@ L_400da0:
   }
   /* 400dcc: 1e362863  fadd s3, s3, s22 */
   {
-    cpu->v[3][0] = (uint32_t)(rt_fadd_s((uint32_t)cpu->v[3][0], (uint32_t)cpu->v[22][0]));
+    cpu->v[3][0] = (uint32_t)(g_fadd_s((uint32_t)cpu->v[3][0], (uint32_t)cpu->v[22][0]));
     cpu->v[3][1] = 0;
   }
   /* 400dd0: 1e352842  fadd s2, s2, s21 */
   {
-    cpu->v[2][0] = (uint32_t)(rt_fadd_s((uint32_t)cpu->v[2][0], (uint32_t)cpu->v[21][0]));
+    cpu->v[2][0] = (uint32_t)(g_fadd_s((uint32_t)cpu->v[2][0], (uint32_t)cpu->v[21][0]));
     cpu->v[2][1] = 0;
   }
   /* 400dd4: bc2168a3  str s3, [x5, x1, lsl] */
@@ -5076,7 +5076,7 @@ L_400da0:
   }
   /* 400dd8: 1e202058  fcmpe s2, #0.0 */
   {
-    g_setnzcv(&nf, 0, 0, 0, rt_fcmp_s((uint32_t)cpu->v[2][0], 0x0u));
+    g_setnzcv(&nf, 0, 0, 0, g_fcmp_s((uint32_t)cpu->v[2][0], 0x0u));
   }
   /* 400ddc: 54000504  b.mi 0x400e7c */
   {
@@ -5091,7 +5091,7 @@ L_400da0:
   /* 400de4: 1e312070  fcmpe s3, s17 */
 L_400de4:
   {
-    g_setnzcv(&nf, &zf, 0, &vf, rt_fcmp_s((uint32_t)cpu->v[3][0], (uint32_t)cpu->v[17][0]));
+    g_setnzcv(&nf, &zf, 0, &vf, g_fcmp_s((uint32_t)cpu->v[3][0], (uint32_t)cpu->v[17][0]));
   }
   /* 400de8: 1e214021  fneg s1, s1 */
   {
@@ -5105,7 +5105,7 @@ L_400de4:
   }
   /* 400df0: 1e332070  fcmpe s3, s19 */
   {
-    g_setnzcv(&nf, 0, 0, 0, rt_fcmp_s((uint32_t)cpu->v[3][0], (uint32_t)cpu->v[19][0]));
+    g_setnzcv(&nf, 0, 0, 0, g_fcmp_s((uint32_t)cpu->v[3][0], (uint32_t)cpu->v[19][0]));
   }
   /* 400df4: 54000404  b.mi 0x400e74 */
   {
@@ -5180,37 +5180,37 @@ L_400e10:
   }
   /* 400e2c: 1e600800  fmul d0, d0, d0 */
   {
-    cpu->v[0][0] = rt_fmul_d(cpu->v[0][0], cpu->v[0][0]);
+    cpu->v[0][0] = g_fmul_d(cpu->v[0][0], cpu->v[0][0]);
     cpu->v[0][1] = 0;
   }
   /* 400e30: 1e610821  fmul d1, d1, d1 */
   {
-    cpu->v[1][0] = rt_fmul_d(cpu->v[1][0], cpu->v[1][0]);
+    cpu->v[1][0] = g_fmul_d(cpu->v[1][0], cpu->v[1][0]);
     cpu->v[1][1] = 0;
   }
   /* 400e34: 1e700842  fmul d2, d2, d16 */
   {
-    cpu->v[2][0] = rt_fmul_d(cpu->v[2][0], cpu->v[16][0]);
+    cpu->v[2][0] = g_fmul_d(cpu->v[2][0], cpu->v[16][0]);
     cpu->v[2][1] = 0;
   }
   /* 400e38: 1e612800  fadd d0, d0, d1 */
   {
-    cpu->v[0][0] = rt_fadd_d(cpu->v[0][0], cpu->v[1][0]);
+    cpu->v[0][0] = g_fadd_d(cpu->v[0][0], cpu->v[1][0]);
     cpu->v[0][1] = 0;
   }
   /* 400e3c: 1e660800  fmul d0, d0, d6 */
   {
-    cpu->v[0][0] = rt_fmul_d(cpu->v[0][0], cpu->v[6][0]);
+    cpu->v[0][0] = g_fmul_d(cpu->v[0][0], cpu->v[6][0]);
     cpu->v[0][1] = 0;
   }
   /* 400e40: 1e623800  fsub d0, d0, d2 */
   {
-    cpu->v[0][0] = rt_fsub_d(cpu->v[0][0], cpu->v[2][0]);
+    cpu->v[0][0] = g_fsub_d(cpu->v[0][0], cpu->v[2][0]);
     cpu->v[0][1] = 0;
   }
   /* 400e44: 1e602863  fadd d3, d3, d0 */
   {
-    cpu->v[3][0] = rt_fadd_d(cpu->v[3][0], cpu->v[0][0]);
+    cpu->v[3][0] = g_fadd_d(cpu->v[3][0], cpu->v[0][0]);
     cpu->v[3][1] = 0;
   }
   /* 400e48: f101003f  subs xzr, x1, #0x40 */
@@ -5229,7 +5229,7 @@ L_400e10:
   }
   /* 400e54: 1e660a94  fmul d20, d20, d6 */
   {
-    cpu->v[20][0] = rt_fmul_d(cpu->v[20][0], cpu->v[6][0]);
+    cpu->v[20][0] = g_fmul_d(cpu->v[20][0], cpu->v[6][0]);
     cpu->v[20][1] = 0;
   }
   /* 400e58: 110004c6  add w6, w6, #0x1 */
@@ -5243,7 +5243,7 @@ L_400e10:
   }
   /* 400e60: 1e632a94  fadd d20, d20, d3 */
   {
-    cpu->v[20][0] = rt_fadd_d(cpu->v[20][0], cpu->v[3][0]);
+    cpu->v[20][0] = g_fadd_d(cpu->v[20][0], cpu->v[3][0]);
     cpu->v[20][1] = 0;
   }
   /* 400e64: 6b06001f  subs wzr, w0, w6, lsl #0 */

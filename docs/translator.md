@@ -282,17 +282,22 @@ so a program that reads or changes them stops instead of running wrong.
 
 **Values are bits.** Registers hold bits, and every FP helper takes and returns `uint32_t` (single) or `uint64_t`
 (double). The helpers that do arithmetic, compares, conversions, rounding and every per-element vector operation
-are `rt_` functions defined in `runtime.c` and declared in `guest.h`, so the generated C only calls them (inline FP
-helpers made the generated C three to four times slower to compile). Bit moves (`FMOV`, `FABS`, `FNEG`, `FCSEL`,
-the bitwise vector operations, `MOVI`, loads and stores) are inline. Before any host arithmetic a helper handles NaN
-inputs as `FPProcessNaNs` and `FPProcessNaNs3` do: a signalling NaN first, in operand order, quieted (the top
+are `rt_` functions defined in `runtime.c` and declared in `guest.h` (inlining the full helpers made the generated C
+three to four times slower to compile). Since 032, scalar `FADD`, `FSUB`, `FMUL`, `FDIV`, `FCMP` and `FCMPE` call
+small inline fast paths in `guest.h` instead, which call the `rt_` helper only for a NaN (see "Floating-point speed
+(032)"). Bit moves (`FMOV`, `FABS`, `FNEG`, `FCSEL`, the bitwise vector operations, `MOVI`, loads and stores) are
+inline. A NaN input or result is handled as `FPProcessNaNs` and `FPProcessNaNs3` do: a signalling NaN first, in
+operand order, quieted (the top
 fraction bit set); then a quiet NaN. For the fused forms the order is addend, then the two factors, and a quiet-NaN
 addend with an infinity times zero gives the default NaN. `FMSUB`, `FNMADD` and `FNMSUB` negate their operands
 before that (so a NaN's sign flips), while `FNMUL` negates the product after it (so a NaN result, the default NaN
 included, changes sign). A result that is NaN for any other reason (infinity minus infinity, zero times infinity,
-the square root of a negative number) is the default NaN, `0x7fc00000` or `0x7ff8000000000000`. Only non-NaN values
-reach host `float` and `double`, whose IEEE round-to-nearest-even results are the Arm results for add, subtract,
-multiply, divide, square root and fused multiply-add; a NaN they produce is replaced by the default NaN.
+the square root of a negative number) is the default NaN, `0x7fc00000` or `0x7ff8000000000000`. Host `float` and
+`double` give the Arm results for add, subtract, multiply, divide, square root and fused multiply-add on non-NaN
+values (IEEE round to nearest even). Since 032, add, subtract, multiply and divide, and the fused multiply-add where
+the host has the instruction, run the host operation first and do the NaN handling only when the result is a NaN
+(a NaN input always gives a NaN result, so a result that is not a NaN is the Arm result); square root and the
+integer fused multiply-add still test for NaNs first.
 `FMIN`/`FMAX` order -0 below +0; `FMINNM`/`FMAXNM` replace one quiet NaN against a number by the infinity that loses.
 Compares return NZCV: equal 0110, less 1000, greater 0010, unordered 0011 (`FCMPE` behaves as `FCMP`: no flags are
 kept).
@@ -1145,6 +1150,83 @@ includes in `thread.c`'s place. It uses only PSL1GHT's LV2 calls from `liblv2` (
   `/dev_hdd0/tmp/xlat_cthreads.txt` (a real PS3 shows no TTY; read it with a file manager or FTP). A count above 0
   would mean the seq_cst mapping is not enough on Cell. RPCS3 showed 0. The package is never committed.
 
+## Floating-point speed (032)
+
+Ticket 032 made the common case of scalar floating point cheap, with every result unchanged (the committed expected
+outputs, QEMU's, are byte for byte the same, and 022's random differential test passes for seeds 1 to 3).
+
+**Result first in the runtime.** `f_arith` (add, subtract, multiply, divide, and through it the per-element vector
+helpers `rt_v_fadd_4s`, `rt_v_fmul_4s` and `rt_v_fmul_elem_4s`) does the host operation first and returns its result
+unless it is a NaN; only then does it run `FPProcessNaNs` (`f_nan2`) or give the default NaN. This is exact because,
+for these operations, any NaN input gives a NaN result, so a result that is not a NaN came from inputs that are not
+NaNs. `f_muladd` does the same only where the host has a fused multiply-add instruction (`__FP_FAST_FMA` and
+`__FP_FAST_FMAF`, both PowerPC compilers): a NaN input or infinity times zero always gives a NaN there, and the slow
+path (`f_muladd_nan`) keeps the rule that a quiet-NaN addend with infinity times zero gives the default NaN. The
+integer version (x86-64 without `-mfma`) reads NaNs and infinities as finite numbers, so it keeps the tests first.
+Square root is unchanged: its `x >= 0` guard is what keeps GCC from calling libm's `sqrt` (see "No maths library").
+
+**Inline fast paths in the generated C.** `recomp.py` emits `g_fadd_s`, `g_fsub_s`, `g_fmul_s`, `g_fdiv_s`, their
+`_d` forms, `g_fcmp_s` and `g_fcmp_d` (`static inline` in `guest.h`) for scalar `FADD`, `FSUB`, `FMUL`, `FDIV`,
+`FCMP` and `FCMPE` (register and zero forms). Each does the host operation on the bits (through `memcpy`, the same on
+both byte orders), returns at once when the result is not a NaN (`r == r`), and otherwise calls the `rt_` helper,
+which gives the exact NaN. The compares return NZCV for `<`, `>` and `==` (so `-0 == +0` is equal) and call
+`rt_fcmp_*` for an unordered pair. `FNMUL`, `FCCMP`, `FCCMPE` and every other FP instruction keep their `rt_` helpers.
+The forms are a few lines each: compiling `tests/translator/generated/fp.c` and `cfloat.c` with the host lane's
+flags took 2.283 s and 2.211 s of CPU against 2.270 s and 1.933 s at the base commit (best of 3, in the lanes
+container on the owner's Mac; the limit is 1.5 times). Nothing fuses: `guest.h` requires an ISO mode, which sets
+`-ffp-contract=off`.
+
+**What --count shows.** The inline forms are not helper calls, so a `--count` translation (see "Counting (027)") no
+longer lists `FADD`, `FSUB`, `FMUL`, `FDIV` and `FCMP`, nor their slow-path calls inside `guest.h`. `FSQRT`, `FCVT`,
+`SCVTF`/`UCVTF`, `FCCMP`, `FNMUL` and the other helpers still appear. `tests/host/xlat_cfbench_count` checks that
+form on a floating-point program.
+
+**The benchmark.** `tests/translator/libsrc/cfbench.c`, written for this project, is a particle simulation in
+`float`: 32 particles, 200 steps, gravity, damped bounces off the walls of a box, and a pull toward its centre with
+two divisions and one square root (`__builtin_sqrtf(dx * dx + dy * dy)`, a bare `FSQRT`, no libm) per particle per
+step, plus a `double` energy accumulator. It prints the bits of its results. Its size was fixed before any
+measurement. Its lane tests are `xlat_cfbench` (host and big-endian) and `xlat_cfbench_count` (host).
+
+**The cost on PowerPC.** `bash tools/fpcost.sh <work dir>` builds `xlat_cfbench` with the big-endian lane's compiler
+and flags, once with the base commit's `recomp.py` and runtime (`git archive`) and once with the working tree's, and
+counts the PowerPC instructions each executes: `env -i qemu-ppc64 -one-insn-per-tb -d exec ./cfbench` from a fixed
+folder, its log piped into `grep -c '^Trace'`. It first checks the count on a calibration program with a known
+count of 31 (with `bl`, `blr`, `mtctr`/`bctrl` and a system call), and prints the start-up of an empty `main`
+(105,199 instructions). The denominator is the number of guest `FADD`, `FSUB`, `FMUL`, `FDIV` and `FCMP`
+instructions the run executes, from the base commit's `--count` translation. Its output for this ticket:
+
+```
+before: 6735861
+after: 2424360
+fp_insns: 185743
+saved_per_fp: 23.21
+ratio: 2.778
+```
+
+So the program runs 2.78 times fewer PowerPC instructions, and each inlined guest FP instruction costs about 23
+fewer. Per guest FP instruction, the whole program less its start-up costs 35.7 PowerPC instructions before and 12.5
+after (this includes the program's integer work, so the cost of the FP instructions alone falls by more). The absolute
+counts shift by a few instructions with the length of the work folder's path (the program's environment and
+arguments sit on its stack). The ratio and the per-instruction saving do not change. `cfbench` is built in ISO C,
+so it has no `FMADD` or `FNMUL`. A game built in GNU C mode has them, and they still go through the helpers, so its
+gain will be smaller. In the base build GCC had already inlined `f_arith` into every helper (the lanes compile `runtime.c` and the
+generated C as one translation unit), so the old cost was not one call per FP instruction: it was the operand NaN
+tests of `f_nan2`, called out of line (47 `bl` to `f_nan2` in the base binary's objdump, 44 in the new one, which are
+now on slow paths and in other helpers), plus the select among the four operations and the `f_fix` test on the
+result. The fast path is the host operation, one compare of the result with itself and a branch.
+
+**What QEMU does not show.** The PPU cannot move bits directly between general-purpose and floating-point registers:
+every bits-to-float move is a store followed by a load through memory. On a real Cell such a load-hit-store stall can
+cost tens of cycles, and QEMU counts instructions, not stalls. In ppu-gcc's object of the inline forms (`-std=c11
+-O2 -mcpu=cell`, read with `ppu-objdump`), a single-precision add, subtract, multiply or divide makes 3 such moves
+(two operands in through `stw`/`lfs`, the result out through `stfs`/`lwz`), a single compare 2, a double compare 2,
+and a double operation 1 (its operands are loaded with `lfd` straight from `cpu->v`, only the result goes out through
+`stfd`/`ld`). In cfbench's chunks, compiled with ppu-gcc, there are 192 such stack moves (106 into FPRs, 86 out) for
+43 inline call sites in the C (57 FP arithmetic instructions in the object, as GCC duplicates some paths), about 3 to
+4 per guest FP instruction. That likely dominates the fast path's cost on a real Cell. Keeping FP values in FPRs
+across instructions (host `float`/`double` locals in `recomp.py`) is the follow-up, a backlog entry for the owner to
+decide on.
+
 ## System calls
 
 `SVC #0` at address `addr` calls `rt_syscall(cpu, addr)`. The number is in `x8`:
@@ -1265,6 +1347,11 @@ includes in `thread.c`'s place. It uses only PSL1GHT's LV2 calls from `liblv2` (
     `malloc` and the thread's own value); `pthread_self`; `pthread_exit`; thread results; a spin-wait on
     `volatile` flags with fences; and a store-buffering count (round 2 of 031). It prints only totals after the joins and per-thread checks, so `qemu-aarch64`'s
     output is the expected output on every lane, whatever the scheduling. Its lane tests define `RT_THREADS`.
+  - `cfbench` (ticket 032): the floating-point benchmark, a particle simulation in `float` with a `double`
+    accumulator (see "Floating-point speed (032)"). It needs no `volatile`: its loops are long and its results are
+    printed. `regenerate.sh` also writes `generated/cfbench_count.c` with `--count`, which
+    `tests/host/xlat_cfbench_count` includes; that test's `main.c` and expected file (the program's output, then the
+    counts by object and by helper) are written by hand, since the counts are not QEMU's output.
 - `tests/host/xlat_entry` (ticket 028) checks the entry points with a program `gen.py` writes in Python; see "Entry
   points (028)". It is not made by `regenerate.sh` and needs no cross tools.
 - The host and big-endian lanes build and run the `xlat_*` tests, so the translation runs on a little-endian and a

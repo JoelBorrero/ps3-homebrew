@@ -624,7 +624,7 @@ L_4001a0:
   }
   /* 4001c0: 1e233800  fsub s0, s0, s3 */
   {
-    cpu->v[0][0] = (uint32_t)(rt_fsub_s((uint32_t)cpu->v[0][0], (uint32_t)cpu->v[3][0]));
+    cpu->v[0][0] = (uint32_t)(g_fsub_s((uint32_t)cpu->v[0][0], (uint32_t)cpu->v[3][0]));
     cpu->v[0][1] = 0;
   }
   /* 4001c4: bc247860  str s0, [x3, x4, lsl #2] */
@@ -673,12 +673,12 @@ L_4001cc:
   }
   /* 4001ec: 1e220800  fmul s0, s0, s2 */
   {
-    cpu->v[0][0] = (uint32_t)(rt_fmul_s((uint32_t)cpu->v[0][0], (uint32_t)cpu->v[2][0]));
+    cpu->v[0][0] = (uint32_t)(g_fmul_s((uint32_t)cpu->v[0][0], (uint32_t)cpu->v[2][0]));
     cpu->v[0][1] = 0;
   }
   /* 4001f0: 1e213800  fsub s0, s0, s1 */
   {
-    cpu->v[0][0] = (uint32_t)(rt_fsub_s((uint32_t)cpu->v[0][0], (uint32_t)cpu->v[1][0]));
+    cpu->v[0][0] = (uint32_t)(g_fsub_s((uint32_t)cpu->v[0][0], (uint32_t)cpu->v[1][0]));
     cpu->v[0][1] = 0;
   }
   /* 4001f4: bc247860  str s0, [x3, x4, lsl #2] */

@@ -1,0 +1,5 @@
+cfbench: 32 particles, 200 steps, 13 bounces
+x bfcb6ce6 y 8d138b9e energy 4117dba363e7cb00
+insns by object: cfbench.o 296965
+dispatches 1
+calls: rt_c_printf 2 rt_fcvt_sd 6400 rt_fsqrt_s 6400 rt_icvtf_s 128
