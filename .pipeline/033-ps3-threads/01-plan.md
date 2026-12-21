@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 ticket: 033
 base_sha: 92c5b5e
 lanes: host, big-endian, ps3-emulator
@@ -24,32 +24,44 @@ threads tickets (D21).
 - `pthread_cond_timedwait`, priorities, the limits 031 documented.
 
 ## Acceptance criteria (testable)
-- [ ] `thread.h` chooses its platform by `__PPU__` (or `__PSL1GHT__`, whichever ppu-gcc defines): the POSIX types and
+- [ ] `thread.h` chooses its platform by `__PPU__` (ppu-gcc defines it): the POSIX types and
       `thread.c` on the hosts, unchanged; on the PS3 new types and a new `thread_ps3.c`, included from the same place
       in `runtime.c`. The host and big-endian builds compile the same source as at `base_sha` (the POSIX path is
       byte-identical in `git diff`, apart from the `#if`).
 - [ ] `thread_ps3.c` implements every `thread.h` function on LV2 calls, with no `pthread.h` and no `libpthread`:
-  - mutexes: `sysMutexCreate` (not recursive, not shared, FIFO protocol); `RT_TH_MUTEX_INIT` is a static value that
-    is created on first use. The first use is made safe by an atomic state word (0 not created, 1 creating, 2 ready),
-    where losers yield until ready.
+  - attributes start from `sysMutexAttrInitialize`/`sysCondAttrInitialize` (PSL1GHT's "not shared" value is
+    0x200, named `..._PSHARED`; 0 is EINVAL in RPCS3); mutexes are not recursive, FIFO protocol.
+  - mutexes: `sysMutexCreate`; `RT_TH_MUTEX_INIT` is a static value created on first use, made safe by an atomic
+    state word (0 not created, 1 creating, 2 ready; acquire loads, release store of 2), where losers call
+    `sysThreadYield` until ready. All threads run at the creating thread's priority (`sysThreadGetPriority`), so
+    the spin cannot starve the creator.
+  - destroying a mutex that LV2 condition variables are still bound to (LV2 returns EPERM; `c_obj_free` destroys a
+    semaphore's mutex before its condition variable, so `sem_destroy` hits it): the LV2 mutex id goes on a small
+    pending list (its own lock). Whenever a condition variable is destroyed or rebound, after `sysCondDestroy` the
+    mutex it was bound to is destroyed if it is on that list and no other bound variable remains. `cthreads`'
+    `sem_destroy` path must pass; a full list is fatal (exit 3).
   - condition variables: LV2 binds a condition variable to one mutex when it is created. So `RT_TH_COND_INIT` and
-    `rt_th_cond_init` give an unbound value, and the first `rt_th_wait` creates it bound to that wait's mutex.
+    `rt_th_cond_init` give an unbound value, and the first `rt_th_wait` creates it bound to that wait's mutex. A
+    condition variable records the LV2 mutex id it is bound to (never the `rt_th_mutex *`, whose memory can be
+    reused).
     `rt_th_signal` and `rt_th_broadcast` on an unbound one do nothing (there are no waiters). A wait with another
     mutex, while no thread waits, destroys and re-creates the variable. With waiters it is fatal (exit 3, with a
     message), which is undefined behaviour in POSIX anyway. The waiter count is changed only while the wait's mutex
-    is held.
+    is held and read atomically. An ESRCH from a signal or broadcast whose variable was rebound meanwhile (the id
+    changed) is not an error: there were no waiters.
   - threads: `sysThreadCreate`, joinable, with a 256 KiB host stack (the guest stack stays in the guest heap, as in
-    031), through a trampoline that calls `fn(arg)` and then `sysThreadExit(0)`; `rt_th_join` is `sysThreadJoin`;
+    031), at the caller's priority, through a trampoline that calls `fn(arg)` and then `sysThreadExit(0)`; `fn`
+    and `arg` travel in a heap block the trampoline frees; `rt_th_join` is `sysThreadJoin`;
     `rt_th_yield` is `sysThreadYield`.
-  - the current-thread pointer: a fixed table of 64 slots `{thread id, pointer}` keyed by `sysThreadGetId`. A thread
-    writes only its own slot; a slot is claimed with a compare-and-swap on its id, and freed when a thread's start
-    function returns. A full table is fatal (exit 3).
+  - the current-thread pointer: a `_Thread_local` pointer (newlib on this toolchain already keeps per-thread state in
+    TLS). The two lane tests prove it per-thread, since every wrapper's errno and `pthread_self` go through it.
   - every LV2 error is fatal through `rt_th_fail` (message and exit 3), as on the hosts, except a failed
     `sysThreadCreate`, which `rt_th_start` reports as -1.
 - [ ] Two new ps3-emulator tests, `tests/ps3-emulator/xlat_cthreads` and `xlat_cthreads_lse`. Each is a PSL1GHT
       folder whose Makefile builds one source file that defines `RT_THREADS` and includes `runtime.c` and the
       committed `tests/translator/generated/cthreads.c` (or `cthreads_lse.c`), with `-std=c11 -O2 -Wall -Wextra
-      -Werror -mcpu=cell`. Its `.expected` file is byte-identical to `tests/translator/expected/cthreads.txt` (or
+      -Werror -mcpu=cell -fasm` (PSL1GHT's syscall headers need `asm` under `-std=c11`, as in `apps/kart`) and
+      `LIBS := -lrt -llv2`; no main wrapper (`exit()` from the generated `main` ends an RPCS3 run cleanly). Its `.expected` file is byte-identical to `tests/translator/expected/cthreads.txt` (or
       `cthreads_lse.txt`), the QEMU output. Both pass in `tools/ps3-emulator-lane.sh`.
 - [ ] The threaded tests pass 3 times in a row in the ps3-emulator lane, with no output changes.
 - [ ] An owner-only package: `make pkg CTHREADS_SB_REPORT=1`, run in a copy of `xlat_cthreads`, builds
@@ -57,13 +69,23 @@ threads tickets (D21).
       `tests/translator/libsrc/cthreads.c` with `-DCTHREADS_SB_REPORT` and the same flags `regenerate.sh` uses for
       `cthreads`, then translates it with `recomp.py --map` into the copy's `build/gen`. A small script, which
       `regenerate.sh` may share, does both steps. The package runs the store-buffering test and prints the
-      violation count. It is built once in the checks and kept outside the repo, never committed. The lane test
+      violation count; this build alone also copies everything the program prints to
+      `/dev_hdd0/tmp/xlat_cthreads.txt`, since a real PS3 shows no TTY (the owner reads it with a file manager or
+      FTP). The Makefile sets `TITLE`, `APPID` (HBKR00033) and `CONTENTID` for the package. It is built once in the checks and kept outside the repo, never committed. The lane test
       never sets that flag.
 - [ ] Host, big-endian and switch-host lanes as at `base_sha`, all passing. `apps/breakout` still builds with ppu-gcc,
       which is the non-threaded PS3 path.
 - [ ] `docs/translator.md`, "Threads (031)": a short "On the PS3 (033)" part covering the LV2 mapping, the
-      condition-variable binding rule, the 64-thread limit, the 256 KiB host stack, and the store-buffering package.
+      condition-variable binding and deferred mutex destroy, the 256 KiB host stack, and the store-buffering package.
       Also `docs/rpcs3.md` or the lane's test list, if that is where tests are listed.
+
+## Plan review triage
+Round 1 (`00-plan-review.md`, PLAN_CHANGES). Accepted: B1 (deferred mutex destroy, conds record the LV2 mutex id),
+M1 (`-fasm`), M2 (checks.sh compares the SB build's generated C with the committed one instead of grepping guest
+strings), M3 (SB output also to a file), m1 (ESRCH after rebind), m2 (priority, ordering), m3 (`_Thread_local`
+instead of the table), m4 (attributes), m5 (scope regex allows subfolders), m6 (grep `pthread.h`/`-lpthread` only),
+m7 (SB package must be kept: checks fail without an output folder; package fields), m8 (`PS3_TIMEOUT=180`, run
+times in the report), nits (`__PPU__`, trampoline heap block, quoted include path, stderr in TTY checked once).
 
 ## Files in scope
 - `translator/runtime/thread.h`: platform choice, PS3 types and initialisers.

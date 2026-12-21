@@ -20,8 +20,8 @@ for f in translator/runtime/thread_ps3.c tests/ps3-emulator/xlat_cthreads/Makefi
 done
 cmp -s tests/ps3-emulator/xlat_cthreads.expected tests/translator/expected/cthreads.txt || bad "xlat_cthreads.expected is not QEMU's output"
 cmp -s tests/ps3-emulator/xlat_cthreads_lse.expected tests/translator/expected/cthreads_lse.txt || bad "xlat_cthreads_lse.expected is not QEMU's output"
-grep -qE 'pthread|PTHREAD' translator/runtime/thread_ps3.c && bad "thread_ps3.c uses pthread"
-grep -rqE 'lpthread' tests/ps3-emulator/xlat_cthreads tests/ps3-emulator/xlat_cthreads_lse && bad "a PS3 test links libpthread"
+grep -qE '#include *<pthread\.h>|-lpthread' translator/runtime/thread_ps3.c && bad "thread_ps3.c uses pthread"
+grep -rqE -- '-lpthread' tests/ps3-emulator/xlat_cthreads tests/ps3-emulator/xlat_cthreads_lse && bad "a PS3 test links libpthread"
 grep -q '033' docs/translator.md || bad "docs/translator.md does not describe the PS3 backend (033)"
 
 # 2. Nothing generated or expected changes (added files allowed); committed test files are what regenerate.sh makes
@@ -46,21 +46,24 @@ tail -n 1 "$L/swhost.log" | grep -qx "host lane: $ns passed, 0 failed" || bad "t
 
 # 4. ps3-emulator: the two threaded tests, 3 times (RPCS3 headless in this container only)
 for i in 1 2 3; do
-  bash tools/ps3-emulator-lane.sh tests/ps3-emulator/xlat_cthreads tests/ps3-emulator/xlat_cthreads_lse > "$L/ps3-$i.log" 2>&1
+  s=$(date +%s); PS3_TIMEOUT=180 bash tools/ps3-emulator-lane.sh tests/ps3-emulator/xlat_cthreads tests/ps3-emulator/xlat_cthreads_lse > "$L/ps3-$i.log" 2>&1
+  echo "ps3-emulator run $i: $(( $(date +%s) - s )) s"
   tail -n 1 "$L/ps3-$i.log" | grep -qx "ps3-emulator lane: 2 passed, 0 failed" || bad "ps3-emulator run $i failed (log: $L/ps3-$i.log)"
 done
 
 # 5. The non-threaded PS3 build still works; the owner's store-buffering package builds
 before=$(git status --porcelain --untracked-files=all --ignored apps ports third_party tests translator tools)
-mkdir -p "$L/app" && printf 'include %s/apps/breakout/Makefile\n' "$PWD" > "$L/app/Makefile"
+mkdir -p "$L/app" && printf 'include %s/apps/breakout/Makefile\n' "$(printf '%s' "$PWD" | sed 's/ /\\ /g')" > "$L/app/Makefile"
 ( source tools/ps3dev-env.sh > /dev/null 2>&1; cd "$L/app" && env -u BREAKOUT_PROFILE make > "$L/app.log" 2>&1 ) || bad "apps/breakout does not build with ppu-gcc (log: $L/app.log)"
 mkdir -p "$L/sb" && cp -R tests/ps3-emulator/xlat_cthreads "$L/sb/"
 ( source tools/ps3dev-env.sh > /dev/null 2>&1; export PS3_REPO="$(pwd -P)"; cd "$L/sb/xlat_cthreads" && make pkg CTHREADS_SB_REPORT=1 > "$L/sb.log" 2>&1 ) \
   || bad "the store-buffering package does not build (log: $L/sb.log)"
 if test -s "$L/sb/xlat_cthreads/xlat_cthreads.pkg"; then
-  grep -rqs 'store buffering' "$L/sb/xlat_cthreads/build/gen" || bad "the store-buffering package was not translated from an SB_REPORT build"
+  g=$(find "$L/sb/xlat_cthreads/build/gen" -name '*.c' | head -n 1)
+  { test -n "$g" && ! cmp -s "$g" tests/translator/generated/cthreads.c; } || bad "the store-buffering package was not translated from its own SB_REPORT build"
   out=${SB_PKG_OUT:-/scratch}
-  if test -d "$out"; then mkdir -p "$out/sb033" && cp "$L/sb/xlat_cthreads/xlat_cthreads.pkg" "$out/sb033/" && echo "SB package: $out/sb033/xlat_cthreads.pkg"; fi
+  if test -d "$out"; then mkdir -p "$out/sb033" && cp "$L/sb/xlat_cthreads/xlat_cthreads.pkg" "$out/sb033/" && echo "SB package: $out/sb033/xlat_cthreads.pkg"
+  else bad "no folder to keep the SB package in (set SB_PKG_OUT)"; fi
 else
   bad "no xlat_cthreads.pkg was built"
 fi
@@ -78,7 +81,7 @@ test -z "$hits" || bad "email address in: $hits"
 test -z "$( { git ls-files; git ls-files --others --exclude-standard; } | grep -E '\.(elf|self|pkg|o|nro|nso|map)$|/gen/')" || bad "a build output is in the repo"
 
 # 7. Scope
-allowed='^(translator/runtime/(thread\.h|thread_ps3\.c|runtime\.c)|tests/ps3-emulator/xlat_cthreads(_lse)?(/[A-Za-z0-9_.]+|\.expected)|tests/translator/([a-z0-9_-]+\.sh|libsrc/cthreads\.c)|docs/(translator|rpcs3|plan)\.md|\.pipeline/(backlog\.md|summaries/033-ps3-threads\.md))$'
+allowed='^(translator/runtime/(thread\.h|thread_ps3\.c|runtime\.c)|tests/ps3-emulator/xlat_cthreads(_lse)?(/[A-Za-z0-9_./-]+|\.expected)|tests/translator/([a-z0-9_-]+\.sh|libsrc/cthreads\.c)|docs/(translator|rpcs3|plan)\.md|\.pipeline/(backlog\.md|summaries/033-ps3-threads\.md))$'
 changed=$( { git diff --name-only "$BASE" -- . ":(exclude)$T"; git ls-files --others --exclude-standard -- . ":(exclude)$T"; } | sort -u)
 out=$(printf '%s\n' "$changed" | grep -vE "$allowed" | tr '\n' ' ' | sed 's/ *$//')
 test -z "$out" || bad "files outside scope: $out"
