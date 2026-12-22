@@ -35,6 +35,17 @@ gcc -fpreprocessed -dD -E -P translator/runtime/sdl.c 2> /dev/null \
   | grep -nE '\b(__builtin_)?(sin|cos|tan|sincos|floor|ceil|trunc|round|lround|llround|rint|lrint|nearbyint|fmod|remainder|sqrt|fma|pow)[fl]? *\(' && bad "sdl.c calls libm"
 test -z "$(find third_party -iname '*sdl*' 2>/dev/null)" || bad "SDL source is in third_party"
 
+E=tests/switch-host/xlat_sdlinput.expected
+test "$(grep -cx 'frames 120' "$E")" = 1 || bad "$E does not have one line 'frames 120'"
+test "$(grep -cE '^frame [0-9]+ hash [0-9a-f]{16}$' "$E")" = 5 || bad "$E does not have 5 frame hashes"
+test "$(sed -nE 's/^frame [0-9]+ hash //p' "$E" | sort -u | wc -l | tr -d ' ')" = 5 || bad "$E: the 5 frame hashes are not all different"
+for ev in 'cdevice-added which [0-7]' 'jaxis which [0-7] axis [0-3] value -?[0-9]+' 'caxis which [0-7] axis [0-5] value -?[0-9]+' \
+  'cbutton-down which [0-7] button [0-9]+' 'cbutton-up which [0-7] button [0-9]+' 'user -?[0-9]+' 'quit'; do
+  grep -qE "^event [0-9]+ $ev\$" "$E" || bad "$E has no event '$ev'"
+done
+for b in $(seq 0 15); do for d in down up; do
+  grep -qE "^event [0-9]+ jbutton-$d which [0-7] button $b\$" "$E" || bad "$E: joystick button $b never goes $d"
+done; done
 grep -q HSDL00037 apps/sdlrender/Makefile || bad "apps/sdlrender has no HSDL00037"
 
 # 2. Expected outputs unchanged (added files allowed); committed test files are what regenerate.sh makes
@@ -82,6 +93,16 @@ tail -n 1 "$L/ps3.log" | grep -qx "ps3-emulator lane: 4 passed, 0 failed" || bad
 git diff --quiet "$BASE" -- engine || bad "engine/ changed"
 mkdir -p "$L/app" && printf 'include %s/apps/sdlrender/Makefile\n' "$(printf '%s' "$PWD" | sed 's/ /\\ /g')" > "$L/app/Makefile"
 ( source tools/ps3dev-env.sh > /dev/null 2>&1; cd "$L/app" && make pkg SDLRENDER_PROGRAM=sdlinput > "$L/app.log" 2>&1 ) || bad "apps/sdlrender does not build its package (log: $L/app.log)"
+(
+  source tools/ps3dev-env.sh > /dev/null 2>&1
+  g=$(find "$L/app/build" -name guest.o | head -n 1); m=$(find "$L/app/build" -name main.o | head -n 1)
+  powerpc64-ps3-elf-nm "$g" > "$L/guest.nm" && powerpc64-ps3-elf-nm "$m" > "$L/main.nm" || exit 1
+  for h in rt_sdl_host_pad rt_sdl_host_ns rt_sdl_host_delay rt_nx_host_running; do
+    grep -qE " U \.?$h\$" "$L/guest.nm" || { echo "guest.o does not leave $h to main.c"; exit 1; }
+    grep -qE " [TD] \.?$h\$" "$L/main.nm" || { echo "main.o does not define $h"; exit 1; }
+  done
+  for h in ioPadGetData ioPadInit; do grep -qE " U \.?$h\$" "$L/main.nm" || { echo "main.o does not call $h"; exit 1; }; done
+) || bad "the normal build does not link the real pad and clock hooks"
 test "$(git status --porcelain --untracked-files=all --ignored apps ports third_party tests translator tools engine)" = "$before" || bad "a build wrote files in the repo"
 
 # 6. No personal data; nothing built in the repo
