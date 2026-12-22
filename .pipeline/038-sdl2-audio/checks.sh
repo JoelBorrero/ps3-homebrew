@@ -40,14 +40,18 @@ E=tests/switch-host/xlat_sdlaudio.expected
 test "$(grep -cx 'frames 120' "$E")" = 1 || bad "$E does not have one line 'frames 120'"
 test "$(grep -cE '^frame [0-9]+ hash [0-9a-f]{16}$' "$E")" = 5 || bad "$E does not have 5 frame hashes"
 test "$(sed -nE 's/^frame [0-9]+ hash //p' "$E" | sort -u | wc -l | tr -d ' ')" = 5 || bad "$E: the 5 frame hashes are not all different"
-test "$(grep -cE '^audio [0-9]+ frames [1-9][0-9]* hash [0-9a-f]{16}$' "$E")" = 3 || bad "$E does not have 3 audio lines"
-test "$(sed -nE 's/^audio [0-9]+ frames [0-9]+ hash //p' "$E" | sort -u | wc -l | tr -d ' ')" = 3 || bad "$E: the 3 audio hashes are not all different"
+test "$(grep -cE '^audio [0-9]+ frames [1-9][0-9]* loud [1-9][0-9]* hash [0-9a-f]{16}$' "$E")" = 3 || bad "$E does not have 3 audio lines"
+test "$(sed -nE 's/^audio [0-9]+ frames [0-9]+ loud [0-9]+ hash //p' "$E" | sort -u | wc -l | tr -d ' ')" = 3 || bad "$E: the 3 audio hashes are not all different"
 grep -q HSDL00038 apps/sdlrender/Makefile || bad "apps/sdlrender has no HSDL00038"
 
 # 2. Expected outputs unchanged (added files allowed); committed test files are what regenerate.sh makes
 changed=$(git diff --name-only --diff-filter=a "$BASE" -- 'tests/translator/expected' 'tests/translator/generated' 'tests/host/*.expected' \
-  'tests/big-endian/*.expected' 'tests/switch-host/*.expected' 'tests/switch-ps3-emulator/*.expected' 'tests/ps3-emulator/*.expected' ':(exclude)tests/host/sdl_wrappers_test.expected' ':(exclude)tests/host/sdl_input_test.expected' ':(exclude)tests/big-endian/sdl_input_test.expected' | tr '\n' ' ')
+  'tests/big-endian/*.expected' 'tests/switch-host/*.expected' 'tests/switch-ps3-emulator/*.expected' 'tests/ps3-emulator/*.expected' ':(exclude)tests/host/sdl_input_test.expected' ':(exclude)tests/big-endian/sdl_input_test.expected' | tr '\n' ' ')
 test -z "$changed" || bad "generated or expected files changed: $changed"
+for f in tests/host/sdl_input_test.expected tests/big-endian/sdl_input_test.expected; do
+  gone=$(git diff -U0 "$BASE" -- "$f" | grep -E '^-[^-]' | grep -vE 'AUDIO|HAPTIC|SENSOR|EVERYTHING')
+  test -z "$gone" || bad "$f lost lines that are not about audio, haptic or sensor: $gone"
+done
 mkdir -p "$L/regen"
 { git ls-files; git ls-files --others --exclude-standard; } | sort -u | tar -cf - -T - | tar -xf - -C "$L/regen"
 ( cd "$L/regen" && bash tests/translator/regenerate.sh ) > "$L/regen.log" 2>&1 || bad "regenerate.sh failed (log: $L/regen.log)"
@@ -120,7 +124,7 @@ test -z "$hits" || bad "email address in: $hits"
 test -z "$( { git ls-files; git ls-files --others --exclude-standard; } | grep -E '\.(elf|self|pkg|o|nro|nso|map|nacp)$|/gen/')" || bad "a build output is in the repo"
 
 # 7. Scope
-allowed='^(translator/recomp\.py|translator/runtime/(sdl\.c|guest\.h)|tests/switch/sdlaudio/.+|tests/switch-host/xlat_sdlaudio(/.+|\.expected)|tests/switch-ps3-emulator/sdlaudio_frames(/.+|\.expected)|tests/(host|big-endian)/sdl_(wrappers|input|audio|audioblocks)_test\.(c|expected)|apps/sdlrender/.+|docs/(translator|sdlrender|plan)\.md|\.pipeline/(backlog\.md|summaries/038-sdl2-audio\.md))$'
+allowed='^(translator/recomp\.py|translator/runtime/(sdl\.c|guest\.h)|tests/switch/sdlaudio/.+|tests/switch-host/xlat_sdlaudio(/.+|\.expected)|tests/switch-ps3-emulator/sdlaudio_frames(/.+|\.expected)|tests/(host|big-endian)/sdl_(input|audio|audioblocks)_test\.(c|expected)|apps/sdlrender/.+|docs/(translator|sdlrender|plan)\.md|\.pipeline/(backlog\.md|summaries/038-sdl2-audio\.md))$'
 changed=$( { git diff --name-only "$BASE" -- . ":(exclude)$T"; git ls-files --others --exclude-standard -- . ":(exclude)$T"; } | sort -u)
 out=$(printf '%s\n' "$changed" | grep -vE "$allowed" | tr '\n' ' ' | sed 's/ *$//')
 test -z "$out" || bad "files outside scope: $out"
