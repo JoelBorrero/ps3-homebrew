@@ -12,6 +12,8 @@ mkdir -p "$TMPDIR"
 fail=0
 bad() { echo "FAIL: $*"; fail=1; }
 
+before=$(git status --porcelain --untracked-files=all --ignored apps ports third_party tests translator tools engine)
+
 # 1. Files
 for f in tests/switch/sdlsurface/Makefile tests/switch/sdlsurface/source/main.c \
   tests/switch-host/xlat_sdlsurface/generate.sh tests/switch-host/xlat_sdlsurface/main.c tests/switch-host/xlat_sdlsurface.expected \
@@ -30,6 +32,8 @@ for nm in $(cat "$L/new.txt"); do grep -qx "$nm" "$L/sdllist.txt" || bad "$nm is
 gcc -fpreprocessed -dD -E -P translator/runtime/sdl.c 2> /dev/null \
   | grep -nE '\b(__builtin_)?(sin|cos|tan|sincos|floor|ceil|trunc|round|lround|llround|rint|lrint|nearbyint|fmod|remainder|sqrt|fma|pow)[fl]? *\(' && bad "sdl.c calls libm"
 test -z "$(find third_party -iname '*sdl*' 2>/dev/null)" || bad "SDL source is in third_party"
+
+grep -q HSDL00036 apps/sdlrender/Makefile || bad "apps/sdlrender has no HSDL00036"
 
 # 2. Expected outputs unchanged (added files allowed); committed test files are what regenerate.sh makes
 changed=$(git diff --name-only --diff-filter=a "$BASE" -- 'tests/translator/expected' 'tests/translator/generated' 'tests/host/*.expected' \
@@ -74,24 +78,23 @@ tail -n 1 "$L/ps3.log" | grep -qx "ps3-emulator lane: 3 passed, 0 failed" || bad
 
 # 5. The PS3 program builds a package; nothing built in the repo
 git diff --quiet "$BASE" -- engine || bad "engine/ changed"
-before=$(git status --porcelain --untracked-files=all --ignored apps ports third_party tests translator tools engine)
 mkdir -p "$L/app" && printf 'include %s/apps/sdlrender/Makefile\n' "$(printf '%s' "$PWD" | sed 's/ /\\ /g')" > "$L/app/Makefile"
 ( source tools/ps3dev-env.sh > /dev/null 2>&1; cd "$L/app" && make pkg SDLRENDER_PROGRAM=sdlsurface > "$L/app.log" 2>&1 ) || bad "apps/sdlrender does not build its package (log: $L/app.log)"
 test "$(git status --porcelain --untracked-files=all --ignored apps ports third_party tests translator tools engine)" = "$before" || bad "a build wrote files in the repo"
 
 # 6. No personal data; nothing built in the repo
-if test -n "$WORDS" && test -f "$WORDS"; then
+if test -n "$WORDS" && test -s "$WORDS"; then
   hits=$(grep -rliEf "$WORDS" --exclude-dir=.git . | tr '\n' ' ')
   test -z "$hits" || bad "personal data in: $hits"
 else
-  bad "PRIVATE_WORDS is unset or not a file"
+  bad "PRIVATE_WORDS is unset, empty or not a file"
 fi
 hits=$(grep -rlE '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[a-z]{2,}' --exclude-dir=.git --exclude-dir=third_party . | tr '\n' ' ')
 test -z "$hits" || bad "email address in: $hits"
 test -z "$( { git ls-files; git ls-files --others --exclude-standard; } | grep -E '\.(elf|self|pkg|o|nro|nso|map|nacp)$|/gen/')" || bad "a build output is in the repo"
 
 # 7. Scope
-allowed='^(translator/recomp\.py|translator/runtime/(sdl\.c|guest\.h)|tests/switch/sdlsurface/.+|tests/switch-host/xlat_sdlsurface(/.+|\.expected)|tests/switch-ps3-emulator/sdlsurface_frames(/.+|\.expected)|tests/host/sdl_(wrappers|surface)_test\.(c|expected)|tests/big-endian/sdl_surface_test(/.+|\.c|\.expected)|apps/sdlrender/.+|docs/(translator|sdlrender|plan)\.md|\.pipeline/(backlog\.md|summaries/036-sdl2-surfaces\.md))$'
+allowed='^(translator/recomp\.py|translator/runtime/(sdl\.c|libc\.c|guest\.h)|tests/switch/sdlsurface/.+|tests/switch-host/xlat_sdlsurface(/.+|\.expected)|tests/switch-ps3-emulator/sdlsurface_frames(/.+|\.expected)|tests/host/sdl_(wrappers|surface)_test\.(c|expected)|tests/big-endian/sdl_surface_test(/.+|\.c|\.expected)|apps/sdlrender/.+|docs/(translator|sdlrender|plan)\.md|\.pipeline/(backlog\.md|summaries/036-sdl2-surfaces\.md))$'
 changed=$( { git diff --name-only "$BASE" -- . ":(exclude)$T"; git ls-files --others --exclude-standard -- . ":(exclude)$T"; } | sort -u)
 out=$(printf '%s\n' "$changed" | grep -vE "$allowed" | tr '\n' ' ' | sed 's/ *$//')
 test -z "$out" || bad "files outside scope: $out"
