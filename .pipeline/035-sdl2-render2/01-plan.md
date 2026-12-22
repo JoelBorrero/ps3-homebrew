@@ -3,7 +3,7 @@ status: approved
 ticket: 035
 base_sha: c0f3630
 lanes: host, big-endian, switch-host, switch-ps3-emulator
-round: 1
+round: 2
 ---
 # 035: SDL2 by symbol, render part 2
 
@@ -42,7 +42,7 @@ The frames stay identical on x86-64 and in RPCS3.
 - `SetLogicalSize(w, h)`: the box is worked out in integers. With a target of W by H, if `w * H >= h * W` it is `W` by
   `h * W / w`, otherwise `w * H / h` by `H`. The viewport is that box, at `((W - bw) / 2, (H - bh) / 2)`. Both scales
   are the fitting axis's `(float)W / w` or `(float)H / h`. The clip rect is not changed, and the bars are not drawn.
-  If either side is 0, viewport and scale are reset. A negative side stops.
+  If either side is 0, viewport and scale are reset. Otherwise a negative side stops.
 
 **Render targets.** `SDL_TEXTUREACCESS_TARGET` textures and the `SDL_RENDERER_TARGETTEXTURE` flag are accepted.
 - Entering a target texture sets the view to the whole texture, scale 1, no clip, every time. Only the screen's view
@@ -76,7 +76,8 @@ The frames stay identical on x86-64 and in RPCS3.
   leaves out its end if that equals the first point. `DrawLine` is always drawn whole.
 - `DrawRect` draws each outline pixel once: the top row, the bottom row if `h > 1`, and the left and (if `w > 1`)
   right columns between them. A width or height of 0 or less draws nothing. NULL is the outline of the viewport
-  measured in the program's units, rounded down.
+  measured in the program's units: the nearest whole number when its edge falls exactly on the viewport's end,
+  otherwise rounded down (amended after code review round 1).
 - `DrawPoints`, `DrawLines` and `DrawRects`: a null array stops. A count below 1 draws nothing, and so does a
   `DrawLines` count of 1.
 
@@ -125,6 +126,7 @@ Round 1 (`00-plan-review.md`, PLAN_CHANGES: 4 majors, 11 minors, 2 nits). All ac
   `tests/host/sdl_view_test.c`, `tests/big-endian/sdl_view_test.c`, each with its `.expected`.
 - `tests/host/sdl_wrappers_test.c` and `.expected`: only where a case tested a stop that is now supported. The report
   lists each such change.
+- `tests/switch-ps3-emulator/sdlrender_frames/Makefile`: names its program (added after code review round 1).
 - `apps/sdlrender/`, `docs/translator.md`, `docs/sdlrender.md`.
 - At close, the main session: `.pipeline/backlog.md`, the summary, `docs/plan.md`.
 

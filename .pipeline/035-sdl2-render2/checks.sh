@@ -90,7 +90,7 @@ test -z "$hits" || bad "email address in: $hits"
 test -z "$( { git ls-files; git ls-files --others --exclude-standard; } | grep -E '\.(elf|self|pkg|o|nro|nso|map|nacp)$|/gen/')" || bad "a build output is in the repo"
 
 # 7. Scope
-allowed='^(translator/recomp\.py|translator/runtime/(sdl\.c|guest\.h)|tests/switch/sdlview/.+|tests/switch-host/xlat_sdlview(/.+|\.expected)|tests/switch-ps3-emulator/sdlview_frames(/.+|\.expected)|tests/host/sdl_(wrappers|view)_test\.(c|expected)|tests/big-endian/sdl_view_test(/.+|\.c|\.expected)|apps/sdlrender/.+|docs/(translator|sdlrender|plan)\.md|\.pipeline/(backlog\.md|summaries/035-sdl2-render2\.md))$'
+allowed='^(translator/recomp\.py|translator/runtime/(sdl\.c|guest\.h)|tests/switch/sdlview/.+|tests/switch-host/xlat_sdlview(/.+|\.expected)|tests/switch-ps3-emulator/sdlview_frames(/.+|\.expected)|tests/switch-ps3-emulator/sdlrender_frames/Makefile|tests/host/sdl_(wrappers|view)_test\.(c|expected)|tests/big-endian/sdl_view_test(/.+|\.c|\.expected)|apps/sdlrender/.+|docs/(translator|sdlrender|plan)\.md|\.pipeline/(backlog\.md|summaries/035-sdl2-render2\.md))$'
 changed=$( { git diff --name-only "$BASE" -- . ":(exclude)$T"; git ls-files --others --exclude-standard -- . ":(exclude)$T"; } | sort -u)
 out=$(printf '%s\n' "$changed" | grep -vE "$allowed" | tr '\n' ' ' | sed 's/ *$//')
 test -z "$out" || bad "files outside scope: $out"
