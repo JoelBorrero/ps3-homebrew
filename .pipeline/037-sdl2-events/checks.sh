@@ -95,7 +95,7 @@ mkdir -p "$L/app" && printf 'include %s/apps/sdlrender/Makefile\n' "$(printf '%s
 ( source tools/ps3dev-env.sh > /dev/null 2>&1; cd "$L/app" && make pkg SDLRENDER_PROGRAM=sdlinput > "$L/app.log" 2>&1 ) || bad "apps/sdlrender does not build its package (log: $L/app.log)"
 (
   source tools/ps3dev-env.sh > /dev/null 2>&1
-  g=$(find "$L/app/build" -name guest.o | head -n 1); m=$(find "$L/app/build" -name main.o | head -n 1)
+  g=$L/app/build/guest.o; m=$L/app/build/main.o # not build/gen/src/build/main.o, the Switch program's own
   powerpc64-ps3-elf-nm "$g" > "$L/guest.nm" && powerpc64-ps3-elf-nm "$m" > "$L/main.nm" || exit 1
   for h in rt_sdl_host_pad rt_sdl_host_ns rt_sdl_host_delay rt_nx_host_running; do
     grep -qE " U \.?$h\$" "$L/guest.nm" || { echo "guest.o does not leave $h to main.c"; exit 1; }
