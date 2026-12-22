@@ -12,8 +12,9 @@ third-party game (see "Framebuffer (026)"); ticket 027 added `--count` (see "Cou
 faster: switch cases only where control can enter, guest registers and flags in C locals, flags only where read (see
 "Entry points (028)", "Locals and flags (028)" and "Measuring the translated code (028)"); ticket 030 added four
 SIMD forms; ticket 031 added threads, atomics and thread-local storage for C library programs (see "Threads (031)").
-Ticket 034 added SDL2 programs' video and render calls, by symbol (see "SDL2 video and render (034)"), and ticket 035
-the rest of the ordinary 2D renderer calls (see "SDL2 render part 2 (035)").
+Ticket 034 added SDL2 programs' video and render calls, by symbol (see "SDL2 video and render (034)"), ticket 035 the
+rest of the ordinary 2D renderer calls (see "SDL2 render part 2 (035)"), and ticket 036 surfaces (see "SDL2 surfaces
+(036)").
 It handles
 only the `write` and `exit` system calls. N64Recomp and XenonRecomp are the models (decision D7 in `docs/plan.md`).
 The tool uses only Python 3's standard library, so nothing is vendored and `docs/third-party.md` has no row for it.
@@ -1294,6 +1295,20 @@ SDL_RenderSetViewport
 SDL_RenderSetClipRect
 SDL_SetRenderTarget
 SDL_GetRendererOutputSize
+SDL_CreateRGBSurface
+SDL_CreateRGBSurfaceWithFormat
+SDL_FreeSurface
+SDL_LockSurface
+SDL_UnlockSurface
+SDL_FillRect
+SDL_MapRGB
+SDL_MapRGBA
+SDL_SetColorKey
+SDL_SetSurfaceBlendMode
+SDL_SetSurfaceAlphaMod
+SDL_SetSurfaceColorMod
+SDL_UpperBlit
+SDL_CreateTextureFromSurface
 ```
 <!-- /sdl-list -->
 
@@ -1301,8 +1316,8 @@ By group: set-up `SDL_Init`, `SDL_Quit` and `SDL_GetError`; windows `SDL_CreateW
 renderers `SDL_CreateRenderer` and `SDL_DestroyRenderer`; textures `SDL_CreateTexture`, `SDL_DestroyTexture`,
 `SDL_UpdateTexture`, `SDL_LockTexture`, `SDL_UnlockTexture`, `SDL_SetTextureBlendMode` and `SDL_SetTextureAlphaMod`;
 drawing `SDL_SetRenderDrawColor`, `SDL_SetRenderDrawBlendMode`, `SDL_RenderClear`, `SDL_RenderFillRect`,
-`SDL_RenderFillRects`, `SDL_RenderCopy` and `SDL_RenderPresent`. The 15 after them are in "SDL2 render part 2 (035)",
-which also extends some of the rules below.
+`SDL_RenderFillRects`, `SDL_RenderCopy` and `SDL_RenderPresent`. The 15 after them are in "SDL2 render part 2 (035)"
+and the last 14 in "SDL2 surfaces (036)", which also extend some of the rules below.
 
 **Arguments.** The caller leaves the register bits above a parameter's C type undefined (GCC passes
 `SDL_SetRenderDrawColor(r, f, 2 * f, 3 * f, 255)` with 357 in `w3` and `0xffffffff` in `w4`), so each argument is
@@ -1311,13 +1326,14 @@ masked to its type: `Uint8` is `(uint8_t)x[n]`, `int` and enums `(int32_t)(uint3
 `g_ld32`: an `SDL_Rect` is 4 `int`s, each cast to `int32_t`, and `SDL_RenderFillRects` reads its array 16 bytes a
 rect. `SDL_LockTexture` writes `*pixels` with `g_st64` and `*pitch` with `g_st32`.
 
-**Handles.** `SDL_Window`, `SDL_Renderer` and `SDL_Texture` pointers are guest addresses of 16-byte zeroed guest
-heap blocks (the types are opaque, so the guest never reads them). The host state for each sits in a table keyed by
-that address. The blocks are never freed, and a destroyed handle stays in the table marked destroyed, so a later
-handle never reuses its address. **Deviation:** a null, wrong-kind or destroyed handle stops the program with
-`recomp: SDL_<name>: 0x<addr> is not a <kind>` or `... the <kind> 0x<addr> was destroyed` (exit 3), where SDL
-returns -1 or NULL and sets "Invalid renderer" or "Invalid texture". `SDL_DestroyRenderer` destroys the renderer's
-live textures, and `SDL_DestroyWindow` the window's renderer, as SDL does; `SDL_Quit` destroys everything left.
+**Handles.** `SDL_Window`, `SDL_Renderer` and `SDL_Texture` pointers are guest addresses of 16-byte zeroed guest heap
+blocks (the types are opaque, so the guest never reads them). The host state for each sits in a table keyed by that
+address. A destroyed handle stays in the table marked destroyed; since 036, its entry, block and address serve a new
+object after 1,024 more of its kind were destroyed (see "SDL2 surfaces (036)", "Handles"). **Deviation:** a null,
+wrong-kind or destroyed handle stops the program with `recomp: SDL_<name>: 0x<addr> is not a <kind>` or `... the <kind>
+0x<addr> was destroyed` (exit 3), where SDL returns -1 or NULL and sets "Invalid renderer" or "Invalid texture".
+`SDL_DestroyRenderer` destroys the renderer's live textures, and `SDL_DestroyWindow` the window's renderer, as SDL does;
+`SDL_Quit` destroys everything left except surfaces.
 
 **What each wrapper accepts.** Anything else stops with `recomp: SDL_<name>: <what> is not supported (call at
 0x<addr>)` (exit 3), never a silent wrong picture. No supported call fails, so every supported call returns 0 (or a
@@ -1327,8 +1343,9 @@ handle), and `SDL_GetError` returns an empty guest string.
   The title, position and flags are ignored. `SDL_DestroyWindow(window)`.
 - `SDL_CreateRenderer(window, index, flags)`: one per window; `index` -1 or 0; `flags` from `SDL_RENDERER_SOFTWARE`,
   `_ACCELERATED`, `_PRESENTVSYNC` and (035) `_TARGETTEXTURE`. `SDL_DestroyRenderer(renderer)`.
-- `SDL_CreateTexture(renderer, format, access, w, h)`: `SDL_PIXELFORMAT_ABGR8888` or `SDL_PIXELFORMAT_ARGB8888`;
-  `SDL_TEXTUREACCESS_STATIC`, `_STREAMING` or (035) `_TARGET`; sides 1 to 4096. `SDL_DestroyTexture(texture)`.
+- `SDL_CreateTexture(renderer, format, access, w, h)`: `SDL_PIXELFORMAT_ABGR8888`, `SDL_PIXELFORMAT_ARGB8888` or (036)
+  their X forms; `SDL_TEXTUREACCESS_STATIC`, `_STREAMING` or (035) `_TARGET`; sides 1 to 4096.
+  `SDL_DestroyTexture(texture)`.
 - `SDL_UpdateTexture(texture, rect, pixels, pitch)`: the rect (NULL: the whole texture) is clipped to the texture,
   and its rows of `w * 4` bytes are read from `pixels`, `pitch` bytes apart (the caller's pitch, not `w * 4`), and
   converted. Nothing left after clipping returns 0. A null `pixels`, a pitch of 0 or less (SDL returns -1) and a
@@ -1373,8 +1390,8 @@ matched bit for bit):
   memory on the little-endian guest, `ARGB8888` is B, G, R, A. Each texture keeps its converted copy in host memory,
   freed on destroy; a streaming texture's guest buffer goes back to the guest heap then.
 
-**Limits.** One window, 1280x720 only, one renderer, two pixel formats, two blend modes. Not supported:
-`SDL_Surface` functions and `SDL_CreateTextureFromSurface` (ticket 036), and what "SDL2 render part 2 (035)" lists.
+**Limits.** One window, 1280x720 only, one renderer, four pixel formats, two blend modes. Not supported: what "SDL2
+render part 2 (035)" and "SDL2 surfaces (036)" list.
 Events, game controllers, timers, audio and files come in later tickets.
 
 **Library data.** `--nx-map` keeps every library input section except code (023's rule), so SDL's, Mesa's, newlib's
@@ -1395,7 +1412,7 @@ blend modes, formats and access), each stop in a child process.
 
 Ticket 035 adds the renderer calls that ordinary 2D games use on top of 034's: turned and flipped copies, the colour
 mod, points, lines and outlines, scale, logical size, viewport, clip rect and render targets. The wrappers are in the
-same `translator/runtime/sdl.c`, and 034's rules stay: masked arguments, handles never reused, and a stop with a
+same `translator/runtime/sdl.c`, and 034's rules stay: masked arguments, checked handles, and a stop with a
 message for anything unsupported. The 15 functions:
 - copies and textures: `SDL_RenderCopyEx`, `SDL_SetTextureColorMod`, `SDL_QueryTexture`;
 - points, lines and outlines: `SDL_RenderDrawPoint`, `SDL_RenderDrawPoints`, `SDL_RenderDrawLine`,
@@ -1477,15 +1494,133 @@ The flip is 0 to 3 (`SDL_FLIP_HORIZONTAL` is 1, `SDL_FLIP_VERTICAL` 2); anything
 - `SDL_SetTextureColorMod(texture, r, g, b)`: each source channel is `c * mod / 255` before blending, as 034's alpha
   mod. A new texture's mods are 255.
 
-**Not supported:** surfaces and `SDL_CreateTextureFromSurface` (ticket 036), the float variants (`SDL_RenderCopyF` and
-the others), `SDL_RenderGeometry`, `SDL_RenderReadPixels`, `ADD`, `MOD` and `MUL` blending, linear filtering and integer
-scale.
+**Not supported:** the float variants (`SDL_RenderCopyF` and the others), `SDL_RenderGeometry`, `SDL_RenderReadPixels`,
+`ADD`, `MOD` and `MUL` blending, linear filtering and integer scale.
 
 **Tests.** `tests/switch/sdlview` is an SDL2 program written for this project that calls all 15.
 `tests/switch-host/xlat_sdlview` and `tests/switch-ps3-emulator/sdlview_frames` run its 120 frames and print the same
 hashes at 034's checkpoints. `tests/host/sdl_view_test.c` checks pictures worked out by hand from the rules above, and
 each stop in a child process; `tests/big-endian/sdl_view_test.c` includes it, so the big-endian lane checks the same
 pictures.
+
+## SDL2 surfaces (036)
+
+Ticket 036 adds 32-bit `SDL_Surface`s: pictures in guest memory that the program makes, reads and writes directly,
+fills, blits and turns into textures. The wrappers are in the same `translator/runtime/sdl.c`, and the rules of 034 and
+035 stay: masked arguments, and a stop with a message for anything unsupported or invalid, a NULL surface included
+unless a rule below says otherwise. Functions that return an `int` return 0. The 14 functions:
+- surfaces: `SDL_CreateRGBSurface`, `SDL_CreateRGBSurfaceWithFormat`, `SDL_FreeSurface`, `SDL_LockSurface`,
+  `SDL_UnlockSurface`;
+- colours and fills: `SDL_MapRGB`, `SDL_MapRGBA`, `SDL_FillRect`;
+- blits: `SDL_UpperBlit` (what the `SDL_BlitSurface` macro names), `SDL_SetColorKey`, `SDL_SetSurfaceBlendMode`,
+  `SDL_SetSurfaceAlphaMod`, `SDL_SetSurfaceColorMod`;
+- textures: `SDL_CreateTextureFromSurface`.
+
+**Formats.** Four, all 4 bytes a pixel:
+
+| Format | Value | Bytes in guest memory |
+|---|---|---|
+| `SDL_PIXELFORMAT_ARGB8888` | `0x16362004` | B, G, R, A |
+| `SDL_PIXELFORMAT_ABGR8888` | `0x16762004` | R, G, B, A |
+| `SDL_PIXELFORMAT_XRGB8888` | `0x16161804` | B, G, R, X |
+| `SDL_PIXELFORMAT_XBGR8888` | `0x16561804` | R, G, B, X |
+
+- An X byte reads as alpha 255. Blits write it as 0 in every pixel they do not skip. `SDL_FillRect` writes the whole
+  value it is given.
+- `SDL_CreateTexture` accepts the X formats too. Such a texture's alpha is 255 whenever it is sampled, whatever was
+  stored: a new texture, an updated one and a target drawn with alpha 0 are all opaque.
+
+**The structs.** The program reads `SDL_Surface` and `SDL_PixelFormat` directly, so both are little-endian structs in
+guest memory with libSDL2.a's layout. Offsets in bytes:
+- `SDL_Surface` (96): `flags` 0, `format` 8, `w` 16, `h` 20, `pitch` 24, `pixels` 32, `userdata` 40, `locked` 48,
+  `list_blitmap` 56, `clip_rect` 64, `map` 80, `refcount` 88. A new one has `flags` 8 (`SDL_SIMD_ALIGNED`, as on a
+  Switch) with pixels and 0 without, so `SDL_MUSTLOCK` is false; `pitch` is `w * 4`, `clip_rect` the whole surface,
+  `refcount` 1, and everything not named here 0.
+- `SDL_PixelFormat` (56): `format` 0, `palette` 8, `BitsPerPixel` 16, `BytesPerPixel` 17, the R, G, B and A masks 20 to
+  32, losses 36 to 39 and shifts 40 to 43, `refcount` 44, `next` 48. There is one block per format, made with its first
+  surface and never freed. For the X formats `Amask` and `Ashift` are 0 and `Aloss` 8. `refcount` is the number of live
+  surfaces with that format.
+- The runtime keeps its own record of a surface's format, size and pixel address. Every call on a surface stops if the
+  program changed `format`, `w`, `h`, `pitch`, `pixels` or `clip_rect`. `userdata` is the program's.
+- The pixels are a zeroed guest heap block. Every call reads and writes them there, as bytes, so what the program writes
+  directly always counts, locked or not.
+
+**Create and free.**
+- `SDL_CreateRGBSurface(flags, w, h, depth, R, G, B, A)`: depth 32 only. The masks must be one of the four formats'
+  masks; if R, G and B are all 0 the format is XRGB8888, whatever A is. (SDL does that whenever R alone is 0; here such
+  masks stop.)
+- `SDL_CreateRGBSurfaceWithFormat(flags, w, h, depth, format)`: one of the four formats; the depth is ignored. Both
+  ignore the flags.
+- Sides from 0 to 16384. With a side of 0, `pixels` is NULL, and fills and blits do nothing.
+- The guest heap is the real limit: 32 MiB, in blocks of a power of two, so a surface takes the next power of two above
+  `w * h * 4`. 7 surfaces of 1280x720 fit (4 MiB each), or 3 of 1920x1080 (8 MiB each), and one surface has at most
+  16 MiB of pixels (2048x2048). That is for a fresh heap: `malloc`, thread stacks and texture lock buffers share it, and
+  a freed block is never split or joined, so it only serves its own size again. After 7 freed surfaces of 1280x720, one
+  of 1920x1080 does not fit. Running out stops, with the number of bytes asked for in the message.
+- A new surface has colour and alpha mods 255, no colour key, and blend mode `BLEND` for the formats with alpha, `NONE`
+  for the X formats.
+- `SDL_FreeSurface(surface)` takes 1 off `refcount` in the guest's struct, and frees the surface, locked or not, when
+  that leaves 0 or less. `SDL_FreeSurface(NULL)` does nothing.
+- Surfaces do not need `SDL_Init`, and `SDL_Quit` leaves them alone.
+
+**Locks.** `SDL_LockSurface` adds 1 to `locked`, and `SDL_UnlockSurface` takes 1 off unless it is 0 already. Only
+`SDL_UpperBlit` looks at it.
+
+**Colours and fills.**
+- `SDL_MapRGB(format, r, g, b)` puts the bytes at the format's shifts, with alpha 255, or 0 in an X byte. `SDL_MapRGBA`
+  uses the given alpha, and drops it for the X formats. The format must be a surface's `format`.
+- `SDL_FillRect(surface, rect, color)`: the rect (NULL: the whole surface) is clipped to the surface; zero or negative
+  sizes fill nothing. The pixels get `color` as it is, with no blending. The rect is not changed.
+
+**`SDL_SetColorKey(surface, flag, key)`.** Flag 0 turns the key off, any other (`SDL_RLEACCEL` included) turns it on.
+- In `SDL_UpperBlit`, a pixel of a format with alpha matches when its R, G and B are the key's. A pixel of an X format
+  matches when all 32 bits are, as in SDL: a program that writes 255 in the X byte and takes its key from `SDL_MapRGB`
+  (0 there) gets those pixels drawn, on a Switch too.
+- In `SDL_CreateTextureFromSurface`, R, G and B are compared for all four formats.
+
+**`SDL_UpperBlit(src, srcrect, dst, dstrect)`,** in 64 bits, in SDL 2.28.5's order:
+1. The source is `srcrect`, or the whole surface. If its x is below 0, `w` shrinks by that amount, the destination's x
+   moves right by it, and x becomes 0. Then `w` is at most `src->w - x`. The same for y.
+2. Only `x` and `y` of `dstrect` count (NULL: 0, 0). If x is below 0, `w` shrinks, the source's x moves right and x
+   becomes 0. Then `w` is cut at the destination's right edge. The same for y.
+3. If `dstrect` is not NULL, the moved x and y are written back (their low 32 bits), with the final `w` and `h`, or 0
+   and 0 if either is 0 or less. `srcrect` was read before, so one rect may be both.
+4. Each pixel that matches the colour key is skipped. The others are read as R, G, B, A, multiplied by the colour and
+   alpha mods (`c * mod / 255`), and written with the source's blend mode, by 034's `NONE` or `BLEND` formula.
+
+A surface may be blitted to itself: the result is as if the clipped source had been copied first. A blit from or to a
+locked surface stops (SDL returns -1).
+
+**`SDL_CreateTextureFromSurface(renderer, surface)`** gives a static texture of the same size, sides 1 to 4096.
+- Its format is the surface's; with a colour key, XRGB8888 gives ARGB8888 and XBGR8888 gives ABGR8888.
+- The pixels are copied without the mods. Pixels that match the key get alpha 0 and keep their colour.
+- The mods become the texture's. Its blend mode is `BLEND` with a colour key, otherwise the surface's.
+- A locked surface is accepted, and the surface is not changed.
+
+**Handles.** Surfaces are in 034's handle table, now found through a hash table on the address.
+- A destroyed handle of any kind (a window, renderer, texture or surface) is reused after 1,024 more of its kind were
+  destroyed, oldest first: its entry, its block (zeroed) and its address then serve a new object. Until then, any use of
+  it stops. So a program that makes surfaces and textures every frame uses bounded memory.
+- **Limit:** a pointer kept longer than that can reach a newer object without a stop.
+- The blocks behind handles, surfaces, their pixels, format blocks, texture lock buffers and `SDL_GetError`'s string are
+  the runtime's: `libc.c` marks them, and the program's `free` or `realloc` of one stops with 023's `bad free` or
+  `bad realloc` message.
+
+**Deviations from SDL** that a program could see: a stop where SDL returns an error; the X byte after a blit (SDL
+sometimes copies the source's, keeps the destination's or leaves 255); `map` in a surface and `next` in a format are 0
+(both are private); `BLEND` rounds as 034's formula does (D24); and a
+`BLEND` blit from XRGB8888 to ARGB8888, or from XBGR8888 to ABGR8888, with an alpha mod below 255, no colour mod and no
+key blends the destination's alpha like any other, where SDL sets it to 255.
+
+**Not supported:** `SDL_LoadBMP` and `SDL_RWops`, `SDL_BlitScaled`, `SDL_ConvertSurface` and its variants,
+`SDL_SetClipRect`, the surface getters, `SDL_CreateRGBSurfaceFrom`, palettes, any depth but 32, RLE, other blend modes,
+SDL_image and SDL_ttf.
+
+**Tests.** `tests/switch/sdlsurface` is an SDL2 program written for this project that calls all 14.
+`tests/switch-host/xlat_sdlsurface` and `tests/switch-ps3-emulator/sdlsurface_frames` run its 120 frames and print the
+same lines: the fields of two surfaces and their formats, read through SDL's own headers, and the hashes at 034's
+checkpoints. `tests/host/sdl_surface_test.c` checks bytes worked out by hand from the rules above, the reuse of handles,
+and each stop, with its message, in a child process; `tests/big-endian/sdl_surface_test.c` includes it.
 
 ## System calls
 

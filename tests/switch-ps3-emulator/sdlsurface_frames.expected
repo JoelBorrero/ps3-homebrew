@@ -1,0 +1,15 @@
+alpha: flags 8 size 48x48 pitch 192 pixels set userdata null locked 0 clip 0,0 48x48 refcount 1 mustlock 0
+alpha format: 0x16362004 palette null bits 32 bytes 4 masks 00ff0000 0000ff00 000000ff ff000000
+alpha format: losses 0 0 0 0 shifts 16 8 0 24 refcount 1
+x: flags 8 size 320x180 pitch 1280 pixels set userdata null locked 0 clip 0,0 320x180 refcount 1 mustlock 0
+x format: 0x16161804 palette null bits 32 bytes 4 masks 00ff0000 0000ff00 000000ff 00000000
+x format: losses 0 0 0 8 shifts 16 8 0 0 refcount 1
+a clipped blit's rect: 310,0 10x43
+locked 1 after two locks and an unlock
+frame 1 hash 526ca7117f4e82db
+frame 2 hash b0d92eac3208a8cf
+frame 30 hash bc16127d87b8be30
+frame 60 hash 8e25c96185619c8c
+frame 120 hash e22098ca43b871fe
+a surface after SDL_Quit: 48x48 refcount 1
+frames 120

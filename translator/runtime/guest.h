@@ -247,6 +247,21 @@ void rt_sdl_SDL_RenderSetViewport(guest_cpu *cpu, uint64_t at);
 void rt_sdl_SDL_RenderSetClipRect(guest_cpu *cpu, uint64_t at);
 void rt_sdl_SDL_SetRenderTarget(guest_cpu *cpu, uint64_t at);
 void rt_sdl_SDL_GetRendererOutputSize(guest_cpu *cpu, uint64_t at);
+/* Surfaces (ticket 036; docs/translator.md, "SDL2 surfaces (036)"). */
+void rt_sdl_SDL_CreateRGBSurface(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_CreateRGBSurfaceWithFormat(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_FreeSurface(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_LockSurface(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_UnlockSurface(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_FillRect(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_MapRGB(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_MapRGBA(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_SetColorKey(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_SetSurfaceBlendMode(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_SetSurfaceAlphaMod(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_SetSurfaceColorMod(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_UpperBlit(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_CreateTextureFromSurface(guest_cpu *cpu, uint64_t at);
 
 /* The host hooks (ticket 025; docs/translator.md, "Host hooks (025)"): what the platform does for the libnx
  * wrappers. nx.c defines them as the lanes' behaviour (the scripted pad, always running, no output) unless

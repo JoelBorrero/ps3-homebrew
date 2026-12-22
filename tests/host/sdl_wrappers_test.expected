@@ -25,7 +25,7 @@ ok   a source rect leaving the texture is clipped to it and stretched over the w
 ok   a copy off the bottom-right is clipped, sampling from the destination's origin
 ok   alpha mod 128 under NONE: the written alpha is a * 128 / 255
 ok   alpha mod 128 under BLEND: blends with a * 128 / 255
-ok   a texture made after a destroy never gets the destroyed handle
+ok   a texture made right after a destroy does not get the destroyed handle
 ok   ARGB8888: memory B, G, R, A becomes R, G, B, A
 ok   locking a locked texture stops
 ok   updating a locked texture stops

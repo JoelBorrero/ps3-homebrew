@@ -108,7 +108,7 @@ static void null_handle(guest_cpu *cpu) { call(cpu, rt_sdl_SDL_RenderClear, 0, 0
 static void after_destroy(guest_cpu *cpu) { call(cpu, rt_sdl_SDL_RenderCopy, ren, tex_dead, 0, 0, 0, 0); }
 static void bad_blend(guest_cpu *cpu) { call(cpu, rt_sdl_SDL_SetTextureBlendMode, tex, 2, 0, 0, 0, 0); }
 static void bad_draw_blend(guest_cpu *cpu) { call(cpu, rt_sdl_SDL_SetRenderDrawBlendMode, ren, 4, 0, 0, 0, 0); }
-static void bad_format(guest_cpu *cpu) { call(cpu, rt_sdl_SDL_CreateTexture, ren, 0x16161804, 0, 4, 4, 0); }
+static void bad_format(guest_cpu *cpu) { call(cpu, rt_sdl_SDL_CreateTexture, ren, 0x17101803, 0, 4, 4, 0); }
 static void bad_access(guest_cpu *cpu) { call(cpu, rt_sdl_SDL_CreateTexture, ren, ABGR8888, 3, 4, 4, 0); }
 static void second_window(guest_cpu *cpu) { call(cpu, rt_sdl_SDL_CreateWindow, 0, 0, 0, 1280, 720, 0); }
 static void lock_twice(guest_cpu *cpu)
@@ -263,7 +263,7 @@ static void copies(guest_cpu *cpu)
   call(cpu, rt_sdl_SDL_DestroyTexture, t, 0, 0, 0, 0, 0);
   tex_dead = t;
   call(cpu, rt_sdl_SDL_CreateTexture, ren, ABGR8888, 0, 4, 2, 0);
-  expect(cpu->x[0] != t, "a texture made after a destroy never gets the destroyed handle");
+  expect(cpu->x[0] != t, "a texture made right after a destroy does not get the destroyed handle");
   call(cpu, rt_sdl_SDL_DestroyTexture, cpu->x[0], 0, 0, 0, 0, 0);
 }
 
