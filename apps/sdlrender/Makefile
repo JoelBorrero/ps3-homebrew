@@ -3,9 +3,11 @@
 #   make pkg        sdlrender.pkg and sdlrender.gnpdrm.pkg
 #   make clean
 # Another Makefile can include this one (tests/switch-ps3-emulator/sdlrender_frames does): sources are found from
-# this file's own folder, and the target is named after the folder make runs in. First runs 034's
-# tests/switch-host/xlat_sdlrender/generate.sh, which builds tests/switch/sdlrender with devkitA64 and devkitPro's
-# SDL2 portlib in the build folder and translates it into $(CURDIR)/build/gen/sdlrender.c: always in the folder make
+# this file's own folder, and the target is named after the folder make runs in.
+# SDLRENDER_PROGRAM=<name> (environment or make argument) picks the Switch program: sdlrender (034, the default) or
+# sdlview (035). Each has its own title, APPID and CONTENTID, so both packages can be installed.
+# First runs tests/switch-host/xlat_<name>/generate.sh, which builds tests/switch/<name> with devkitA64 and devkitPro's
+# SDL2 portlib in the build folder and translates it into $(CURDIR)/build/gen/<name>.c: always in the folder make
 # runs in, never next to the sources, and never committed (it carries library data and build paths). Then builds
 # source/ (guest.c includes the runtime and the generated C), the portable engine (engine/src), the shared PS3 video
 # module (engine/ps3), and two files of Switch Breakout's frame upload, apps/breakout/source/frame.c and rgba.c,
@@ -13,8 +15,9 @@
 # translator/runtime/guest.h needs. Needs devkitPro at $(DEVKITPRO) (default /opt/devkitpro: the devkitpro-opt volume
 # mounted there, next to ps3dev-opt at /opt) and stops with a message naming the volume when it is missing.
 # SDLRENDER_TEST_FRAMES=<n> (environment or make argument; 120, the frames the program draws) builds the test
-# program: it prints the frame hashes and the "frames <n>" line the switch-host test prints. It is not a dependency
-# of the objects: run make clean before switching between a normal and a test build in the same folder.
+# program: it prints the frame hashes and the "frames <n>" line the switch-host test prints.
+# Neither SDLRENDER_PROGRAM nor SDLRENDER_TEST_FRAMES is a dependency of the objects: run make clean before switching
+# the program, or between a normal and a test build, in the same folder.
 #---------------------------------------------------------------------------------
 # Clear the implicit built in rules
 #---------------------------------------------------------------------------------
@@ -35,6 +38,20 @@ include $(PSL1GHT)/ppu_rules
 DEVKITPRO ?= /opt/devkitpro
 export DEVKITPRO
 
+# The Switch program to translate and run.
+SDLRENDER_PROGRAM ?= sdlrender
+ifeq ($(strip $(SDLRENDER_PROGRAM)),sdlrender)
+TITLE		:=	SDL2 render test
+APPID		:=	HSDL00034
+else ifeq ($(strip $(SDLRENDER_PROGRAM)),sdlview)
+TITLE		:=	SDL2 view test
+APPID		:=	HSDL00035
+else
+$(error "SDLRENDER_PROGRAM must be sdlrender or sdlview, not '$(SDLRENDER_PROGRAM)'")
+endif
+CONTENTID	:=	UP0001-$(APPID)_00-0000000000000000
+PROGRAM		:=	$(strip $(SDLRENDER_PROGRAM))
+
 #---------------------------------------------------------------------------------
 # TARGET is the name of the output
 # BUILD is the directory where object files & intermediate files will be placed
@@ -44,7 +61,7 @@ export DEVKITPRO
 #---------------------------------------------------------------------------------
 TARGET		:=	$(notdir $(CURDIR))
 BUILD		:=	build
-# GEN is where generate.sh writes sdlrender.c (and its build of the Switch program): under the folder make runs in.
+# GEN is where generate.sh writes $(PROGRAM).c (and its build of the Switch program): under the folder make runs in.
 # translator/runtime, GEN, apps/breakout/source (frame.h, rgba.h) and tests/switch-host/xlat_sdlrender (frames.h, for
 # the test build) are on the include path only; they are never in SOURCES.
 GEN		:=	$(CURDIR)/$(BUILD)/gen
@@ -54,20 +71,19 @@ INCLUDES	:=	$(SDLRENDER_DIR)/source $(SDLRENDER_REPO)/engine/include $(SDLRENDER
 			$(BREAKOUT_SRC) $(SDLRENDER_REPO)/translator/runtime $(GEN) \
 			$(SDLRENDER_REPO)/tests/switch-host/xlat_sdlrender
 
-TITLE		:=	SDL2 render test
-APPID		:=	HSDL00034
-CONTENTID	:=	UP0001-HSDL00034_00-0000000000000000
-
 SDLRENDER_TEST_FRAMES ?=
 ifneq ($(strip $(SDLRENDER_TEST_FRAMES)),)
 TESTFLAGS	:=	-DSDLRENDER_TEST_FRAMES=$(strip $(SDLRENDER_TEST_FRAMES))
 endif
 
+# The generated file guest.c includes.
+PROGRAMFLAGS	:=	-DSDLRENDER_GUEST_C='"$(PROGRAM).c"'
+
 #---------------------------------------------------------------------------------
 # options for code generation
 #---------------------------------------------------------------------------------
 
-CFLAGS		=	-std=c11 -O2 -Wall -Wextra -Werror -mcpu=cell $(MACHDEP) $(TESTFLAGS) $(INCLUDE)
+CFLAGS		=	-std=c11 -O2 -Wall -Wextra -Werror -mcpu=cell $(MACHDEP) $(TESTFLAGS) $(PROGRAMFLAGS) $(INCLUDE)
 
 LDFLAGS		=	$(MACHDEP) -Wl,-Map,$(notdir $@).map
 
@@ -135,21 +151,21 @@ export OUTPUT	:=	$(CURDIR)/$(TARGET)
 .PHONY: $(BUILD) clean
 
 #---------------------------------------------------------------------------------
-$(BUILD): $(GEN)/sdlrender.c
+$(BUILD): $(GEN)/$(PROGRAM).c
 	@[ -d $@ ] || mkdir -p $@
 	@$(MAKE) --no-print-directory -C $(BUILD) -f $(CURDIR)/Makefile
 
 #---------------------------------------------------------------------------------
 # The translated program, made again when its source, its Makefile or the translator changes.
-$(GEN)/sdlrender.c: $(wildcard $(SDLRENDER_REPO)/tests/switch/sdlrender/source/*) \
-		$(SDLRENDER_REPO)/tests/switch/sdlrender/Makefile $(SDLRENDER_REPO)/translator/recomp.py \
-		$(SDLRENDER_REPO)/tests/switch-host/xlat_sdlrender/generate.sh
+$(GEN)/$(PROGRAM).c: $(wildcard $(SDLRENDER_REPO)/tests/switch/$(PROGRAM)/source/*) \
+		$(SDLRENDER_REPO)/tests/switch/$(PROGRAM)/Makefile $(SDLRENDER_REPO)/translator/recomp.py \
+		$(SDLRENDER_REPO)/tests/switch-host/xlat_$(PROGRAM)/generate.sh
 	@test -x "$(DEVKITPRO)/devkitA64/bin/aarch64-none-elf-gcc" || { \
 		echo "sdlrender: no devkitA64 at $(DEVKITPRO): mount the devkitpro-opt volume at /opt/devkitpro (see docs/sdlrender.md)" >&2; \
 		exit 1; }
-	@echo generate sdlrender.c
+	@echo generate $(PROGRAM).c
 	@mkdir -p $(GEN)
-	@bash $(SDLRENDER_REPO)/tests/switch-host/xlat_sdlrender/generate.sh $(GEN)
+	@bash $(SDLRENDER_REPO)/tests/switch-host/xlat_$(PROGRAM)/generate.sh $(GEN)
 
 #---------------------------------------------------------------------------------
 clean:

@@ -1812,16 +1812,21 @@ NX_LIB = ['consoleInit', 'consoleUpdate', 'consoleExit', 'padConfigureInput', 'p
           'nwindowGetDefault', 'framebufferCreate', 'framebufferMakeLinear', 'framebufferBegin', 'framebufferEnd',
           'framebufferClose']
 NX_SET = frozenset(NX_LIB)
-# The SDL2 wrapper list (ticket 034): the SDL2 video and render functions 034's test program calls
-# (tests/switch/sdlrender). With --nx-map, each name goes to rt_sdl_<name> (translator/runtime/sdl.c); SDL2's own code
-# is never translated.
+# The SDL2 wrapper list: the SDL2 video and render functions 034's test program calls (tests/switch/sdlrender), then
+# 035's render part 2 (tests/switch/sdlview). With --nx-map, each name goes to rt_sdl_<name>
+# (translator/runtime/sdl.c); SDL2's own code is never translated.
 SDL_LIB = ['SDL_Init', 'SDL_Quit', 'SDL_GetError',
            'SDL_CreateWindow', 'SDL_DestroyWindow',
            'SDL_CreateRenderer', 'SDL_DestroyRenderer',
            'SDL_CreateTexture', 'SDL_DestroyTexture', 'SDL_UpdateTexture', 'SDL_LockTexture', 'SDL_UnlockTexture',
            'SDL_SetTextureBlendMode', 'SDL_SetTextureAlphaMod',
            'SDL_SetRenderDrawColor', 'SDL_SetRenderDrawBlendMode', 'SDL_RenderClear', 'SDL_RenderFillRect',
-           'SDL_RenderFillRects', 'SDL_RenderCopy', 'SDL_RenderPresent']
+           'SDL_RenderFillRects', 'SDL_RenderCopy', 'SDL_RenderPresent',
+           'SDL_RenderCopyEx', 'SDL_SetTextureColorMod', 'SDL_QueryTexture',
+           'SDL_RenderDrawPoint', 'SDL_RenderDrawPoints', 'SDL_RenderDrawLine', 'SDL_RenderDrawLines',
+           'SDL_RenderDrawRect', 'SDL_RenderDrawRects',
+           'SDL_RenderSetScale', 'SDL_RenderSetLogicalSize', 'SDL_RenderSetViewport', 'SDL_RenderSetClipRect',
+           'SDL_SetRenderTarget', 'SDL_GetRendererOutputSize']
 SDL_SET = frozenset(SDL_LIB)
 
 

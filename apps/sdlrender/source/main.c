@@ -1,16 +1,17 @@
-/* SDL2 render test (ticket 034; docs/sdlrender.md): tests/switch/sdlrender, an SDL2 program built with devkitA64
- * and devkitPro's SDL2 portlib, translated to C by translator/recomp.py while the program is built (guest.c), runs
- * as a PSL1GHT program. Its SDL calls go to the runtime's wrappers (translator/runtime/sdl.c), whose software
- * renderer hands each SDL_RenderPresent's 1280x720 picture to the framebuffer hook here. The hook converts it to
- * A8R8G8B8 and draws it over the whole screen with the RSX, with Switch Breakout's frame upload
- * (apps/breakout/source/frame.c and rgba.c, shared by file name in the Makefile). video_flip waits for the previous
- * flip, so the program shows one picture per display frame. The program draws 120 frames and quits.
+/* SDL2 render test (tickets 034 and 035; docs/sdlrender.md): tests/switch/sdlrender, or tests/switch/sdlview with
+ * SDLRENDER_PROGRAM=sdlview, is an SDL2 program built with devkitA64 and devkitPro's SDL2 portlib. Translated to C by
+ * translator/recomp.py while the program is built (guest.c), it runs as a PSL1GHT program. Its SDL calls go to the
+ * runtime's wrappers (translator/runtime/sdl.c), whose software renderer hands each SDL_RenderPresent's 1280x720
+ * picture to the framebuffer hook here. The hook converts it to A8R8G8B8 and draws it over the whole screen with the
+ * RSX, with Switch Breakout's frame upload (apps/breakout/source/frame.c and rgba.c, shared by file name in the
+ * Makefile). video_flip waits for the previous flip, so the program shows one picture per display frame. The program
+ * draws 120 frames and quits.
  *
  * SDLRENDER_TEST_FRAMES=<n> (the emulator lane's test build, n = 120) also prints "frame <n> hash <FNV-1a 64>" at
  * tests/switch-host/xlat_sdlrender/frames.h's checkpoints, over the picture's bytes before conversion, and
  * "frames <n>" at exit, exactly as the switch-host test does, so the two lanes' expected outputs are the same file.
- * The normal build prints "sdlrender: done after <n> frames" at exit instead. The guest's own output (its
- * "sdl error: [...]" line) goes to stdout, the TTY, in both.
+ * The normal build prints "sdlrender: done after <n> frames" at exit instead. The guest's own output (what the program
+ * prints) goes to stdout, the TTY, in both.
  * Byte order: the picture's bytes go to frame.c as they are (R, G, B, A); texels are the PPU's own big-endian
  * values, which the RSX reads. */
 #include <stdint.h>

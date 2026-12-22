@@ -12,7 +12,8 @@ third-party game (see "Framebuffer (026)"); ticket 027 added `--count` (see "Cou
 faster: switch cases only where control can enter, guest registers and flags in C locals, flags only where read (see
 "Entry points (028)", "Locals and flags (028)" and "Measuring the translated code (028)"); ticket 030 added four
 SIMD forms; ticket 031 added threads, atomics and thread-local storage for C library programs (see "Threads (031)").
-Ticket 034 added SDL2 programs' video and render calls, by symbol (see "SDL2 video and render (034)").
+Ticket 034 added SDL2 programs' video and render calls, by symbol (see "SDL2 video and render (034)"), and ticket 035
+the rest of the ordinary 2D renderer calls (see "SDL2 render part 2 (035)").
 It handles
 only the `write` and `exit` system calls. N64Recomp and XenonRecomp are the models (decision D7 in `docs/plan.md`).
 The tool uses only Python 3's standard library, so nothing is vendored and `docs/third-party.md` has no row for it.
@@ -1247,8 +1248,8 @@ python3 translator/recomp.py --lib-calls sdlrender.elf --nx-map sdlrender.map   
 `-lm`, which Mesa's nv50 code needs for `exp2f` and `log2f`. `SDL_main.h` has no Switch case, so `main` stays
 `main`, and the ELF has RELR relocations only and no `PT_TLS` segment, so `--nx-map` takes it as it is. 023's map
 rule picks the program's own code (`main.o`): `libSDL2.a`'s members, EGL, Mesa, libdrm_nouveau and libstdc++ are
-never translated. `--functions` gives `main`; `--stats` reports `unsupported: 0`. `--lib-calls` gives the 21 SDL
-functions below and `printf`.
+never translated. `--functions` gives `main`; `--stats` reports `unsupported: 0`. `--lib-calls` gives the first 21
+SDL functions below and `printf`.
 
 **Routing.** `recomp.py` has an SDL list next to the libnx list. With `--nx-map`, a call whose target symbol is on it
 goes to `rt_sdl_<name>` (for example `rt_sdl_SDL_RenderCopy`), with the arguments and result as AAPCS64 passes them;
@@ -1278,6 +1279,21 @@ SDL_RenderFillRect
 SDL_RenderFillRects
 SDL_RenderCopy
 SDL_RenderPresent
+SDL_RenderCopyEx
+SDL_SetTextureColorMod
+SDL_QueryTexture
+SDL_RenderDrawPoint
+SDL_RenderDrawPoints
+SDL_RenderDrawLine
+SDL_RenderDrawLines
+SDL_RenderDrawRect
+SDL_RenderDrawRects
+SDL_RenderSetScale
+SDL_RenderSetLogicalSize
+SDL_RenderSetViewport
+SDL_RenderSetClipRect
+SDL_SetRenderTarget
+SDL_GetRendererOutputSize
 ```
 <!-- /sdl-list -->
 
@@ -1285,7 +1301,8 @@ By group: set-up `SDL_Init`, `SDL_Quit` and `SDL_GetError`; windows `SDL_CreateW
 renderers `SDL_CreateRenderer` and `SDL_DestroyRenderer`; textures `SDL_CreateTexture`, `SDL_DestroyTexture`,
 `SDL_UpdateTexture`, `SDL_LockTexture`, `SDL_UnlockTexture`, `SDL_SetTextureBlendMode` and `SDL_SetTextureAlphaMod`;
 drawing `SDL_SetRenderDrawColor`, `SDL_SetRenderDrawBlendMode`, `SDL_RenderClear`, `SDL_RenderFillRect`,
-`SDL_RenderFillRects`, `SDL_RenderCopy` and `SDL_RenderPresent`.
+`SDL_RenderFillRects`, `SDL_RenderCopy` and `SDL_RenderPresent`. The 15 after them are in "SDL2 render part 2 (035)",
+which also extends some of the rules below.
 
 **Arguments.** The caller leaves the register bits above a parameter's C type undefined (GCC passes
 `SDL_SetRenderDrawColor(r, f, 2 * f, 3 * f, 255)` with 357 in `w3` and `0xffffffff` in `w4`), so each argument is
@@ -1309,9 +1326,9 @@ handle), and `SDL_GetError` returns an empty guest string.
 - `SDL_CreateWindow(title, x, y, w, h, flags)`: one window at a time, 1280x720 only, after `SDL_Init(SDL_INIT_VIDEO)`.
   The title, position and flags are ignored. `SDL_DestroyWindow(window)`.
 - `SDL_CreateRenderer(window, index, flags)`: one per window; `index` -1 or 0; `flags` from `SDL_RENDERER_SOFTWARE`,
-  `_ACCELERATED` and `_PRESENTVSYNC` (`_TARGETTEXTURE` stops). `SDL_DestroyRenderer(renderer)`.
+  `_ACCELERATED`, `_PRESENTVSYNC` and (035) `_TARGETTEXTURE`. `SDL_DestroyRenderer(renderer)`.
 - `SDL_CreateTexture(renderer, format, access, w, h)`: `SDL_PIXELFORMAT_ABGR8888` or `SDL_PIXELFORMAT_ARGB8888`;
-  `SDL_TEXTUREACCESS_STATIC` or `_STREAMING` (`_TARGET` stops); sides 1 to 4096. `SDL_DestroyTexture(texture)`.
+  `SDL_TEXTUREACCESS_STATIC`, `_STREAMING` or (035) `_TARGET`; sides 1 to 4096. `SDL_DestroyTexture(texture)`.
 - `SDL_UpdateTexture(texture, rect, pixels, pitch)`: the rect (NULL: the whole texture) is clipped to the texture,
   and its rows of `w * 4` bytes are read from `pixels`, `pitch` bytes apart (the caller's pitch, not `w * 4`), and
   converted. Nothing left after clipping returns 0. A null `pixels`, a pitch of 0 or less (SDL returns -1) and a
@@ -1356,10 +1373,9 @@ matched bit for bit):
   memory on the little-endian guest, `ARGB8888` is B, G, R, A. Each texture keeps its converted copy in host memory,
   freed on destroy; a streaming texture's guest buffer goes back to the guest heap then.
 
-**Limits.** One window, 1280x720 only, one renderer, two pixel formats, two blend modes. Not supported (part 2,
-035): `SDL_Surface` functions, `SDL_RenderCopyEx` (rotation and flips), logical size and scaling, render targets,
-`SDL_RenderGeometry`, lines and points, colour mod. Events, game controllers, timers, audio and files come in later
-tickets.
+**Limits.** One window, 1280x720 only, one renderer, two pixel formats, two blend modes. Not supported:
+`SDL_Surface` functions and `SDL_CreateTextureFromSurface` (ticket 036), and what "SDL2 render part 2 (035)" lists.
+Events, game controllers, timers, audio and files come in later tickets.
 
 **Library data.** `--nx-map` keeps every library input section except code (023's rule), so SDL's, Mesa's, newlib's
 and libstdc++'s data sections (tables, strings) are copied into the generated C: about 3.1 MB of C for a `main` of a
@@ -1374,6 +1390,102 @@ file). `tests/host/sdl_wrappers_test.c` calls the wrappers from a hand-made gues
 known pixels, clipped and scaled copies, the alpha mod, both format conversions, a partial lock after an update, the
 argument masking, and the stops (a wrong handle, a texture used after it is destroyed, a wrong size, unsupported
 blend modes, formats and access), each stop in a child process.
+
+## SDL2 render part 2 (035)
+
+Ticket 035 adds the renderer calls that ordinary 2D games use on top of 034's: turned and flipped copies, the colour
+mod, points, lines and outlines, scale, logical size, viewport, clip rect and render targets. The wrappers are in the
+same `translator/runtime/sdl.c`, and 034's rules stay: masked arguments, handles never reused, and a stop with a
+message for anything unsupported. The 15 functions:
+- copies and textures: `SDL_RenderCopyEx`, `SDL_SetTextureColorMod`, `SDL_QueryTexture`;
+- points, lines and outlines: `SDL_RenderDrawPoint`, `SDL_RenderDrawPoints`, `SDL_RenderDrawLine`,
+  `SDL_RenderDrawLines`, `SDL_RenderDrawRect`, `SDL_RenderDrawRects`;
+- the view: `SDL_RenderSetScale`, `SDL_RenderSetLogicalSize`, `SDL_RenderSetViewport`, `SDL_RenderSetClipRect`;
+- the target: `SDL_SetRenderTarget`, `SDL_GetRendererOutputSize`.
+
+**Float arguments.** AAPCS64 passes them in vector registers, apart from the integer ones: `SDL_RenderCopyEx` has the
+renderer, texture, source and destination in `x0` to `x3`, the angle in `d0` (all of `cpu->v[0][0]`), the centre in
+`x4` and the flip in `w5`. `SDL_RenderSetScale` has its scales in `s0` and `s1`, the low 32 bits of `cpu->v[0][0]` and
+`cpu->v[1][0]`.
+
+**The view.** The current view is a viewport (in target pixels), a scale (two `float`s) and an optional clip rect.
+- A rect in the program's coordinates becomes a rect of whole target pixels: each edge is
+  `viewport + floor(edge * scale + 0.5)`, computed in double and kept in 64 bits. An edge beyond +/-2^30 stops. 034's
+  rules, sampling included, then apply to that pixel rect. At scale 1 this is exactly 034's result. Neighbouring rects
+  share their edge, so they meet without a gap or an overlap at any scale.
+- Drawing is clipped to the target, the viewport and the clip rect. `SDL_RenderClear` ignores the viewport and the
+  clip rect. For fills and copies, a NULL rect is the whole viewport in pixels.
+- `SDL_RenderSetScale(renderer, sx, sy)`: a NaN, an infinity, or a value of 0 or less stops.
+- `SDL_RenderSetViewport(renderer, rect)`: each field times the scale in force, rounded down. NULL is the whole target.
+  A width or height of 0 or less leaves nothing to draw on. A field or edge beyond +/-2^30 stops.
+- `SDL_RenderSetClipRect(renderer, rect)`: each field times the scale in force, rounded down, relative to the viewport.
+  NULL, or a negative width or height, turns clipping off. A width or height of 0 clips everything away. No size stops:
+  a rect as large as an `int` allows is just cut to the viewport.
+- A later scale changes neither the viewport nor the clip rect, which are kept in pixels.
+- `SDL_RenderSetLogicalSize(renderer, w, h)`: with a target of W by H, the box is `W` by `h * W / w` if
+  `w * H >= h * W`, otherwise `w * H / h` by `H`, in integers. The viewport is that box, at
+  `((W - bw) / 2, (H - bh) / 2)`, and both scales are the fitting axis's `(float)W / w` or `(float)H / h`. The clip rect
+  is not changed, and the bars are not drawn: they keep what the last `SDL_RenderClear` gave them. If either side is 0,
+  the viewport and the scale are reset. Otherwise a negative side stops.
+
+**Render targets.** A target texture has `SDL_TEXTUREACCESS_TARGET`; its pixels start all zero.
+- `SDL_SetRenderTarget(renderer, texture)` takes a target texture of the same renderer, or NULL for the screen;
+  anything else stops. Entering a texture sets the view to the whole texture, scale 1, no clip, every time, as SDL
+  2.28.5 does. Only the screen's view is kept, and NULL restores it. Setting the target that is already set changes
+  nothing.
+- Copying the current target onto itself stops, and so does `SDL_RenderPresent` while a texture is the target.
+- Destroying the current target goes back to the screen and its view.
+- `SDL_LockTexture` of a target texture stops, as for a static one. `SDL_UpdateTexture` works.
+
+**`SDL_RenderCopyEx(renderer, texture, srcrect, dstrect, angle, center, flip)`.** The angle is in degrees, clockwise.
+The flip is 0 to 3 (`SDL_FLIP_HORIZONTAL` is 1, `SDL_FLIP_VERTICAL` 2); anything else stops.
+- The pixel rect (`w` by `h` pixels) and the clipped source are found as in `SDL_RenderCopy`. The centre is relative to
+  `dstrect`, times the scale; NULL is the middle of the pixel rect. A centre beyond +/-2^30 pixels stops.
+- The turn happens in the program's coordinates, before the scale, as in SDL. For a target pixel, `dx` and `dy` are its
+  centre's offset from the rotation centre, in pixels. Then `u = cx + cos * dx + sin * dy * (sx / sy)` and
+  `v = cy - sin * dx * (sy / sx) + cos * dy`, with the ratios exactly 1 when `sx == sy`.
+- The pixel is drawn when `0 <= u < w` and `0 <= v < h`. It samples column `floor(u)` and row `floor(v)`, or
+  `w - 1 - column` and `h - 1 - row` when flipped, by 034's formula.
+- Angle 0 without flips gives exactly `SDL_RenderCopy`'s pixels. Only the turned rect's bounding box, clipped to the
+  view, is scanned.
+- The sine and cosine are the runtime's own: `90 * k` is subtracted from the angle, with `k` in 64 bits, so multiples of
+  90 degrees are exact; the rest goes through a fixed polynomial in double, using only `+`, `-`, `*` and `/`. The C
+  maths library is never used, because its last bit differs between hosts. An angle that is not finite, or is beyond
+  1e12 degrees, stops.
+
+**Points, lines and outlines** use the draw colour and blend mode.
+- A point is a 1x1 rect, so a scale above 1 makes it a block. With a scale below 1 some points, and some rows or columns
+  of lines and outlines, round to nothing, as thin rects do. That is the edge rule at work, not a fault: SDL also draws
+  them as rects one unit wide.
+- `SDL_RenderDrawLine(renderer, x1, y1, x2, y2)` steps from start to end, never swapped, so a line drawn backwards can
+  differ where it ties. x is the major axis when `|dx| >= |dy|`. `d` starts at `2 * minor - major`. When `d >= 0`, both
+  axes step and `d` gains `2 * (minor - major)`; otherwise the major axis steps and `d` gains `2 * minor`. Each step is
+  one point, both ends included. A coordinate beyond +/-16384 stops.
+- `SDL_RenderDrawLines(renderer, points, count)` draws the first point, then each segment without its start. With 3
+  points or more, the last segment leaves out its end if that equals the first point. So with `BLEND` a joint is drawn
+  once. Only the last point is checked: A, B, A, A draws A twice.
+- `SDL_RenderDrawRect(renderer, rect)` draws each outline pixel once: the top row, the bottom row if `h > 1`, and the
+  left and (if `w > 1`) right columns between them. A width or height of 0 or less draws nothing. NULL is the outline of
+  the viewport measured in the program's units: the nearest whole number of units when their edge falls exactly on the
+  viewport's end, otherwise rounded down. SDL does not round here.
+- `SDL_RenderDrawPoints`, `SDL_RenderDrawLines` and `SDL_RenderDrawRects`: a null array stops. A count below 1 draws
+  nothing, and so does an `SDL_RenderDrawLines` count of 1.
+
+**Queries and the colour mod.**
+- `SDL_QueryTexture(texture, &format, &access, &w, &h)` and `SDL_GetRendererOutputSize(renderer, &w, &h)` skip each NULL
+  pointer and store the others as little-endian 32-bit values. The output size is the current target's.
+- `SDL_SetTextureColorMod(texture, r, g, b)`: each source channel is `c * mod / 255` before blending, as 034's alpha
+  mod. A new texture's mods are 255.
+
+**Not supported:** surfaces and `SDL_CreateTextureFromSurface` (ticket 036), the float variants (`SDL_RenderCopyF` and
+the others), `SDL_RenderGeometry`, `SDL_RenderReadPixels`, `ADD`, `MOD` and `MUL` blending, linear filtering and integer
+scale.
+
+**Tests.** `tests/switch/sdlview` is an SDL2 program written for this project that calls all 15.
+`tests/switch-host/xlat_sdlview` and `tests/switch-ps3-emulator/sdlview_frames` run its 120 frames and print the same
+hashes at 034's checkpoints. `tests/host/sdl_view_test.c` checks pictures worked out by hand from the rules above, and
+each stop in a child process; `tests/big-endian/sdl_view_test.c` includes it, so the big-endian lane checks the same
+pictures.
 
 ## System calls
 

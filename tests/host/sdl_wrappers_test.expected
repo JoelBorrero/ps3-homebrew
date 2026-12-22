@@ -41,6 +41,6 @@ ok   a texture used after SDL_DestroyTexture stops
 ok   SetTextureBlendMode(SDL_BLENDMODE_ADD) stops
 ok   SetRenderDrawBlendMode(SDL_BLENDMODE_MOD) stops
 ok   CreateTexture with another pixel format stops
-ok   CreateTexture with SDL_TEXTUREACCESS_TARGET stops
+ok   CreateTexture with an unknown access (3) stops
 ok   DestroyWindow destroys its renderer, and the renderer its textures
 ok   SDL_Quit

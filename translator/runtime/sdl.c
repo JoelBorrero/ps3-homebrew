@@ -1,17 +1,19 @@
-/* sdl.c: SDL2 by symbol, video and render part 1 (ticket 034; docs/translator.md, "SDL2 video and render (034)").
+/* sdl.c: SDL2 by symbol, video and render (tickets 034 and 035; docs/translator.md, "SDL2 video and render (034)" and
+ * "SDL2 render part 2 (035)").
  * Included at the end of runtime.c, after nx.c, so it shares their includes and static helpers (c_alloc, c_ptr,
  * c_release, rt_fatal) and the framebuffer hook; it has no includes of its own.
  *
  * SDL2's own code is never translated. A libnx program translated with --nx-map that calls a function on the SDL
  * list (recomp.py --sdl-list) calls rt_sdl_<name> here, with its arguments and result as AAPCS64 passes them. The
  * wrappers draw with a small software renderer of this project's own (decision D24) into one 1280x720 RGBA buffer
- * in host memory, which SDL_RenderPresent hands to 026's framebuffer hook, rt_nx_host_framebuffer, in the same byte
- * order as framebufferEnd (R, G, B, A for each pixel). Its rules are written in docs/translator.md; the pixels are
- * the same on every host.
+ * in host memory (or, 035, into a target texture). SDL_RenderPresent hands that buffer to 026's framebuffer hook,
+ * rt_nx_host_framebuffer, in the same byte order as framebufferEnd (R, G, B, A for each pixel). The rules are written
+ * in docs/translator.md; the pixels are the same on every host.
  *
  * Arguments: the caller leaves the bits above a parameter's C type undefined, so each one is masked to its type:
  * Uint8 is (uint8_t)x[n], int and enums (int32_t)(uint32_t)x[n], Uint32 (uint32_t)x[n]; pointers are the whole
- * register. Guest structs (SDL_Rect: 4 ints) are read field by field with g_ld32, little-endian, as int32_t.
+ * register. A double is all of v[n][0], a float its low 32 bits. Guest structs (SDL_Rect: 4 ints, SDL_Point: 2) are
+ * read field by field with g_ld32, little-endian, as int32_t.
  *
  * Handles: SDL_Window, SDL_Renderer and SDL_Texture pointers are guest addresses of small zeroed guest heap blocks
  * (the guest never reads them: the types are opaque). The host state for each sits in a table keyed by that address.
@@ -25,15 +27,19 @@
 #define SDL_STRIDE (SDL_W * 4)
 #define SDL_INIT_VIDEO_ 0x00000020u
 #define SDL_INIT_EVENTS_ 0x00004000u
-#define SDL_RENDERER_FLAGS_ 0x7u /* SOFTWARE | ACCELERATED | PRESENTVSYNC (TARGETTEXTURE, 8, is not supported) */
+#define SDL_RENDERER_FLAGS_ 0xfu /* SOFTWARE | ACCELERATED | PRESENTVSYNC | TARGETTEXTURE */
 #define SDL_FORMAT_ARGB8888 0x16362004u
 #define SDL_FORMAT_ABGR8888 0x16762004u
 #define SDL_ACCESS_STATIC 0
 #define SDL_ACCESS_STREAMING 1
+#define SDL_ACCESS_TARGET 2
 #define SDL_BLEND_NONE 0
 #define SDL_BLEND_BLEND 1
 #define SDL_TEXTURE_MAX 4096 /* the largest texture side accepted */
 #define SDL_HANDLE_SIZE 16   /* the guest block behind a handle */
+#define SDL_EDGE_MAX (INT64_C(1) << 30) /* the furthest pixel edge accepted */
+#define SDL_LINE_MAX 16384   /* the furthest line coordinate accepted */
+#define SDL_ANGLE_MAX 1e12   /* the largest angle accepted, in degrees */
 
 enum { SDL_K_WINDOW = 1, SDL_K_RENDERER, SDL_K_TEXTURE };
 static const char *const sdl_kind_names[] = {"", "window", "renderer", "texture"};
@@ -49,11 +55,29 @@ typedef struct {
   uint64_t renderer; /* its live renderer's handle, or 0 */
 } sdl_window;
 
+/* The half-open pixel box [x0, x1) x [y0, y1), in 64 bits so that no subtraction overflows. */
+typedef struct {
+  int64_t x0, y0, x1, y1;
+} sdl_box;
+
+/* How the program's coordinates become target pixels (docs/translator.md, "SDL2 render part 2 (035)"). */
+typedef struct {
+  int64_t vx, vy, vw, vh; /* the viewport, in target pixels; a vw or vh of 0 or less leaves nothing to draw on */
+  float sx, sy;           /* the scale */
+  int clipped;            /* whether the clip box applies */
+  sdl_box clip;           /* in pixels, relative to the viewport */
+} sdl_view;
+
 typedef struct {
   uint64_t window;
   uint8_t color[4]; /* the draw colour, R, G, B, A */
   int blend;        /* the draw blend mode */
-  uint8_t *fb;      /* SDL_W x SDL_H, R, G, B, A in memory order */
+  uint8_t *fb;      /* the screen: SDL_W x SDL_H, R, G, B, A in memory order */
+  uint8_t *px;      /* the current target's pixels, tw x th in the same layout: fb, or a target texture's */
+  int32_t tw, th;
+  sdl_view view;    /* the current target's view */
+  uint64_t target;  /* the target texture's handle, or 0 for the screen */
+  sdl_view screen;  /* the screen's view, kept while a texture is the target */
 } sdl_renderer;
 
 typedef struct {
@@ -62,6 +86,7 @@ typedef struct {
   int access, w, h;
   int blend;
   uint8_t mod;              /* the alpha mod */
+  uint8_t cmod[3];          /* the colour mods, R, G, B */
   uint8_t *rgba;            /* host copy: w x h, R, G, B, A */
   uint64_t buf;             /* streaming: the guest buffer LockTexture hands out (w * h * 4 bytes), else 0 */
   int locked, lx, ly, lw, lh; /* the locked rect */
@@ -149,9 +174,24 @@ static void *sdl_get(uint64_t addr, int kind, const char *name, uint64_t at)
 
 /* ---- Destruction: the handle stays, marked destroyed */
 
+/* Draws on the screen again, with the view it had. */
+static void sdl_target_screen(sdl_renderer *r)
+{
+  if (!r->target)
+    return;
+  r->target = 0;
+  r->px = r->fb;
+  r->tw = SDL_W;
+  r->th = SDL_H;
+  r->view = r->screen;
+}
+
 static void sdl_kill_texture(sdl_handle *h, uint64_t at)
 {
   sdl_texture *t = h->obj;
+  sdl_handle *rh = sdl_find(t->renderer);
+  if (rh && !rh->dead && ((sdl_renderer *)rh->obj)->target == h->addr) /* the current target: back to the screen */
+    sdl_target_screen(rh->obj);
   free(t->rgba);
   if (t->buf) {
     unsigned cls = c_block(t->buf);
@@ -255,22 +295,121 @@ static void sdl_put(uint8_t *d, unsigned r, unsigned g, unsigned b, unsigned a, 
   d[3] = (uint8_t)(a + d[3] * na / 255u);
 }
 
-/* Fills a rect of the target (already clipped) with the draw colour and a blend mode. */
-static void sdl_fill(sdl_renderer *r, sdl_rect c, int blend)
+/* ---- The view: from the program's coordinates to target pixels */
+
+/* The view a target of w x h starts with: the whole target, scale 1, no clip. */
+static sdl_view sdl_whole_view(int32_t w, int32_t h)
 {
-  for (int32_t y = c.y; y < c.y + c.h; y++) {
-    uint8_t *d = r->fb + (size_t)y * SDL_STRIDE + (size_t)c.x * 4;
-    for (int32_t x = 0; x < c.w; x++, d += 4)
+  const sdl_view v = {0, 0, w, h, 1.0f, 1.0f, 0, {0, 0, 0, 0}};
+  return v;
+}
+
+/* The largest whole number not above v, as a double (no libm: the PS3 and the hosts must agree). From 2^52 up every
+ * double is whole already. */
+static double sdl_whole(double v)
+{
+  if (!(v > -4503599627370496.0 && v < 4503599627370496.0))
+    return v;
+  const double t = (double)(int64_t)v;
+  return t > v ? t - 1.0 : t;
+}
+
+/* sdl_whole as an integer; a value beyond +/-SDL_EDGE_MAX stops. */
+static int64_t sdl_pixel(double v, const char *name, uint64_t at)
+{
+  const double f = sdl_whole(v);
+  if (!(f >= -(double)SDL_EDGE_MAX && f <= (double)SDL_EDGE_MAX))
+    sdl_unsupported(name, "a coordinate beyond 2^30 pixels", at);
+  return (int64_t)f;
+}
+
+/* The target pixel of an edge in the program's coordinates: origin + floor(edge * scale + 0.5). */
+static int64_t sdl_edge(int64_t edge, float scale, int64_t origin, const char *name, uint64_t at)
+{
+  const int64_t e = origin + sdl_pixel((double)edge * (double)scale + 0.5, name, at);
+  if (e < -SDL_EDGE_MAX || e > SDL_EDGE_MAX)
+    sdl_unsupported(name, "a coordinate beyond 2^30 pixels", at);
+  return e;
+}
+
+/* The pixel box of a rect in the program's coordinates; whether it has any pixel. A width or height of 0 or less has
+ * none (this project's rule). */
+static int sdl_to_box(const sdl_renderer *r, int64_t x, int64_t y, int64_t w, int64_t h, sdl_box *b,
+                      const char *name, uint64_t at)
+{
+  const sdl_view *v = &r->view;
+  if (w <= 0 || h <= 0)
+    return 0;
+  b->x0 = sdl_edge(x, v->sx, v->vx, name, at);
+  b->y0 = sdl_edge(y, v->sy, v->vy, name, at);
+  b->x1 = sdl_edge(x + w, v->sx, v->vx, name, at);
+  b->y1 = sdl_edge(y + h, v->sy, v->vy, name, at);
+  return b->x0 < b->x1 && b->y0 < b->y1;
+}
+
+/* The pixel box of the guest SDL_Rect at addr, or of the whole viewport for NULL; whether it has any pixel. */
+static int sdl_rect_box(const sdl_renderer *r, uint64_t addr, sdl_box *b, const char *name, uint64_t at)
+{
+  if (addr) {
+    const sdl_rect g = sdl_read_rect(addr, at);
+    return sdl_to_box(r, g.x, g.y, g.w, g.h, b, name, at);
+  }
+  b->x0 = r->view.vx;
+  b->y0 = r->view.vy;
+  b->x1 = r->view.vx + r->view.vw;
+  b->y1 = r->view.vy + r->view.vh;
+  return b->x0 < b->x1 && b->y0 < b->y1;
+}
+
+static void sdl_intersect(sdl_box *a, const sdl_box *b)
+{
+  if (a->x0 < b->x0)
+    a->x0 = b->x0;
+  if (a->y0 < b->y0)
+    a->y0 = b->y0;
+  if (a->x1 > b->x1)
+    a->x1 = b->x1;
+  if (a->y1 > b->y1)
+    a->y1 = b->y1;
+}
+
+/* a = a clipped to the target, the viewport and the clip box; whether anything is left. */
+static int sdl_view_clip(const sdl_renderer *r, sdl_box *a)
+{
+  const sdl_view *v = &r->view;
+  const sdl_box target = {0, 0, r->tw, r->th};
+  const sdl_box port = {v->vx, v->vy, v->vx + v->vw, v->vy + v->vh};
+  sdl_intersect(a, &target);
+  sdl_intersect(a, &port);
+  if (v->clipped) {
+    const sdl_box clip = {v->vx + v->clip.x0, v->vy + v->clip.y0, v->vx + v->clip.x1, v->vy + v->clip.y1};
+    sdl_intersect(a, &clip);
+  }
+  return a->x0 < a->x1 && a->y0 < a->y1;
+}
+
+/* The address of target pixel (x, y). */
+static uint8_t *sdl_at(const sdl_renderer *r, int64_t x, int64_t y)
+{
+  return r->px + ((size_t)y * (size_t)r->tw + (size_t)x) * 4;
+}
+
+/* Fills a pixel box inside the target with the draw colour and a blend mode. */
+static void sdl_fill(sdl_renderer *r, const sdl_box *c, int blend)
+{
+  for (int64_t y = c->y0; y < c->y1; y++) {
+    uint8_t *d = sdl_at(r, c->x0, y);
+    for (int64_t x = c->x0; x < c->x1; x++, d += 4)
       sdl_put(d, r->color[0], r->color[1], r->color[2], r->color[3], blend);
   }
 }
 
-/* A rect of the target from a guest SDL_Rect: zero or negative width or height draws nothing (this project's rule);
- * then clipped to the screen. Whether anything is left. */
-static int sdl_target_rect(uint64_t addr, sdl_rect *c, uint64_t at)
+/* Fills a rect in the program's coordinates, clipped to the view, with the draw colour and blend mode. */
+static void sdl_fill_rect(sdl_renderer *r, int64_t x, int64_t y, int64_t w, int64_t h, const char *name, uint64_t at)
 {
-  *c = sdl_read_rect(addr, at);
-  return sdl_clip(c, SDL_W, SDL_H);
+  sdl_box b;
+  if (sdl_to_box(r, x, y, w, h, &b, name, at) && sdl_view_clip(r, &b))
+    sdl_fill(r, &b, r->blend);
 }
 
 /* Converts rows of guest pixels (pitch bytes apart, from src) into the texture's host copy at (x0, y0): ABGR8888 is
@@ -372,8 +511,8 @@ void rt_sdl_SDL_DestroyWindow(guest_cpu *cpu, uint64_t at)
 /* ---- Renderers */
 
 /* SDL_Renderer *SDL_CreateRenderer(SDL_Window *window, int index, Uint32 flags): one per window; index -1 or 0;
- * flags from SOFTWARE, ACCELERATED and PRESENTVSYNC. The draw colour starts (0, 0, 0, 255), the blend mode NONE,
- * and the target all zero bytes. */
+ * flags from SOFTWARE, ACCELERATED, PRESENTVSYNC and TARGETTEXTURE. The draw colour starts (0, 0, 0, 255), the blend
+ * mode NONE, and the screen all zero bytes. */
 void rt_sdl_SDL_CreateRenderer(guest_cpu *cpu, uint64_t at)
 {
   const uint64_t wh = cpu->x[0];
@@ -397,6 +536,10 @@ void rt_sdl_SDL_CreateRenderer(guest_cpu *cpu, uint64_t at)
   r->color[3] = 255;
   r->blend = SDL_BLEND_NONE;
   r->fb = sdl_host_alloc((size_t)SDL_STRIDE * SDL_H, "SDL_CreateRenderer", at);
+  r->px = r->fb;
+  r->tw = SDL_W;
+  r->th = SDL_H;
+  r->view = sdl_whole_view(SDL_W, SDL_H);
   win->renderer = sdl_new_handle(SDL_K_RENDERER, r, "SDL_CreateRenderer", at);
   cpu->x[0] = win->renderer;
 }
@@ -411,7 +554,7 @@ void rt_sdl_SDL_DestroyRenderer(guest_cpu *cpu, uint64_t at)
 /* ---- Textures */
 
 /* SDL_Texture *SDL_CreateTexture(SDL_Renderer *renderer, Uint32 format, int access, int w, int h): ABGR8888 or
- * ARGB8888, STATIC or STREAMING, sides 1 to 4096. Blend mode NONE, alpha mod 255 (as libSDL2.a's
+ * ARGB8888, STATIC, STREAMING or TARGET, sides 1 to 4096. Blend mode NONE, all mods 255 (as libSDL2.a's
  * SDL_CreateTexture leaves them), pixels all zero. A streaming texture also gets its zeroed guest buffer, which
  * SDL_LockTexture hands out (SDL_UpdateTexture does not write it, as the Switch's GLES2 backend does not). */
 void rt_sdl_SDL_CreateTexture(guest_cpu *cpu, uint64_t at)
@@ -426,7 +569,7 @@ void rt_sdl_SDL_CreateTexture(guest_cpu *cpu, uint64_t at)
     snprintf(what, sizeof what, "pixel format 0x%08x", (unsigned)format);
     sdl_unsupported("SDL_CreateTexture", what, at);
   }
-  if (access != SDL_ACCESS_STATIC && access != SDL_ACCESS_STREAMING) {
+  if (access != SDL_ACCESS_STATIC && access != SDL_ACCESS_STREAMING && access != SDL_ACCESS_TARGET) {
     snprintf(what, sizeof what, "texture access %ld", (long)access);
     sdl_unsupported("SDL_CreateTexture", what, at);
   }
@@ -442,6 +585,7 @@ void rt_sdl_SDL_CreateTexture(guest_cpu *cpu, uint64_t at)
   t->h = h;
   t->blend = SDL_BLEND_NONE;
   t->mod = 255;
+  t->cmod[0] = t->cmod[1] = t->cmod[2] = 255;
   t->rgba = sdl_host_alloc((size_t)w * (size_t)h * 4, "SDL_CreateTexture", at);
   if (access == SDL_ACCESS_STREAMING)
     t->buf = sdl_guest_alloc((uint64_t)w * (uint64_t)h * 4, "SDL_CreateTexture", at);
@@ -487,7 +631,7 @@ void rt_sdl_SDL_LockTexture(guest_cpu *cpu, uint64_t at)
   sdl_texture *t = sdl_get(cpu->x[0], SDL_K_TEXTURE, "SDL_LockTexture", at);
   const uint64_t rect = cpu->x[1], pixels_out = cpu->x[2], pitch_out = cpu->x[3];
   if (t->access != SDL_ACCESS_STREAMING)
-    sdl_unsupported("SDL_LockTexture", "locking a static texture", at);
+    sdl_unsupported("SDL_LockTexture", "locking a texture that is not streaming", at);
   if (t->locked)
     sdl_unsupported("SDL_LockTexture", "locking a locked texture", at);
   sdl_rect c = {0, 0, t->w, t->h};
@@ -507,7 +651,7 @@ void rt_sdl_SDL_LockTexture(guest_cpu *cpu, uint64_t at)
 }
 
 /* void SDL_UnlockTexture(SDL_Texture *texture): converts only the locked rect from the guest buffer. Nothing for a
- * static or an unlocked texture, as SDL. */
+ * texture that is not streaming or not locked, as SDL. */
 void rt_sdl_SDL_UnlockTexture(guest_cpu *cpu, uint64_t at)
 {
   sdl_texture *t = sdl_get(cpu->x[0], SDL_K_TEXTURE, "SDL_UnlockTexture", at);
@@ -535,6 +679,181 @@ void rt_sdl_SDL_SetTextureAlphaMod(guest_cpu *cpu, uint64_t at)
   cpu->x[0] = 0;
 }
 
+/* int SDL_SetTextureColorMod(SDL_Texture *texture, Uint8 r, Uint8 g, Uint8 b): returns 0. */
+void rt_sdl_SDL_SetTextureColorMod(guest_cpu *cpu, uint64_t at)
+{
+  sdl_texture *t = sdl_get(cpu->x[0], SDL_K_TEXTURE, "SDL_SetTextureColorMod", at);
+  t->cmod[0] = (uint8_t)cpu->x[1];
+  t->cmod[1] = (uint8_t)cpu->x[2];
+  t->cmod[2] = (uint8_t)cpu->x[3];
+  cpu->x[0] = 0;
+}
+
+/* Stores a 32-bit little-endian value through a guest out pointer, or nothing for NULL. */
+static void sdl_out32(uint64_t addr, uint32_t v, uint64_t at)
+{
+  if (addr)
+    g_st32(addr, v, at);
+}
+
+/* int SDL_QueryTexture(SDL_Texture *texture, Uint32 *format, int *access, int *w, int *h): each out pointer may be
+ * NULL. Returns 0. */
+void rt_sdl_SDL_QueryTexture(guest_cpu *cpu, uint64_t at)
+{
+  const sdl_texture *t = sdl_get(cpu->x[0], SDL_K_TEXTURE, "SDL_QueryTexture", at);
+  sdl_out32(cpu->x[1], t->format, at);
+  sdl_out32(cpu->x[2], (uint32_t)t->access, at);
+  sdl_out32(cpu->x[3], (uint32_t)t->w, at);
+  sdl_out32(cpu->x[4], (uint32_t)t->h, at);
+  cpu->x[0] = 0;
+}
+
+/* ---- The target and its view */
+
+/* int SDL_SetRenderTarget(SDL_Renderer *renderer, SDL_Texture *texture): a TARGET texture of this renderer, or NULL
+ * for the screen. Entering a texture always starts with the whole texture, scale 1 and no clip, as SDL; only the
+ * screen's view is kept, and NULL restores it. The target already set changes nothing. Returns 0. */
+void rt_sdl_SDL_SetRenderTarget(guest_cpu *cpu, uint64_t at)
+{
+  sdl_renderer *r = sdl_get(cpu->x[0], SDL_K_RENDERER, "SDL_SetRenderTarget", at);
+  const uint64_t th = cpu->x[1];
+  if (!th) {
+    sdl_target_screen(r);
+  } else {
+    sdl_texture *t = sdl_get(th, SDL_K_TEXTURE, "SDL_SetRenderTarget", at);
+    if (t->renderer != cpu->x[0])
+      sdl_unsupported("SDL_SetRenderTarget", "a texture of another renderer", at);
+    if (t->access != SDL_ACCESS_TARGET)
+      sdl_unsupported("SDL_SetRenderTarget", "a texture without SDL_TEXTUREACCESS_TARGET", at);
+    if (r->target != th) {
+      if (!r->target)
+        r->screen = r->view;
+      r->target = th;
+      r->px = t->rgba;
+      r->tw = t->w;
+      r->th = t->h;
+      r->view = sdl_whole_view(t->w, t->h);
+    }
+  }
+  cpu->x[0] = 0;
+}
+
+/* int SDL_GetRendererOutputSize(SDL_Renderer *renderer, int *w, int *h): the current target's size; each out pointer
+ * may be NULL. Returns 0. */
+void rt_sdl_SDL_GetRendererOutputSize(guest_cpu *cpu, uint64_t at)
+{
+  const sdl_renderer *r = sdl_get(cpu->x[0], SDL_K_RENDERER, "SDL_GetRendererOutputSize", at);
+  sdl_out32(cpu->x[1], (uint32_t)r->tw, at);
+  sdl_out32(cpu->x[2], (uint32_t)r->th, at);
+  cpu->x[0] = 0;
+}
+
+/* The float in the low 32 bits of a vector register's first half. */
+static float sdl_float(uint64_t v)
+{
+  const uint32_t bits = (uint32_t)v;
+  float f;
+  memcpy(&f, &bits, 4);
+  return f;
+}
+
+/* int SDL_RenderSetScale(SDL_Renderer *renderer, float scaleX, float scaleY): s0 and s1; finite and above 0.
+ * Returns 0. */
+void rt_sdl_SDL_RenderSetScale(guest_cpu *cpu, uint64_t at)
+{
+  sdl_renderer *r = sdl_get(cpu->x[0], SDL_K_RENDERER, "SDL_RenderSetScale", at);
+  const float sx = sdl_float(cpu->v[0][0]), sy = sdl_float(cpu->v[1][0]);
+  const double most = 3.4028234663852886e38; /* the largest finite float */
+  if (!(sx > 0.0f && sy > 0.0f && (double)sx <= most && (double)sy <= most))
+    sdl_unsupported("SDL_RenderSetScale", "a scale that is not a finite number above 0", at);
+  r->view.sx = sx;
+  r->view.sy = sy;
+  cpu->x[0] = 0;
+}
+
+/* int SDL_RenderSetViewport(SDL_Renderer *renderer, const SDL_Rect *rect): each field times the scale in force,
+ * rounded down; NULL is the whole target. A width or height of 0 or less leaves nothing to draw on. Returns 0. */
+void rt_sdl_SDL_RenderSetViewport(guest_cpu *cpu, uint64_t at)
+{
+  static const char name[] = "SDL_RenderSetViewport";
+  sdl_renderer *r = sdl_get(cpu->x[0], SDL_K_RENDERER, name, at);
+  sdl_view *v = &r->view;
+  if (cpu->x[1]) {
+    const sdl_rect g = sdl_read_rect(cpu->x[1], at);
+    v->vx = sdl_pixel((double)g.x * (double)v->sx, name, at);
+    v->vy = sdl_pixel((double)g.y * (double)v->sy, name, at);
+    v->vw = sdl_pixel((double)g.w * (double)v->sx, name, at);
+    v->vh = sdl_pixel((double)g.h * (double)v->sy, name, at);
+    if (v->vx + v->vw > SDL_EDGE_MAX || v->vy + v->vh > SDL_EDGE_MAX)
+      sdl_unsupported(name, "a coordinate beyond 2^30 pixels", at);
+  } else {
+    v->vx = v->vy = 0;
+    v->vw = r->tw;
+    v->vh = r->th;
+  }
+  cpu->x[0] = 0;
+}
+
+/* One axis of a clip rect: [pos, pos + size) times the scale, each rounded down. The ends are held within
+ * +/-2 * SDL_EDGE_MAX: no target pixel is that far from a viewport's corner, so the picture is the same. */
+static void sdl_clip_axis(int32_t pos, int32_t size, float scale, int64_t *lo, int64_t *hi)
+{
+  const double most = 2.0 * (double)SDL_EDGE_MAX;
+  double a = sdl_whole((double)pos * (double)scale);
+  double b = a + sdl_whole((double)size * (double)scale);
+  a = a < -most ? -most : a > most ? most : a;
+  b = b < -most ? -most : b > most ? most : b;
+  *lo = (int64_t)a;
+  *hi = (int64_t)b;
+}
+
+/* int SDL_RenderSetClipRect(SDL_Renderer *renderer, const SDL_Rect *rect): each field times the scale in force,
+ * rounded down, relative to the viewport. NULL, or a negative width or height, turns clipping off; a width or height
+ * of 0 clips everything away. Returns 0. */
+void rt_sdl_SDL_RenderSetClipRect(guest_cpu *cpu, uint64_t at)
+{
+  sdl_renderer *r = sdl_get(cpu->x[0], SDL_K_RENDERER, "SDL_RenderSetClipRect", at);
+  sdl_view *v = &r->view;
+  v->clipped = 0;
+  if (cpu->x[1]) {
+    const sdl_rect g = sdl_read_rect(cpu->x[1], at);
+    if (g.w >= 0 && g.h >= 0) {
+      v->clipped = 1;
+      sdl_clip_axis(g.x, g.w, v->sx, &v->clip.x0, &v->clip.x1);
+      sdl_clip_axis(g.y, g.h, v->sy, &v->clip.y0, &v->clip.y1);
+    }
+  }
+  cpu->x[0] = 0;
+}
+
+/* int SDL_RenderSetLogicalSize(SDL_Renderer *renderer, int w, int h): the viewport becomes the largest centred box of
+ * w:h that fits the target, worked out in integers, and both scales the fitting axis's. The clip rect is not changed
+ * and the bars are not drawn. A side of 0 resets the viewport and the scale; otherwise a negative side
+ * stops. Returns 0. */
+void rt_sdl_SDL_RenderSetLogicalSize(guest_cpu *cpu, uint64_t at)
+{
+  sdl_renderer *r = sdl_get(cpu->x[0], SDL_K_RENDERER, "SDL_RenderSetLogicalSize", at);
+  const int64_t w = (int32_t)(uint32_t)cpu->x[1], h = (int32_t)(uint32_t)cpu->x[2], tw = r->tw, th = r->th;
+  sdl_view *v = &r->view;
+  if (w != 0 && h != 0 && (w < 0 || h < 0))
+    sdl_unsupported("SDL_RenderSetLogicalSize", "a negative size", at);
+  v->vw = tw;
+  v->vh = th;
+  if (w == 0 || h == 0) {
+    v->sx = 1.0f;
+  } else if (w * th >= h * tw) {
+    v->vh = h * tw / w;
+    v->sx = (float)tw / (float)w;
+  } else {
+    v->vw = w * th / h;
+    v->sx = (float)th / (float)h;
+  }
+  v->sy = v->sx;
+  v->vx = (tw - v->vw) / 2;
+  v->vy = (th - v->vh) / 2;
+  cpu->x[0] = 0;
+}
+
 /* ---- Drawing */
 
 /* int SDL_SetRenderDrawColor(SDL_Renderer *renderer, Uint8 r, Uint8 g, Uint8 b, Uint8 a): returns 0. */
@@ -556,24 +875,24 @@ void rt_sdl_SDL_SetRenderDrawBlendMode(guest_cpu *cpu, uint64_t at)
   cpu->x[0] = 0;
 }
 
-/* int SDL_RenderClear(SDL_Renderer *renderer): the whole target gets the draw colour, whatever the blend mode;
- * returns 0. */
+/* int SDL_RenderClear(SDL_Renderer *renderer): the whole target gets the draw colour, whatever the blend mode, the
+ * viewport and the clip rect; returns 0. */
 void rt_sdl_SDL_RenderClear(guest_cpu *cpu, uint64_t at)
 {
   sdl_renderer *r = sdl_get(cpu->x[0], SDL_K_RENDERER, "SDL_RenderClear", at);
-  const sdl_rect all = {0, 0, SDL_W, SDL_H};
-  sdl_fill(r, all, SDL_BLEND_NONE);
+  const sdl_box all = {0, 0, r->tw, r->th};
+  sdl_fill(r, &all, SDL_BLEND_NONE);
   cpu->x[0] = 0;
 }
 
-/* int SDL_RenderFillRect(SDL_Renderer *renderer, const SDL_Rect *rect): NULL is the whole target; with the draw
+/* int SDL_RenderFillRect(SDL_Renderer *renderer, const SDL_Rect *rect): NULL is the whole viewport; with the draw
  * blend mode. Returns 0. */
 void rt_sdl_SDL_RenderFillRect(guest_cpu *cpu, uint64_t at)
 {
   sdl_renderer *r = sdl_get(cpu->x[0], SDL_K_RENDERER, "SDL_RenderFillRect", at);
-  sdl_rect c = {0, 0, SDL_W, SDL_H};
-  if (!cpu->x[1] || sdl_target_rect(cpu->x[1], &c, at))
-    sdl_fill(r, c, r->blend);
+  sdl_box b;
+  if (sdl_rect_box(r, cpu->x[1], &b, "SDL_RenderFillRect", at) && sdl_view_clip(r, &b))
+    sdl_fill(r, &b, r->blend);
   cpu->x[0] = 0;
 }
 
@@ -587,51 +906,345 @@ void rt_sdl_SDL_RenderFillRects(guest_cpu *cpu, uint64_t at)
   if (!rects)
     sdl_unsupported("SDL_RenderFillRects", "a null rects array", at);
   for (int32_t i = 0; i < count; i++) {
-    sdl_rect c;
-    if (sdl_target_rect(rects + (uint64_t)i * 16, &c, at))
-      sdl_fill(r, c, r->blend);
+    const sdl_rect g = sdl_read_rect(rects + (uint64_t)i * 16, at);
+    sdl_fill_rect(r, g.x, g.y, g.w, g.h, "SDL_RenderFillRects", at);
   }
   cpu->x[0] = 0;
 }
 
+/* int SDL_RenderDrawPoint(SDL_Renderer *renderer, int x, int y): a 1x1 rect. Returns 0. */
+void rt_sdl_SDL_RenderDrawPoint(guest_cpu *cpu, uint64_t at)
+{
+  sdl_renderer *r = sdl_get(cpu->x[0], SDL_K_RENDERER, "SDL_RenderDrawPoint", at);
+  sdl_fill_rect(r, (int32_t)(uint32_t)cpu->x[1], (int32_t)(uint32_t)cpu->x[2], 1, 1, "SDL_RenderDrawPoint", at);
+  cpu->x[0] = 0;
+}
+
+typedef struct {
+  int32_t x, y;
+} sdl_point;
+
+/* An SDL_Point in guest memory: 2 little-endian ints. */
+static sdl_point sdl_read_point(uint64_t addr, uint64_t at)
+{
+  sdl_point p;
+  c_ptr(addr, 8, at);
+  p.x = (int32_t)(uint32_t)g_ld32(addr, at);
+  p.y = (int32_t)(uint32_t)g_ld32(addr + 4, at);
+  return p;
+}
+
+/* int SDL_RenderDrawPoints(SDL_Renderer *renderer, const SDL_Point *points, int count): each point in order. A count
+ * below 1 draws nothing; a null points stops. Returns 0. */
+void rt_sdl_SDL_RenderDrawPoints(guest_cpu *cpu, uint64_t at)
+{
+  sdl_renderer *r = sdl_get(cpu->x[0], SDL_K_RENDERER, "SDL_RenderDrawPoints", at);
+  const uint64_t points = cpu->x[1];
+  const int32_t count = (int32_t)(uint32_t)cpu->x[2];
+  if (!points)
+    sdl_unsupported("SDL_RenderDrawPoints", "a null points array", at);
+  for (int32_t i = 0; i < count; i++) {
+    const sdl_point p = sdl_read_point(points + (uint64_t)i * 8, at);
+    sdl_fill_rect(r, p.x, p.y, 1, 1, "SDL_RenderDrawPoints", at);
+  }
+  cpu->x[0] = 0;
+}
+
+/* The points of the line from a to b, always stepped from a to b; first and last say whether a and b themselves are
+ * drawn (for a one-point line, both must be). x is the major axis when |dx| >= |dy|. */
+static void sdl_line(sdl_renderer *r, sdl_point a, sdl_point b, int first, int last, const char *name, uint64_t at)
+{
+  if (a.x < -SDL_LINE_MAX || a.x > SDL_LINE_MAX || a.y < -SDL_LINE_MAX || a.y > SDL_LINE_MAX || b.x < -SDL_LINE_MAX ||
+      b.x > SDL_LINE_MAX || b.y < -SDL_LINE_MAX || b.y > SDL_LINE_MAX)
+    sdl_unsupported(name, "a line coordinate beyond 16384", at);
+  const int32_t dx = b.x < a.x ? a.x - b.x : b.x - a.x, dy = b.y < a.y ? a.y - b.y : b.y - a.y;
+  const int32_t stepx = b.x < a.x ? -1 : 1, stepy = b.y < a.y ? -1 : 1;
+  const int xmajor = dx >= dy;
+  const int32_t major = xmajor ? dx : dy, minor = xmajor ? dy : dx;
+  int32_t d = 2 * minor - major, x = a.x, y = a.y;
+  for (int32_t i = 0; i <= major; i++) {
+    if ((i > 0 || first) && (i < major || last))
+      sdl_fill_rect(r, x, y, 1, 1, name, at);
+    const int both = d >= 0;
+    if (xmajor || both)
+      x += stepx;
+    if (!xmajor || both)
+      y += stepy;
+    d += both ? 2 * (minor - major) : 2 * minor;
+  }
+}
+
+/* int SDL_RenderDrawLine(SDL_Renderer *renderer, int x1, int y1, int x2, int y2): both ends included. Returns 0. */
+void rt_sdl_SDL_RenderDrawLine(guest_cpu *cpu, uint64_t at)
+{
+  sdl_renderer *r = sdl_get(cpu->x[0], SDL_K_RENDERER, "SDL_RenderDrawLine", at);
+  const sdl_point a = {(int32_t)(uint32_t)cpu->x[1], (int32_t)(uint32_t)cpu->x[2]};
+  const sdl_point b = {(int32_t)(uint32_t)cpu->x[3], (int32_t)(uint32_t)cpu->x[4]};
+  sdl_line(r, a, b, 1, 1, "SDL_RenderDrawLine", at);
+  cpu->x[0] = 0;
+}
+
+/* int SDL_RenderDrawLines(SDL_Renderer *renderer, const SDL_Point *points, int count): the first point, then each
+ * segment without its start, so a joint is drawn once; with 3 points or more, the last segment leaves out its end if
+ * that equals the first point. A count below 2 draws nothing; a null points stops. Returns 0. */
+void rt_sdl_SDL_RenderDrawLines(guest_cpu *cpu, uint64_t at)
+{
+  static const char name[] = "SDL_RenderDrawLines";
+  sdl_renderer *r = sdl_get(cpu->x[0], SDL_K_RENDERER, name, at);
+  const uint64_t points = cpu->x[1];
+  const int32_t count = (int32_t)(uint32_t)cpu->x[2];
+  if (!points)
+    sdl_unsupported(name, "a null points array", at);
+  cpu->x[0] = 0;
+  if (count < 2)
+    return;
+  const sdl_point start = sdl_read_point(points, at);
+  sdl_point a = start;
+  sdl_line(r, start, start, 1, 1, name, at);
+  for (int32_t i = 1; i < count; i++) {
+    const sdl_point b = sdl_read_point(points + (uint64_t)i * 8, at);
+    const int closes = count >= 3 && i == count - 1 && b.x == start.x && b.y == start.y;
+    sdl_line(r, a, b, 0, !closes, name, at);
+    a = b;
+  }
+}
+
+/* The outline of a rect in the program's coordinates, each of its points once: the top row, the bottom row, and the
+ * columns between them. A width or height of 0 or less draws nothing. */
+static void sdl_outline(sdl_renderer *r, int64_t x, int64_t y, int64_t w, int64_t h, const char *name, uint64_t at)
+{
+  if (w <= 0 || h <= 0)
+    return;
+  sdl_fill_rect(r, x, y, w, 1, name, at);
+  if (h > 1)
+    sdl_fill_rect(r, x, y + h - 1, w, 1, name, at);
+  sdl_fill_rect(r, x, y + 1, 1, h - 2, name, at);
+  if (w > 1)
+    sdl_fill_rect(r, x + w - 1, y + 1, 1, h - 2, name, at);
+}
+
+/* A viewport side of px pixels in the program's units: the nearest whole number when its edge falls exactly on the
+ * viewport's end (a float scale such as 1280 / 1920 leaves the quotient a little off a whole number), otherwise rounded
+ * down. */
+static int64_t sdl_units(int64_t px, float scale, const char *name, uint64_t at)
+{
+  const double q = (double)px / (double)scale;
+  const int64_t n = sdl_pixel(q + 0.5, name, at);
+  return sdl_edge(n, scale, 0, name, at) == px ? n : sdl_pixel(q, name, at);
+}
+
+/* int SDL_RenderDrawRect(SDL_Renderer *renderer, const SDL_Rect *rect): the outline; NULL is the viewport's, measured
+ * in the program's units (sdl_units). Returns 0. */
+void rt_sdl_SDL_RenderDrawRect(guest_cpu *cpu, uint64_t at)
+{
+  static const char name[] = "SDL_RenderDrawRect";
+  sdl_renderer *r = sdl_get(cpu->x[0], SDL_K_RENDERER, name, at);
+  if (cpu->x[1]) {
+    const sdl_rect g = sdl_read_rect(cpu->x[1], at);
+    sdl_outline(r, g.x, g.y, g.w, g.h, name, at);
+  } else if (r->view.vw > 0 && r->view.vh > 0) {
+    sdl_outline(r, 0, 0, sdl_units(r->view.vw, r->view.sx, name, at), sdl_units(r->view.vh, r->view.sy, name, at),
+                name, at);
+  }
+  cpu->x[0] = 0;
+}
+
+/* int SDL_RenderDrawRects(SDL_Renderer *renderer, const SDL_Rect *rects, int count): each outline in order. A count
+ * below 1 draws nothing; a null rects stops. Returns 0. */
+void rt_sdl_SDL_RenderDrawRects(guest_cpu *cpu, uint64_t at)
+{
+  sdl_renderer *r = sdl_get(cpu->x[0], SDL_K_RENDERER, "SDL_RenderDrawRects", at);
+  const uint64_t rects = cpu->x[1];
+  const int32_t count = (int32_t)(uint32_t)cpu->x[2];
+  if (!rects)
+    sdl_unsupported("SDL_RenderDrawRects", "a null rects array", at);
+  for (int32_t i = 0; i < count; i++) {
+    const sdl_rect g = sdl_read_rect(rects + (uint64_t)i * 16, at);
+    sdl_outline(r, g.x, g.y, g.w, g.h, "SDL_RenderDrawRects", at);
+  }
+  cpu->x[0] = 0;
+}
+
+/* Writes one texel over a target pixel: the texture's colour and alpha mods, then its blend mode. */
+static void sdl_put_texel(uint8_t *o, const uint8_t *p, const sdl_texture *t)
+{
+  sdl_put(o, (unsigned)p[0] * t->cmod[0] / 255u, (unsigned)p[1] * t->cmod[1] / 255u,
+          (unsigned)p[2] * t->cmod[2] / 255u, (unsigned)p[3] * t->mod / 255u, t->blend);
+}
+
+/* What SDL_RenderCopy and SDL_RenderCopyEx share: the texture, the source rect clipped to it (NULL: all of it) and
+ * the destination's pixel box (NULL: the whole viewport), not clipped. Whether there is anything to draw. */
+static int sdl_copy_args(const guest_cpu *cpu, const sdl_renderer *r, sdl_texture **t, sdl_rect *s, sdl_box *d,
+                         const char *name, uint64_t at)
+{
+  *t = sdl_get(cpu->x[1], SDL_K_TEXTURE, name, at);
+  if ((*t)->renderer != cpu->x[0])
+    sdl_unsupported(name, "a texture of another renderer", at);
+  if (r->target == cpu->x[1])
+    sdl_unsupported(name, "copying the current target onto itself", at);
+  const sdl_rect all = {0, 0, (*t)->w, (*t)->h};
+  *s = cpu->x[2] ? sdl_read_rect(cpu->x[2], at) : all;
+  const int any = sdl_rect_box(r, cpu->x[3], d, name, at);
+  return sdl_clip(s, (*t)->w, (*t)->h) && any;
+}
+
 /* int SDL_RenderCopy(SDL_Renderer *renderer, SDL_Texture *texture, const SDL_Rect *srcrect,
- * const SDL_Rect *dstrect): srcrect (NULL: the whole texture) is clipped to the texture, the destination (NULL: the
- * whole target) is left as it is, and the clipped source is stretched over it by nearest neighbour: destination x
- * samples src.x + (x - dst.x) * src.w / dst.w (in 64 bits), and the same for y. Then the destination is clipped to
- * the screen. The source alpha is a * mod / 255; the texture's blend mode applies. Returns 0. */
+ * const SDL_Rect *dstrect): srcrect (NULL: the whole texture) is clipped to the texture, the destination's pixel box
+ * (NULL: the whole viewport) is left as it is, and the clipped source is stretched over it by nearest neighbour:
+ * destination x samples src.x + (x - dst.x) * src.w / dst.w (in 64 bits), and the same for y. Then the destination
+ * is clipped to the view. Each source channel is c * mod / 255; the texture's blend mode applies. Returns 0. */
 void rt_sdl_SDL_RenderCopy(guest_cpu *cpu, uint64_t at)
 {
   sdl_renderer *r = sdl_get(cpu->x[0], SDL_K_RENDERER, "SDL_RenderCopy", at);
-  sdl_texture *t = sdl_get(cpu->x[1], SDL_K_TEXTURE, "SDL_RenderCopy", at);
-  if (t->renderer != cpu->x[0])
-    sdl_unsupported("SDL_RenderCopy", "a texture of another renderer", at);
-  sdl_rect s = {0, 0, t->w, t->h}, d = {0, 0, SDL_W, SDL_H};
-  if (cpu->x[2])
-    s = sdl_read_rect(cpu->x[2], at);
-  if (cpu->x[3])
-    d = sdl_read_rect(cpu->x[3], at);
+  sdl_texture *t;
+  sdl_rect s;
+  sdl_box d;
+  const int any = sdl_copy_args(cpu, r, &t, &s, &d, "SDL_RenderCopy", at);
   cpu->x[0] = 0;
-  if (!sdl_clip(&s, t->w, t->h) || d.w <= 0 || d.h <= 0)
+  sdl_box c = d;
+  if (!any || !sdl_view_clip(r, &c))
     return;
-  sdl_rect c = d;
-  if (!sdl_clip(&c, SDL_W, SDL_H))
-    return;
-  for (int32_t y = c.y; y < c.y + c.h; y++) {
-    const int64_t sy = s.y + ((int64_t)(y - d.y) * s.h) / d.h;
+  const int64_t w = d.x1 - d.x0, h = d.y1 - d.y0;
+  for (int64_t y = c.y0; y < c.y1; y++) {
+    const int64_t sy = s.y + (y - d.y0) * s.h / h;
     const uint8_t *srow = t->rgba + (size_t)sy * (size_t)t->w * 4;
-    uint8_t *o = r->fb + (size_t)y * SDL_STRIDE + (size_t)c.x * 4;
-    for (int32_t x = c.x; x < c.x + c.w; x++, o += 4) {
-      const int64_t sx = s.x + ((int64_t)(x - d.x) * s.w) / d.w;
-      const uint8_t *p = srow + (size_t)sx * 4;
-      sdl_put(o, p[0], p[1], p[2], (unsigned)p[3] * t->mod / 255u, t->blend);
+    uint8_t *o = sdl_at(r, c.x0, y);
+    for (int64_t x = c.x0; x < c.x1; x++, o += 4) {
+      const int64_t sx = s.x + (x - d.x0) * s.w / w;
+      sdl_put_texel(o, srow + (size_t)sx * 4, t);
     }
   }
 }
 
-/* void SDL_RenderPresent(SDL_Renderer *renderer): the framebuffer hook (026) with the target's bytes, R, G, B, A for
- * each pixel, stride 5120. The target keeps its pixels. */
+/* The sine and cosine of an angle in degrees, clockwise on the screen (y down), |angle| <= SDL_ANGLE_MAX. The runtime's
+ * own, with + - * / only: libm's last bit differs between hosts. angle - 90 * k is exact, so multiples of 90 degrees
+ * give exactly 0, 1 and -1; what is left is within 45 degrees, where the Taylor polynomials below are good to better
+ * than 1e-13. */
+static void sdl_rotation(double angle, double *sine, double *cosine)
+{
+  const int64_t k = (int64_t)sdl_whole(angle / 90.0 + 0.5);
+  const double x = (angle - (double)(90 * k)) * (3.14159265358979323846 / 180.0), z = x * x;
+  const double s = x * (1.0 + z * (-1.0 / 6.0 + z * (1.0 / 120.0 + z * (-1.0 / 5040.0 + z * (1.0 / 362880.0 +
+                   z * (-1.0 / 39916800.0 + z * (1.0 / 6227020800.0)))))));
+  const double c = 1.0 + z * (-1.0 / 2.0 + z * (1.0 / 24.0 + z * (-1.0 / 720.0 + z * (1.0 / 40320.0 +
+                   z * (-1.0 / 3628800.0 + z * (1.0 / 479001600.0 + z * (-1.0 / 87178291200.0)))))));
+  switch ((unsigned)((uint64_t)k & 3)) {
+  case 0:
+    *sine = s;
+    *cosine = c;
+    break;
+  case 1:
+    *sine = c;
+    *cosine = -s;
+    break;
+  case 2:
+    *sine = -s;
+    *cosine = -c;
+    break;
+  default:
+    *sine = -c;
+    *cosine = s;
+    break;
+  }
+}
+
+/* Narrows [*lo, *hi) to the pixels whose offset from origin + centre can lie between the smallest and the largest of
+ * the four corner offsets, with a pixel to spare for rounding. */
+static void sdl_bound(const double corner[4], int64_t origin, double centre, int64_t *lo, int64_t *hi)
+{
+  double a = corner[0], b = corner[0];
+  for (int i = 1; i < 4; i++) {
+    a = corner[i] < a ? corner[i] : a;
+    b = corner[i] > b ? corner[i] : b;
+  }
+  a = sdl_whole((double)origin + centre + a) - 1.0;
+  b = sdl_whole((double)origin + centre + b) + 2.0;
+  if (a > (double)*lo)
+    *lo = a < (double)*hi ? (int64_t)a : *hi;
+  if (b < (double)*hi)
+    *hi = b > (double)*lo ? (int64_t)b : *lo;
+}
+
+/* int SDL_RenderCopyEx(SDL_Renderer *renderer, SDL_Texture *texture, const SDL_Rect *srcrect,
+ * const SDL_Rect *dstrect, const double angle, const SDL_Point *center, const SDL_RendererFlip flip): x0 to x3, d0,
+ * x4 and w5. The source and the destination's pixel box (w x h) are SDL_RenderCopy's; the copy is turned clockwise by
+ * angle degrees around center (relative to dstrect, times the scale; NULL: the middle of the pixel box) in the
+ * program's coordinates, so before the scale. Each target pixel's centre is turned back to (u, v) in the pixel box:
+ * inside when 0 <= u < w and 0 <= v < h, it samples column floor(u) and row floor(v), counted from the far side when
+ * flipped, by SDL_RenderCopy's formula. Returns 0. */
+void rt_sdl_SDL_RenderCopyEx(guest_cpu *cpu, uint64_t at)
+{
+  static const char name[] = "SDL_RenderCopyEx";
+  sdl_renderer *r = sdl_get(cpu->x[0], SDL_K_RENDERER, name, at);
+  const uint64_t center = cpu->x[4];
+  const uint32_t flip = (uint32_t)cpu->x[5];
+  double angle;
+  memcpy(&angle, &cpu->v[0][0], 8);
+  if (flip > 3)
+    sdl_unsupported(name, "a flip that is not 0 to 3", at);
+  if (!(angle >= -SDL_ANGLE_MAX && angle <= SDL_ANGLE_MAX))
+    sdl_unsupported(name, "an angle that is not finite or is beyond 1e12 degrees", at);
+  sdl_texture *t;
+  sdl_rect s;
+  sdl_box d;
+  const int any = sdl_copy_args(cpu, r, &t, &s, &d, name, at);
+  cpu->x[0] = 0;
+  sdl_box c = {0, 0, r->tw, r->th};
+  if (!any || !sdl_view_clip(r, &c))
+    return;
+
+  const int64_t w = d.x1 - d.x0, h = d.y1 - d.y0;
+  const double scx = (double)r->view.sx, scy = (double)r->view.sy;
+  double cx = (double)w / 2.0, cy = (double)h / 2.0;
+  if (center) {
+    const sdl_point p = sdl_read_point(center, at);
+    cx = (double)p.x * scx;
+    cy = (double)p.y * scy;
+    if (!(cx >= -(double)SDL_EDGE_MAX && cx <= (double)SDL_EDGE_MAX && cy >= -(double)SDL_EDGE_MAX &&
+          cy <= (double)SDL_EDGE_MAX))
+      sdl_unsupported(name, "a coordinate beyond 2^30 pixels", at);
+  }
+  double sine, cosine;
+  sdl_rotation(angle, &sine, &cosine);
+  const int even = r->view.sx == r->view.sy;
+  const double xy = even ? 1.0 : scx / scy, yx = even ? 1.0 : scy / scx;
+
+  /* The bounding box: the pixel box's corners, turned forward. */
+  double bx[4], by[4];
+  for (int i = 0; i < 4; i++) {
+    const double a = (i & 1 ? (double)w : 0.0) - cx, b = (i & 2 ? (double)h : 0.0) - cy;
+    bx[i] = cosine * a - sine * b * xy;
+    by[i] = sine * a * yx + cosine * b;
+  }
+  sdl_bound(bx, d.x0, cx, &c.x0, &c.x1);
+  sdl_bound(by, d.y0, cy, &c.y0, &c.y1);
+
+  for (int64_t y = c.y0; y < c.y1; y++) {
+    const double dy = (double)(y - d.y0) + 0.5 - cy;
+    const double uy = sine * dy * xy, vy = cosine * dy;
+    uint8_t *o = sdl_at(r, c.x0, y);
+    for (int64_t x = c.x0; x < c.x1; x++, o += 4) {
+      const double dx = (double)(x - d.x0) + 0.5 - cx;
+      const double u = cx + cosine * dx + uy, v = cy - sine * dx * yx + vy;
+      if (!(u >= 0.0 && u < (double)w && v >= 0.0 && v < (double)h))
+        continue;
+      int64_t col = (int64_t)u, row = (int64_t)v; /* not negative: the cast rounds down */
+      if (flip & 1)
+        col = w - 1 - col;
+      if (flip & 2)
+        row = h - 1 - row;
+      const int64_t sx = s.x + col * s.w / w, sy = s.y + row * s.h / h;
+      sdl_put_texel(o, t->rgba + ((size_t)sy * (size_t)t->w + (size_t)sx) * 4, t);
+    }
+  }
+}
+
+/* void SDL_RenderPresent(SDL_Renderer *renderer): the framebuffer hook (026) with the screen's bytes, R, G, B, A for
+ * each pixel, stride 5120. The screen keeps its pixels. A target texture still set stops. */
 void rt_sdl_SDL_RenderPresent(guest_cpu *cpu, uint64_t at)
 {
   sdl_renderer *r = sdl_get(cpu->x[0], SDL_K_RENDERER, "SDL_RenderPresent", at);
+  if (r->target)
+    sdl_unsupported("SDL_RenderPresent", "presenting while a texture is the render target", at);
   rt_nx_host_framebuffer(r->fb, SDL_STRIDE);
 }
