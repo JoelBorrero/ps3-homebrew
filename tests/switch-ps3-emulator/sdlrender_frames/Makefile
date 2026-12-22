@@ -10,5 +10,7 @@ endif
 
 SDLRENDER_TEST_FRAMES := 120
 export SDLRENDER_TEST_FRAMES
+SDLRENDER_PROGRAM := sdlrender
+export SDLRENDER_PROGRAM
 
 include $(PS3_REPO)/apps/sdlrender/Makefile

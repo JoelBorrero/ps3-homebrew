@@ -1,11 +1,13 @@
 # SDL2 render test
 
-Written by ticket 034. `tests/switch/sdlrender` is an SDL2 program written for this project. It is built with
-devkitA64 and devkitPro's SDL2 portlib, translated to C by `translator/recomp.py`, and runs on the PS3 as a PSL1GHT
-program, "SDL2 render test" (`HSDL00034`). SDL2's own code is never translated: the program's SDL calls go to the
-runtime's wrappers (`translator/runtime/sdl.c`), whose software renderer draws each frame into a 1280x720 RGBA
-buffer. The PS3 side converts each frame and shows it with the RSX, as Switch Breakout does ([breakout.md](breakout.md)).
-The wrappers and the renderer's rules are in [translator.md](translator.md), "SDL2 video and render (034)".
+Written by ticket 034; ticket 035 added a second program, `sdlview` (see "The view test program").
+`tests/switch/sdlrender` is an SDL2 program written for this project. It is built with devkitA64 and devkitPro's SDL2
+portlib, translated to C by `translator/recomp.py`, and runs on the PS3 as a PSL1GHT program, "SDL2 render test"
+(`HSDL00034`). SDL2's own code is never translated: the program's SDL calls go to the runtime's wrappers
+(`translator/runtime/sdl.c`), whose software renderer draws each frame into a 1280x720 RGBA buffer. The PS3 side
+converts each frame and shows it with the RSX, as Switch Breakout does ([breakout.md](breakout.md)). The wrappers and
+the renderer's rules are in [translator.md](translator.md), "SDL2 video and render (034)" and "SDL2 render part 2
+(035)".
 
 ## The test program
 
@@ -27,6 +29,23 @@ blend modes (`NONE` and `BLEND`). It prints `sdl error: []` (`SDL_GetError`, emp
 It ends with `SDL_DestroyTexture`, `SDL_DestroyRenderer`, `SDL_DestroyWindow` and `SDL_Quit`. Its `Makefile` is libnx's
 application template as in `tests/switch/hello`, with `sdl2.pc`'s libraries and `-lm`.
 
+## The view test program
+
+`tests/switch/sdlview/source/main.c` (ticket 035) calls the 15 functions of "SDL2 render part 2 (035)". It prints what
+`SDL_QueryTexture` and `SDL_GetRendererOutputSize` give, some of their pointers NULL. Each of its 120 frames, animated
+only by the frame number, has:
+- a target texture drawn again: a background and an outline, then a panel under a scale and a clip rect;
+- turned and flipped copies: 0, 90 and in-between angles, a centre off the middle, one partly off the screen, one with
+  a colour mod and an alpha mod, one at an uneven scale;
+- blended polylines (one closed) and outlines, a fan of lines, points at scale 1 and at an uneven scale;
+- a viewport with a clip rect sliding through it;
+- the target texture copied to the screen, scaled, straight and turned;
+- a 640x480 logical size, tinted, so that the bars at both sides show.
+
+Some `int` arguments reach SDL in registers whose upper halves are not clean. At the end it destroys the target texture
+while it is the render target. The same app builds it, as "SDL2 view test" (`HSDL00035`), with
+`SDLRENDER_PROGRAM=sdlview`.
+
 ## Build
 
 Needs the PS3 SDK (`ps3dev-opt` at `/opt`) and devkitPro with the SDL2 portlib (the `devkitpro-opt` volume at
@@ -44,10 +63,15 @@ docker run --rm --pull=never --platform linux/amd64 -v ps3dev-opt:/opt \
     make -C /var/tmp/sdlrender pkg    # sdlrender.pkg and sdlrender.gnpdrm.pkg ("SDL2 render test", HSDL00034)'
 ```
 
+`make -C <folder> pkg SDLRENDER_PROGRAM=sdlview` builds the view test program instead. The default is `sdlrender`, and
+any other name stops the build. The objects are not rebuilt when it changes: use another folder, or run `make clean`
+first. Each program has its own title, `APPID` and `CONTENTID`, so both packages can be installed.
+
 The package is named after the folder make runs in. `make` alone gives the SELF; `make clean` removes `build/` and
 every output. Without devkitA64 at `DEVKITPRO` the build stops with `sdlrender: no devkitA64 at <path>: ...`.
 
-What the build does (`apps/sdlrender/Makefile`):
+What the build does (`apps/sdlrender/Makefile`), with `sdlrender` as the program (`sdlview` has the same steps under its
+own name):
 1. Runs `tests/switch-host/xlat_sdlrender/generate.sh` into `$(CURDIR)/build/gen`: it copies `tests/switch/sdlrender`
    to `build/gen/src`, builds it with devkitA64, copies the ELF and map to `build/gen/sdlrender.elf` and
    `build/gen/sdlrender.map`, checks that `recomp.py --stats` reports `unsupported: 0` and translates it with
@@ -69,10 +93,13 @@ The **test build** is the same source with `SDLRENDER_TEST_FRAMES=120`: it also 
 at `tests/switch-host/xlat_sdlrender/frames.h`'s checkpoints (frames 1, 2, 30, 60 and 120, over the picture's bytes
 before conversion) and `frames <n>` at exit, as the switch-host test does. The `switch-ps3-emulator` lane builds it
 from `tests/switch-ps3-emulator/sdlrender_frames/Makefile`; its expected file is the same file as
-`tests/switch-host/xlat_sdlrender.expected`.
+`tests/switch-host/xlat_sdlrender.expected`. `tests/switch-ps3-emulator/sdlview_frames` does the same for `sdlview`,
+against the same file as `tests/switch-host/xlat_sdlview.expected`.
 
 ## Looking at it
 
 Optional, not a lane: install `sdlrender.pkg` in RPCS3 on the Mac (File, Install Packages/Raps/Edats) and boot it.
 The picture shows a scaled gradient texture with a small square moving across it, a blended texture sliding down,
-blended rectangles and a yellow strip at the bottom, all under a blue tint that thickens over the 120 frames.
+blended rectangles and a yellow strip at the bottom, all under a blue tint that thickens over the 120 frames. The view
+test program shows turning textures, thin lines and outlines, and a white frame around the middle 960 columns, with a
+darker bar at each side.

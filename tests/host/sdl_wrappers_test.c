@@ -109,7 +109,7 @@ static void after_destroy(guest_cpu *cpu) { call(cpu, rt_sdl_SDL_RenderCopy, ren
 static void bad_blend(guest_cpu *cpu) { call(cpu, rt_sdl_SDL_SetTextureBlendMode, tex, 2, 0, 0, 0, 0); }
 static void bad_draw_blend(guest_cpu *cpu) { call(cpu, rt_sdl_SDL_SetRenderDrawBlendMode, ren, 4, 0, 0, 0, 0); }
 static void bad_format(guest_cpu *cpu) { call(cpu, rt_sdl_SDL_CreateTexture, ren, 0x16161804, 0, 4, 4, 0); }
-static void target_access(guest_cpu *cpu) { call(cpu, rt_sdl_SDL_CreateTexture, ren, ABGR8888, 2, 4, 4, 0); }
+static void bad_access(guest_cpu *cpu) { call(cpu, rt_sdl_SDL_CreateTexture, ren, ABGR8888, 3, 4, 4, 0); }
 static void second_window(guest_cpu *cpu) { call(cpu, rt_sdl_SDL_CreateWindow, 0, 0, 0, 1280, 720, 0); }
 static void lock_twice(guest_cpu *cpu)
 {
@@ -330,7 +330,7 @@ static void stop_cases(guest_cpu *cpu)
   expect(stops(cpu, bad_blend), "SetTextureBlendMode(SDL_BLENDMODE_ADD) stops");
   expect(stops(cpu, bad_draw_blend), "SetRenderDrawBlendMode(SDL_BLENDMODE_MOD) stops");
   expect(stops(cpu, bad_format), "CreateTexture with another pixel format stops");
-  expect(stops(cpu, target_access), "CreateTexture with SDL_TEXTUREACCESS_TARGET stops");
+  expect(stops(cpu, bad_access), "CreateTexture with an unknown access (3) stops");
 }
 
 static void teardown(guest_cpu *cpu)

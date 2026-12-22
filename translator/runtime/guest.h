@@ -231,6 +231,22 @@ void rt_sdl_SDL_RenderFillRect(guest_cpu *cpu, uint64_t at);
 void rt_sdl_SDL_RenderFillRects(guest_cpu *cpu, uint64_t at);
 void rt_sdl_SDL_RenderCopy(guest_cpu *cpu, uint64_t at);
 void rt_sdl_SDL_RenderPresent(guest_cpu *cpu, uint64_t at);
+/* Render part 2 (ticket 035; docs/translator.md, "SDL2 render part 2 (035)"). */
+void rt_sdl_SDL_RenderCopyEx(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_SetTextureColorMod(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_QueryTexture(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_RenderDrawPoint(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_RenderDrawPoints(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_RenderDrawLine(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_RenderDrawLines(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_RenderDrawRect(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_RenderDrawRects(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_RenderSetScale(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_RenderSetLogicalSize(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_RenderSetViewport(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_RenderSetClipRect(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_SetRenderTarget(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_GetRendererOutputSize(guest_cpu *cpu, uint64_t at);
 
 /* The host hooks (ticket 025; docs/translator.md, "Host hooks (025)"): what the platform does for the libnx
  * wrappers. nx.c defines them as the lanes' behaviour (the scripted pad, always running, no output) unless

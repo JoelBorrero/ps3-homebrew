@@ -201,13 +201,32 @@ Findings deferred at ticket close, and questions for later tickets. Add the tick
 - `tools/fpcost.sh:82`: a failed start-up count does not stop the script. The count is informational only.
 
 ## From 034
-- 035, SDL2 render part 2: `SDL_Surface` functions, `SDL_RenderCopyEx`, logical size and scaling, render targets,
-  lines and points. After that: events and controllers, timers, audio, files, then a first SDL2 game.
+- 035, SDL2 render part 2: done, except surfaces (036, see "From 035"). After that: events and controllers, timers,
+  audio, files, then a first SDL2 game.
 - Library data in the generated C: the translator copies the ELF's whole data segments, so SDL2's, Mesa's and
   libstdc++'s tables end up in the generated C and the package (3 MB of C for `sdlrender`). Drop data that the
   program's own code never references.
 - `sdl_wrappers_test`: put garbage in the upper bits of the `UpdateTexture` pitch, the `FillRects` count and the
   `CreateTexture` width and height.
+
+## From 035
+- 036, SDL2 surfaces: the 13 surface functions (`SDL_CreateRGBSurface`, `SDL_CreateRGBSurfaceWithFormat`,
+  `SDL_FreeSurface`, `SDL_LockSurface`, `SDL_UnlockSurface`, `SDL_FillRect`, `SDL_MapRGB`, `SDL_MapRGBA`,
+  `SDL_SetColorKey`, `SDL_SetSurfaceBlendMode`, `SDL_SetSurfaceAlphaMod`, `SDL_SetSurfaceColorMod`, `SDL_UpperBlit`) and
+  `SDL_CreateTextureFromSurface`. What 035's plan review found for it:
+  - Surfaces and pixel formats are real little-endian guest structs. `SDL_Surface` is 96 bytes: `flags` 0, `format` 8,
+    `w` 16, `h` 20, `pitch` 24, `pixels` 32, `userdata` 40, `locked` 48, `list_blitmap` 56, `clip_rect` 64, `map` 80,
+    `refcount` 88. `SDL_PixelFormat` is 56 bytes: `format` 0, `palette` 8, `BitsPerPixel` 16, `BytesPerPixel` 17, masks
+    20 to 32, losses 36 to 39, shifts 40 to 43, `refcount` 44, `next` 48. The test program should print every field.
+  - `SDL_UpperBlit` changes the destination's `x` and `y` even when nothing is drawn, and fails on a locked surface.
+    `SDL_SetColorKey` with flag 0 turns the key off, and `SDL_RLEACCEL` is ignored. `SDL_FreeSurface` counts `refcount`
+    down; locks are counted in `locked`.
+  - Decide: size limits and 0x0 surfaces, and which format a texture made from a surface reports.
+  - Handles are never reused and `sdl_find` is a linear search: a game that makes text images every frame would fill the
+    heap in minutes and slow down. Make lookup constant-time and reuse blocks after a long queue.
+  - `SDL_Quit` treats every handle that is not a texture as a renderer.
+- `SDL_RenderDrawRect(NULL)` at a scale of 0.5 or less can lose its right or bottom side, as thin rects do there.
+- Run the normal `sdlview` package once in RPCS3.
 
 ## Decided
 - 001 (decided at 003's close): the owner gives check results in the chat; the main session writes them into the

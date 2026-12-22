@@ -1,0 +1,9 @@
+target: format 0x16362004 access 2 size 96x64
+output: 1280x720, height 720
+frame 1 hash c7d22aca4f025e5a
+frame 2 hash 6001af8dce68a995
+frame 30 hash 423d43d089395eff
+frame 60 hash 587824d3baee6b70
+frame 120 hash 833d57e5425beca3
+output width at the end: 1280
+frames 120

@@ -1,0 +1,106 @@
+the guest program:
+ok   SDL_CreateRenderer(ACCELERATED | TARGETTEXTURE): a handle
+ok   SDL_CreateTexture(SDL_TEXTUREACCESS_TARGET): a handle
+ok   RenderCopyEx returns 0
+ok   angle 0: the texture as it is
+ok   90 degrees: a 3x2 rect becomes 2x3, clockwise
+ok   180 degrees
+ok   270 degrees
+ok   -90 degrees is 270
+ok   90 degrees plus a thousand million turns is exactly 90
+ok   SDL_FLIP_HORIZONTAL
+ok   SDL_FLIP_VERTICAL
+ok   both flips
+ok   SDL_FLIP_HORIZONTAL at 90 degrees: flipped, then turned
+ok   90 degrees around the rect's corner
+ok   90 degrees at scale (2, 1): turned first, then scaled
+ok   45 degrees
+ok   45 degrees, cut by a clip rect
+ok   30 degrees: the right end goes down
+ok   angle 0 gives exactly RenderCopy's pixels, whatever the centre
+ok   a line of slope 1/2
+ok   the same line backwards
+ok   a line of slope 2
+ok   a horizontal line that leaves the screen
+ok   a one-point line
+ok   a joint under BLEND is drawn once
+ok   a closed polyline under BLEND draws its first point once
+ok   DrawLines with a count of 1, 0 or -1 draws nothing
+ok   an outline under BLEND draws each corner once
+ok   DrawRects under BLEND: 1x1, 1x3, 3x1 and 2x2 outlines
+ok   an outline without width or height, or a negative count, draws nothing
+ok   DrawRect(NULL) outlines the viewport
+ok   DrawRect(NULL) at scale 2
+ok   DrawPoint and DrawPoints, one of them off the screen
+ok   a rect and a point at scale 2
+ok   RenderCopy at scale 2
+ok   rects at scale 1.5: each edge is rounded, so neighbours meet
+ok   at scale 0.5 the point (1, 0) rounds to nothing
+ok   at scale 0.5 the point (2, 0) is pixel 1
+ok   logical size 854x480: the box is 1280x719 at (0, 0)
+ok   logical size 854x480: the last column reaches the screen's edge
+ok   logical size 640x480: the box is 960x720 at (160, 0), and the bars are not drawn
+ok   logical size 640x480: the scale is 1.5, from the box's corner
+ok   a logical size with a side of 0 resets the viewport and the scale
+ok   logical size 1280x360: the box starts at row 180; the clip rect is kept
+ok   logical size 1280x360: the box ends at row 540
+ok   a logical size of (-1, 0) resets too: the side of 0 comes first
+ok   logical size 1920x1080: DrawRect(NULL) reaches the screen's right and bottom edges
+ok   logical size 1920x1200: DrawRect(NULL) reaches all four sides of the box
+ok   logical size 800x600: DrawRect(NULL) reaches all four sides of the box
+ok   a viewport moves and cuts what is drawn
+ok   a clip rect is relative to the viewport
+ok   a clip rect that leaves the viewport is cut to it
+ok   a clip width of 0 draws nothing
+ok   a clip width of -1 turns clipping off
+ok   RenderClear ignores the viewport and the clip rect
+ok   a viewport without width or height leaves nothing to draw on
+ok   a viewport set at scale 1.5 is rounded down
+ok   a clip rect set at scale 1.5 is rounded down
+ok   a later scale changes neither
+ok   SetRenderTarget returns 0
+ok   SetRenderTarget(NULL) restores the screen's viewport, scale and clip rect
+ok   a clip rect set on a target cuts what is drawn there; setting the same target again keeps it
+ok   a target entered again keeps its pixels, but not its scale or clip rect
+ok   GetRendererOutputSize gives the current target's size
+ok   from target to target to NULL: the screen's view is restored
+ok   a texture copied to a target, then to the screen
+ok   UpdateTexture of the current target
+ok   destroying the current target goes back to the screen
+ok   destroying the current target restores the screen's view
+ok   SetTextureColorMod returns 0
+ok   colour mod: each channel is c * mod / 255
+ok   colour mod comes before the blend
+ok   QueryTexture: format, access, width and height, little-endian
+ok   QueryTexture(NULL, NULL, &w, &h) stores only the size
+ok   QueryTexture with four NULL pointers returns 0
+ok   GetRendererOutputSize(NULL, &h) stores only the height
+ok   GetRendererOutputSize(&w, NULL) stores the width
+ok   a supported call does not stop
+ok   an edge of 2^30, an angle of 1e12 and a line coordinate of 16384 do not stop
+ok   RenderCopyEx with flip 4 stops
+ok   RenderCopyEx with an infinite angle stops
+ok   RenderCopyEx with a NaN angle stops
+ok   RenderCopyEx with an angle beyond 1e12 stops
+ok   RenderCopyEx with a centre beyond 2^30 stops
+ok   RenderSetScale with 0 stops
+ok   RenderSetScale with a negative scale stops
+ok   RenderSetScale with an infinity stops
+ok   RenderSetScale with a NaN stops
+ok   RenderSetLogicalSize with a negative side stops
+ok   a rect edge beyond 2^30 stops
+ok   a rect edge beyond -2^30 after scaling stops
+ok   a viewport edge beyond 2^30 stops
+ok   RenderDrawLine beyond 16384 stops
+ok   RenderDrawLines beyond -16384 stops
+ok   RenderDrawPoints(NULL) stops
+ok   RenderDrawLines(NULL) stops
+ok   RenderDrawRects(NULL) stops, whatever the count
+ok   SetRenderTarget with a static texture stops
+ok   SetRenderTarget with a handle that is not a texture stops
+ok   RenderCopy of the current target onto itself stops
+ok   RenderCopyEx of the current target onto itself stops
+ok   RenderPresent while a target is set stops
+ok   LockTexture of a target texture stops
+ok   DestroyRenderer with a target set destroys its textures
+ok   SDL_Quit with a target set
