@@ -1813,8 +1813,9 @@ NX_LIB = ['consoleInit', 'consoleUpdate', 'consoleExit', 'padConfigureInput', 'p
           'framebufferClose']
 NX_SET = frozenset(NX_LIB)
 # The SDL2 wrapper list: the SDL2 video and render functions 034's test program calls (tests/switch/sdlrender), then
-# 035's render part 2 (tests/switch/sdlview) and 036's surfaces (tests/switch/sdlsurface). With --nx-map, each name
-# goes to rt_sdl_<name> (translator/runtime/sdl.c); SDL2's own code is never translated.
+# 035's render part 2 (tests/switch/sdlview), 036's surfaces (tests/switch/sdlsurface) and 037's subsystems, time,
+# events, joysticks and controllers (tests/switch/sdlinput). With --nx-map, each name goes to rt_sdl_<name>
+# (translator/runtime/sdl.c); SDL2's own code is never translated.
 SDL_LIB = ['SDL_Init', 'SDL_Quit', 'SDL_GetError',
            'SDL_CreateWindow', 'SDL_DestroyWindow',
            'SDL_CreateRenderer', 'SDL_DestroyRenderer',
@@ -1830,7 +1831,18 @@ SDL_LIB = ['SDL_Init', 'SDL_Quit', 'SDL_GetError',
            'SDL_CreateRGBSurface', 'SDL_CreateRGBSurfaceWithFormat', 'SDL_FreeSurface',
            'SDL_LockSurface', 'SDL_UnlockSurface', 'SDL_FillRect', 'SDL_MapRGB', 'SDL_MapRGBA',
            'SDL_SetColorKey', 'SDL_SetSurfaceBlendMode', 'SDL_SetSurfaceAlphaMod', 'SDL_SetSurfaceColorMod',
-           'SDL_UpperBlit', 'SDL_CreateTextureFromSurface']
+           'SDL_UpperBlit', 'SDL_CreateTextureFromSurface',
+           'SDL_InitSubSystem', 'SDL_QuitSubSystem', 'SDL_WasInit',
+           'SDL_GetTicks', 'SDL_GetTicks64', 'SDL_GetPerformanceCounter', 'SDL_GetPerformanceFrequency', 'SDL_Delay',
+           'SDL_PumpEvents', 'SDL_PollEvent', 'SDL_WaitEvent', 'SDL_WaitEventTimeout', 'SDL_PushEvent',
+           'SDL_FlushEvent', 'SDL_EventState',
+           'SDL_NumJoysticks', 'SDL_JoystickOpen', 'SDL_JoystickClose', 'SDL_JoystickUpdate',
+           'SDL_JoystickGetAttached', 'SDL_JoystickInstanceID', 'SDL_JoystickName', 'SDL_JoystickGetAxis',
+           'SDL_JoystickGetButton', 'SDL_JoystickNumAxes', 'SDL_JoystickNumButtons', 'SDL_JoystickNumHats',
+           'SDL_JoystickEventState',
+           'SDL_IsGameController', 'SDL_GameControllerOpen', 'SDL_GameControllerClose',
+           'SDL_GameControllerGetAttached', 'SDL_GameControllerName', 'SDL_GameControllerGetJoystick',
+           'SDL_GameControllerGetAxis', 'SDL_GameControllerGetButton', 'SDL_GameControllerFromInstanceID']
 SDL_SET = frozenset(SDL_LIB)
 
 

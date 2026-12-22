@@ -1,14 +1,15 @@
 # SDL2 render test
 
-Written by ticket 034; ticket 035 added a second program, `sdlview` (see "The view test program"), and ticket 036 a
-third, `sdlsurface` (see "The surface test program").
+Written by ticket 034; ticket 035 added a second program, `sdlview` (see "The view test program"), ticket 036 a third,
+`sdlsurface` (see "The surface test program"), and ticket 037 a fourth, `sdlinput` (see "The input test program"), with
+the PS3's pads and clock (see "Pads and time").
 `tests/switch/sdlrender` is an SDL2 program written for this project. It is built with devkitA64 and devkitPro's SDL2
 portlib, translated to C by `translator/recomp.py`, and runs on the PS3 as a PSL1GHT program, "SDL2 render test"
 (`HSDL00034`). SDL2's own code is never translated: the program's SDL calls go to the runtime's wrappers
 (`translator/runtime/sdl.c`), whose software renderer draws each frame into a 1280x720 RGBA buffer. The PS3 side
 converts each frame and shows it with the RSX, as Switch Breakout does ([breakout.md](breakout.md)). The wrappers and
 the renderer's rules are in [translator.md](translator.md), "SDL2 video and render (034)", "SDL2 render part 2
-(035)" and "SDL2 surfaces (036)".
+(035)", "SDL2 surfaces (036)" and "SDL2 events, controllers and timers (037)".
 
 ## The test program
 
@@ -64,6 +65,50 @@ Some arguments reach SDL in registers whose upper bits are not clean. It is buil
 vectoriser scales a rect's two sides with `ADD` and `SHL` (vector, `2S`), which the translator does not support. The same app
 builds it, as "SDL2 surface test" (`HSDL00036`), with `SDLRENDER_PROGRAM=sdlsurface`.
 
+## The input test program
+
+`tests/switch/sdlinput/source/main.c` (ticket 037) calls the 37 functions of "SDL2 events, controllers and timers
+(037)". It checks the offsets of `SDL_Event` when it is compiled, and prints what the subsystem, time and queue calls
+give, then every event it polls, one line each: `event <frame> <name> which <n>` and ` button <n>` or ` axis <n> value
+<n>`, `event <frame> user <code>` or `event <frame> quit`. Each frame shows:
+- for each of the first two controllers, its buttons (green when pressed), its triggers as bars and its sticks;
+- under them the joystick's 28 buttons as a row, and its first axis as a bar;
+- a bar that `SDL_GetTicks` moves.
+
+It runs until `SDL_QUIT`. The lanes give it the pad script and the quit request of
+`tests/switch-host/xlat_sdlinput/input.h`, which depend only on the number of frames shown: every button of the first
+pad, both its sticks slowly and in jumps, a second pad plugged in late and pulled out with a button held, and the quit
+after 120 frames. It is built with `-fno-tree-vectorize`, as `sdlsurface` is. The same app builds it, as "SDL2 input
+test" (`HSDL00037`), with `SDLRENDER_PROGRAM=sdlinput`.
+
+## Pads and time
+
+`source/main.c` defines the runtime's other host hooks too (`guest.c` has the defines), for all four programs. In the
+normal build:
+- `rt_nx_host_running`, which SDL's pump asks, polls the sysutil callback itself and gives 0 once the XMB asked the
+  program to quit. So a program that waits for events without drawing can be closed.
+- `rt_sdl_host_pad`: `ioPadInit(7)` runs before the program. The hook keeps each pad's last data, uses it when
+  `ioPadGetData` gives a `len` of 0 (nothing new), and forgets it when the pad is unplugged. The 8th pad is never
+  plugged in.
+- `rt_sdl_host_ns`: the time base, `t / f * 10^9 + t % f * 10^9 / f`, which does not overflow.
+- `rt_sdl_host_delay`: `sysUsleep`, in pieces of at most 100 ms, with `sysUtilCheckCallback` between pieces, so that the system
+  is answered during a long delay.
+
+`source/padmap.h` converts a pad, without PS3 calls (`tests/host/sdl_padmap_test.c` tests it on the host):
+
+| PS3 | Switch | SDL controller |
+|---|---|---|
+| Cross, Circle, Square, Triangle | B, A, Y, X | A, B, X, Y |
+| L1, R1, L2, R2 | L, R, ZL, ZR | shoulders, triggers |
+| L3, R3 | stick clicks | stick clicks |
+| START, SELECT | +, - | start, back |
+| the D-pad | the D-pad | the D-pad |
+
+A stick goes through the engine's dead zone (`input_stick`: raw 104 to 152 is 0, the ends are -1000 and 1000), times
+32767 / 1000.
+
+The test build takes the pads and the quit request from the script instead, and keeps the runtime's virtual clock.
+
 ## Build
 
 Needs the PS3 SDK (`ps3dev-opt` at `/opt`) and devkitPro with the SDL2 portlib (the `devkitpro-opt` volume at
@@ -81,15 +126,15 @@ docker run --rm --pull=never --platform linux/amd64 -v ps3dev-opt:/opt \
     make -C /var/tmp/sdlrender pkg    # sdlrender.pkg and sdlrender.gnpdrm.pkg ("SDL2 render test", HSDL00034)'
 ```
 
-`make -C <folder> pkg SDLRENDER_PROGRAM=sdlview` builds the view test program instead, and `=sdlsurface` the surface
-test program. The default is `sdlrender`, and any other name stops the build. The objects are not rebuilt when it
-changes: use another folder, or run `make clean` first. Each program has its own title, `APPID` and `CONTENTID`, so all
-three packages can be installed.
+`make -C <folder> pkg SDLRENDER_PROGRAM=sdlview` builds the view test program instead, `=sdlsurface` the surface
+test program and `=sdlinput` the input test program. The default is `sdlrender`, and any other name stops the build. The
+objects are not rebuilt when it changes: use another folder, or run `make clean` first. Each program has its own title,
+`APPID` and `CONTENTID`, so all four packages can be installed.
 
 The package is named after the folder make runs in. `make` alone gives the SELF; `make clean` removes `build/` and
 every output. Without devkitA64 at `DEVKITPRO` the build stops with `sdlrender: no devkitA64 at <path>: ...`.
 
-What the build does (`apps/sdlrender/Makefile`), with `sdlrender` as the program (the other two have the same steps
+What the build does (`apps/sdlrender/Makefile`), with `sdlrender` as the program (the other three have the same steps
 under their own names):
 1. Runs `tests/switch-host/xlat_sdlrender/generate.sh` into `$(CURDIR)/build/gen`: it copies `tests/switch/sdlrender`
    to `build/gen/src`, builds it with devkitA64, copies the ELF and map to `build/gen/sdlrender.elf` and
@@ -100,20 +145,21 @@ under their own names):
    files of Switch Breakout's frame upload, `apps/breakout/source/frame.c` and `rgba.c`, named one by one with
    `vpath` (`apps/breakout` is not changed, and its `main.c` and `guest.c` are not built), with
    `ppu-gcc -std=c11 -O2 -Wall -Wextra -Werror`, and Sprites and Text's shaders (`apps/sprites/shaders`).
-   `source/guest.c` is the only file that sees the runtime: it defines `RT_NX_HOST_FRAMEBUFFER`, includes
+   `source/guest.c` is the only file that sees the runtime: it defines the host hooks' macros, includes
    `runtime.c`, then `sdlrender.c` with its `main` renamed `sdlrender_guest_main`.
 
 `source/main.c` sets up video and the frame upload, then runs the program. Its framebuffer hook converts each
 presented frame to A8R8G8B8 and draws it over the screen; `video_flip` waits for the previous flip, so the program
 shows one frame per display frame and quits after its 120 frames, printing
-`sdlrender: done after 120 frames` on the TTY.
+`sdlrender: done after 120 frames` on the TTY. `sdlinput` goes on until the XMB asks it to quit.
 
 The **test build** is the same source with `SDLRENDER_TEST_FRAMES=120`: it also prints `frame <n> hash <FNV-1a 64>`
 at `tests/switch-host/xlat_sdlrender/frames.h`'s checkpoints (frames 1, 2, 30, 60 and 120, over the picture's bytes
 before conversion) and `frames <n>` at exit, as the switch-host test does. The `switch-ps3-emulator` lane builds it
 from `tests/switch-ps3-emulator/sdlrender_frames/Makefile`; its expected file is the same file as
 `tests/switch-host/xlat_sdlrender.expected`. `tests/switch-ps3-emulator/sdlview_frames` does the same for `sdlview`,
-against the same file as `tests/switch-host/xlat_sdlview.expected`, and `sdlsurface_frames` for `sdlsurface`.
+against the same file as `tests/switch-host/xlat_sdlview.expected`, `sdlsurface_frames` for `sdlsurface` and
+`sdlinput_frames` for `sdlinput`.
 
 ## Looking at it
 
@@ -123,4 +169,5 @@ rectangles and a yellow strip at the bottom, all under a blue tint that thickens
 program shows turning textures, thin lines and outlines, and a white frame around the middle 960 columns, with a darker
 bar at each side. The surface test program shows a large green canvas with coloured pillars, gradient discs, orange and
 light blue balls (the blue ones with magenta corners, where the X byte is not the key's) and a scrolling strip, and
-beside it the disc and the balls again, with no magenta.
+beside it the disc and the balls again, with no magenta. The input test program shows two dark panels with grey buttons,
+which react to the first two pads, and a purple bar sliding below. Close it from the XMB (the PS button).

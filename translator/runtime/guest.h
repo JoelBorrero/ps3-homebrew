@@ -262,6 +262,45 @@ void rt_sdl_SDL_SetSurfaceAlphaMod(guest_cpu *cpu, uint64_t at);
 void rt_sdl_SDL_SetSurfaceColorMod(guest_cpu *cpu, uint64_t at);
 void rt_sdl_SDL_UpperBlit(guest_cpu *cpu, uint64_t at);
 void rt_sdl_SDL_CreateTextureFromSurface(guest_cpu *cpu, uint64_t at);
+/* Subsystems, time, events, joysticks and controllers (ticket 037; docs/translator.md, "SDL2 events, controllers and
+ * timers (037)"). */
+void rt_sdl_SDL_InitSubSystem(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_QuitSubSystem(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_WasInit(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_GetTicks(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_GetTicks64(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_GetPerformanceCounter(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_GetPerformanceFrequency(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_Delay(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_PumpEvents(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_PollEvent(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_WaitEvent(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_WaitEventTimeout(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_PushEvent(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_FlushEvent(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_EventState(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_NumJoysticks(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_JoystickOpen(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_JoystickClose(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_JoystickUpdate(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_JoystickGetAttached(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_JoystickInstanceID(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_JoystickName(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_JoystickGetAxis(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_JoystickGetButton(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_JoystickNumAxes(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_JoystickNumButtons(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_JoystickNumHats(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_JoystickEventState(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_IsGameController(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_GameControllerOpen(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_GameControllerClose(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_GameControllerGetAttached(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_GameControllerName(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_GameControllerGetJoystick(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_GameControllerGetAxis(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_GameControllerGetButton(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_GameControllerFromInstanceID(guest_cpu *cpu, uint64_t at);
 
 /* The host hooks (ticket 025; docs/translator.md, "Host hooks (025)"): what the platform does for the libnx
  * wrappers. nx.c defines them as the lanes' behaviour (the scripted pad, always running, no output) unless
@@ -276,6 +315,20 @@ void rt_nx_host_exit(void);        /* consoleExit */
  * tests/switch-host/xlat_breakout). It is separate from RT_NX_HOST_HOOKS so that apps/nxhello, which defines only
  * the four hooks above, still links. */
 void rt_nx_host_framebuffer(const uint8_t *rgba, uint32_t stride);
+
+/* The SDL2 wrappers' hooks (ticket 037), each pair with its own define, so that the programs above still link. The
+ * defaults in sdl.c: no pads; and a virtual clock from 0, which a read moves on by 1,000 ns after returning it, a delay
+ * by its length and SDL_RenderPresent by 16,666,667 ns. */
+typedef struct {
+  /* Bits 0 to 15: A, B, X, Y, stick clicks left and right, L, R, ZL, ZR, +, -, left, up, right, down. */
+  uint32_t buttons;
+  int16_t axis[4];  /* left x, left y, right x, right y; right and down positive */
+} rt_sdl_pad;
+/* RT_SDL_HOST_PAD: pad index's (0 to 7) state now, into *pad, which starts at 0; returns whether one is plugged in. */
+int rt_sdl_host_pad(int index, rt_sdl_pad *pad);
+/* RT_SDL_HOST_CLOCK: nanoseconds from any start, never going back; and SDL_Delay. */
+uint64_t rt_sdl_host_ns(void);
+void rt_sdl_host_delay(uint32_t ms);
 
 /* The output hook (ticket 025): NULL by default. When set, every byte the runtime writes for the guest's stdout
  * (the write system call on fd 1, and the C library wrappers when they write to stdout) is also passed to it, in

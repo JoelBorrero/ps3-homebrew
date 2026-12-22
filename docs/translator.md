@@ -13,8 +13,8 @@ faster: switch cases only where control can enter, guest registers and flags in 
 "Entry points (028)", "Locals and flags (028)" and "Measuring the translated code (028)"); ticket 030 added four
 SIMD forms; ticket 031 added threads, atomics and thread-local storage for C library programs (see "Threads (031)").
 Ticket 034 added SDL2 programs' video and render calls, by symbol (see "SDL2 video and render (034)"), ticket 035 the
-rest of the ordinary 2D renderer calls (see "SDL2 render part 2 (035)"), and ticket 036 surfaces (see "SDL2 surfaces
-(036)").
+rest of the ordinary 2D renderer calls (see "SDL2 render part 2 (035)"), ticket 036 surfaces (see "SDL2 surfaces
+(036)"), and ticket 037 events, controllers and time (see "SDL2 events, controllers and timers (037)").
 It handles
 only the `write` and `exit` system calls. N64Recomp and XenonRecomp are the models (decision D7 in `docs/plan.md`).
 The tool uses only Python 3's standard library, so nothing is vendored and `docs/third-party.md` has no row for it.
@@ -745,7 +745,8 @@ Ticket 025 runs the hello world on the PS3 (`apps/nxhello`, see [nxhello.md](nxh
 
 Unless `RT_NX_HOST_HOOKS` is defined, `nx.c` defines the defaults, so 024's `switch-host` test is unchanged. A
 program that defines `RT_NX_HOST_HOOKS` before including `runtime.c` defines the four hooks itself
-(`apps/nxhello/source/guest.c` and `main.c`).
+(`apps/nxhello/source/guest.c` and `main.c`). Since 037 `rt_nx_host_running` also tells SDL2 programs to quit, and SDL's
+pads and clock have hooks of their own (see "SDL2 events, controllers and timers (037)", "Host hooks").
 
 **The output hook.** `rt_out_hook`, a function pointer `void (*)(const unsigned char *bytes, size_t len)` defined in
 `runtime.c`, is NULL by default, which changes nothing. When it is set, every byte the runtime writes for the
@@ -1309,6 +1310,43 @@ SDL_SetSurfaceAlphaMod
 SDL_SetSurfaceColorMod
 SDL_UpperBlit
 SDL_CreateTextureFromSurface
+SDL_InitSubSystem
+SDL_QuitSubSystem
+SDL_WasInit
+SDL_GetTicks
+SDL_GetTicks64
+SDL_GetPerformanceCounter
+SDL_GetPerformanceFrequency
+SDL_Delay
+SDL_PumpEvents
+SDL_PollEvent
+SDL_WaitEvent
+SDL_WaitEventTimeout
+SDL_PushEvent
+SDL_FlushEvent
+SDL_EventState
+SDL_NumJoysticks
+SDL_JoystickOpen
+SDL_JoystickClose
+SDL_JoystickUpdate
+SDL_JoystickGetAttached
+SDL_JoystickInstanceID
+SDL_JoystickName
+SDL_JoystickGetAxis
+SDL_JoystickGetButton
+SDL_JoystickNumAxes
+SDL_JoystickNumButtons
+SDL_JoystickNumHats
+SDL_JoystickEventState
+SDL_IsGameController
+SDL_GameControllerOpen
+SDL_GameControllerClose
+SDL_GameControllerGetAttached
+SDL_GameControllerName
+SDL_GameControllerGetJoystick
+SDL_GameControllerGetAxis
+SDL_GameControllerGetButton
+SDL_GameControllerFromInstanceID
 ```
 <!-- /sdl-list -->
 
@@ -1316,8 +1354,9 @@ By group: set-up `SDL_Init`, `SDL_Quit` and `SDL_GetError`; windows `SDL_CreateW
 renderers `SDL_CreateRenderer` and `SDL_DestroyRenderer`; textures `SDL_CreateTexture`, `SDL_DestroyTexture`,
 `SDL_UpdateTexture`, `SDL_LockTexture`, `SDL_UnlockTexture`, `SDL_SetTextureBlendMode` and `SDL_SetTextureAlphaMod`;
 drawing `SDL_SetRenderDrawColor`, `SDL_SetRenderDrawBlendMode`, `SDL_RenderClear`, `SDL_RenderFillRect`,
-`SDL_RenderFillRects`, `SDL_RenderCopy` and `SDL_RenderPresent`. The 15 after them are in "SDL2 render part 2 (035)"
-and the last 14 in "SDL2 surfaces (036)", which also extend some of the rules below.
+`SDL_RenderFillRects`, `SDL_RenderCopy` and `SDL_RenderPresent`. The 15 after them are in "SDL2 render part 2 (035)",
+the next 14 in "SDL2 surfaces (036)" and the last 37 in "SDL2 events, controllers and timers (037)", which also extend
+some of the rules below.
 
 **Arguments.** The caller leaves the register bits above a parameter's C type undefined (GCC passes
 `SDL_SetRenderDrawColor(r, f, 2 * f, 3 * f, 255)` with 357 in `w3` and `0xffffffff` in `w4`), so each argument is
@@ -1338,7 +1377,8 @@ wrong-kind or destroyed handle stops the program with `recomp: SDL_<name>: 0x<ad
 **What each wrapper accepts.** Anything else stops with `recomp: SDL_<name>: <what> is not supported (call at
 0x<addr>)` (exit 3), never a silent wrong picture. No supported call fails, so every supported call returns 0 (or a
 handle), and `SDL_GetError` returns an empty guest string.
-- `SDL_Init(flags)`: `SDL_INIT_VIDEO` and `SDL_INIT_EVENTS` only. `SDL_Quit()`.
+- `SDL_Init(flags)`: `SDL_INIT_VIDEO`, `_EVENTS` and (037) `_TIMER`, `_JOYSTICK`, `_GAMECONTROLLER` and `_NOPARACHUTE`.
+  `SDL_Quit()`.
 - `SDL_CreateWindow(title, x, y, w, h, flags)`: one window at a time, 1280x720 only, after `SDL_Init(SDL_INIT_VIDEO)`.
   The title, position and flags are ignored. `SDL_DestroyWindow(window)`.
 - `SDL_CreateRenderer(window, index, flags)`: one per window; `index` -1 or 0; `flags` from `SDL_RENDERER_SOFTWARE`,
@@ -1392,7 +1432,8 @@ matched bit for bit):
 
 **Limits.** One window, 1280x720 only, one renderer, four pixel formats, two blend modes. Not supported: what "SDL2
 render part 2 (035)" and "SDL2 surfaces (036)" list.
-Events, game controllers, timers, audio and files come in later tickets.
+Events, game controllers and time are in "SDL2 events, controllers and timers (037)"; audio and files come in later
+tickets.
 
 **Library data.** `--nx-map` keeps every library input section except code (023's rule), so SDL's, Mesa's, newlib's
 and libstdc++'s data sections (tables, strings) are copied into the generated C: about 3.1 MB of C for a `main` of a
@@ -1621,6 +1662,168 @@ SDL_image and SDL_ttf.
 same lines: the fields of two surfaces and their formats, read through SDL's own headers, and the hashes at 034's
 checkpoints. `tests/host/sdl_surface_test.c` checks bytes worked out by hand from the rules above, the reuse of handles,
 and each stop, with its message, in a child process; `tests/big-endian/sdl_surface_test.c` includes it.
+
+## SDL2 events, controllers and timers (037)
+
+Ticket 037 lets SDL2 programs poll events, read controllers, tell the time and wait. The wrappers are in the same
+`translator/runtime/sdl.c`, and the rules of 034 to 036 stay: masked arguments; a stop with a message for anything
+unsupported or invalid, a NULL or closed handle included unless a rule below says otherwise. The behaviour was read
+from devkitPro's `libSDL2.a` (2.28.5), whose Switch drivers it follows. The 37 functions:
+- subsystems: `SDL_InitSubSystem`, `SDL_QuitSubSystem`, `SDL_WasInit`;
+- time: `SDL_GetTicks`, `SDL_GetTicks64`, `SDL_GetPerformanceCounter`, `SDL_GetPerformanceFrequency`, `SDL_Delay`;
+- events: `SDL_PumpEvents`, `SDL_PollEvent`, `SDL_WaitEvent`, `SDL_WaitEventTimeout`, `SDL_PushEvent`,
+  `SDL_FlushEvent`, `SDL_EventState`;
+- joysticks: `SDL_NumJoysticks`, `SDL_JoystickOpen`, `SDL_JoystickClose`, `SDL_JoystickUpdate`,
+  `SDL_JoystickGetAttached`, `SDL_JoystickInstanceID`, `SDL_JoystickName`, `SDL_JoystickGetAxis`,
+  `SDL_JoystickGetButton`, `SDL_JoystickNumAxes`, `SDL_JoystickNumButtons`, `SDL_JoystickNumHats`,
+  `SDL_JoystickEventState`;
+- controllers: `SDL_IsGameController`, `SDL_GameControllerOpen`, `SDL_GameControllerClose`,
+  `SDL_GameControllerGetAttached`, `SDL_GameControllerName`, `SDL_GameControllerGetJoystick`,
+  `SDL_GameControllerGetAxis`, `SDL_GameControllerGetButton`, `SDL_GameControllerFromInstanceID`.
+
+**Subsystems.** The flags `SDL_INIT_TIMER`, `_VIDEO`, `_JOYSTICK`, `_GAMECONTROLLER`, `_EVENTS` and `_NOPARACHUTE`
+(ignored) are accepted; `_AUDIO`, `_HAPTIC` and `_SENSOR` stop an init.
+`SDL_QuitSubSystem` ignores these three, which never run here, but `_AUDIO` implies `EVENTS` there, as in SDL.
+- `GAMECONTROLLER` implies `JOYSTICK`; `VIDEO` and `JOYSTICK` imply `EVENTS`; the same for quitting.
+- Each has a count. `SDL_Init` and `SDL_InitSubSystem` (the same function) add 1 to each named or implied subsystem;
+  `SDL_QuitSubSystem` takes 1 off each, unless it is 0. A subsystem starts at 0 to 1 and ends at 1 to 0. Also, when
+  `VIDEO` or `JOYSTICK` starts it adds 1 more to `EVENTS`, and when it ends it takes that 1 off again. `SDL_Quit` ends
+  all, whatever the counts.
+- Ending `VIDEO` destroys the window, its renderer and its textures. Ending `JOYSTICK` closes every joystick,
+  `GAMECONTROLLER` every controller, whatever their counts; ending `JOYSTICK` while a controller is open and
+  `GAMECONTROLLER` goes on running stops. Ending `EVENTS` empties the queue and forgets `SDL_EventState`'s changes.
+- `SDL_WasInit(flags)` gives the running ones among `flags`, or all of them for 0. It takes any flag.
+- Starting `GAMECONTROLLER` queues 8 `SDL_CONTROLLERDEVICEADDED` events, `which` 0 to 7. No `SDL_JOYDEVICEADDED` is
+  made.
+- Event calls need `EVENTS`, joystick calls `JOYSTICK` and controller calls `GAMECONTROLLER`; otherwise they stop.
+  `SDL_IsGameController` needs only `JOYSTICK`. `SDL_NumJoysticks`, and a close or a `GetAttached` of NULL, need none.
+
+**Time.** The clock is a host hook in nanoseconds (see "Host hooks" below).
+- `SDL_GetTicks64` is whole milliseconds since the first init, `SDL_GetTicks` or `SDL_GetTicks64`; `SDL_Quit` makes the
+  next one start again. `SDL_GetTicks` is its low 32 bits.
+- `SDL_GetPerformanceCounter` is the clock at 19,200,000 Hz (`ns * 12 / 625`, without overflow), and
+  `SDL_GetPerformanceFrequency` 19200000, as on a Switch.
+- `SDL_Delay(ms)` calls the second hook.
+
+**Events.** An `SDL_Event` is 56 little-endian guest bytes: `type` 0, `timestamp` 4 and `which` 8, 32 bits each; an
+axis or a button at 12 and a button's `state` at 13, one byte each; an axis's `value` at 16, 16 bits. Every other byte
+is 0.
+- The queue holds 65,535 events. Each gets `timestamp` = `SDL_GetTicks` when it is queued. When the queue is full a new
+  event is dropped, and `SDL_PushEvent` returns -1.
+- `SDL_PumpEvents`: with `VIDEO` running, one `SDL_QUIT` if `rt_nx_host_running` gives 0, at every pump. Then it updates
+  the joysticks, if at least one of the event types `0x600` to `0x607` is enabled.
+- `SDL_PollEvent(event)` works with SDL's sentinel, an event of type `0x7F00` that marks the end of a drain. If none is
+  queued, it pumps and queues one at the end. Then it takes the first event into `*event`; if that is the sentinel it
+  returns 0 (`*event` holds the sentinel, as in SDL), otherwise 1. So one drain of the queue pumps once, and ends before
+  an event that the program pushed in its middle. With NULL it takes nothing: 1 if an event is first; if the sentinel
+  is, it removes that and returns 0.
+- `SDL_WaitEvent(event)` is `SDL_WaitEventTimeout(event, -1)`, and a timeout of 0 is `SDL_PollEvent`. Otherwise:
+  1. If no sentinel is queued, pump and queue one.
+  2. Look: remove events from the front, copying each into `*event`, until one is not a sentinel; that one gives 1.
+  3. For a positive timeout the end is `SDL_GetTicks` + `ms`. Any negative timeout waits forever.
+  4. Repeat: pump, remove any queued sentinel and queue a new one at the end; look, 1 if found; for a positive timeout,
+     0 if the end minus `SDL_GetTicks`, as a signed 32-bit number, is 0 or less; `SDL_Delay(1)`.
+
+  After a timeout `*event` holds a sentinel. With NULL nothing is removed: 1 if any event but a sentinel is queued. The
+  sentinel a wait leaves in the queue ends the next drain at once, in SDL too.
+- `SDL_PushEvent(event)` writes the timestamp into the program's event, queues a copy of its 56 bytes and returns 1. It
+  does not look at `SDL_EventState`. Types `0x600` to `0x606`, `SDL_SYSWMEVENT`, `0x7F00` and those above `0xFFFF`
+  (`SDL_LASTEVENT`: SDL would never give one back) stop.
+- `SDL_FlushEvent(type)` removes every queued event of a type.
+- `SDL_EventState(type, state)` returns the old state, 1 or 0. State 0 disables an enabled type and flushes it, 1
+  enables it, anything else only asks. `SDL_TEXTEDITING`, `SDL_TEXTINPUT` and `SDL_SYSWMEVENT` start disabled. `0x7F00`
+  with state 0 stops. Only the type's low 16 bits pick the state, as in SDL. Joystick and controller events of a
+  disabled type are not made; `SDL_QUIT` and the 8 `SDL_CONTROLLERDEVICEADDED` events are made even then.
+- `SDL_JoystickEventState(state)`: -1 returns 1 if any of `0x600` to `0x607` is enabled; anything else is passed to
+  `SDL_EventState` for each and returned.
+
+**Joysticks.** Always 8, whether pads are plugged in or not: 4 axes, 28 buttons, 0 hats, name `Switch Controller`,
+instance id = index, always attached.
+- Buttons 0 to 15: A, B, X, Y, left stick, right stick, L, R, ZL, ZR, +, -, left, up, right, down. 16 to 23: the left
+  then the right stick pushed left, up, right, down. 24 to 27 (SL, SR) are never pressed.
+- Axes 0 to 3: left x, left y, right x, right y, -32767 to 32767, down positive.
+- `SDL_JoystickOpen(index)`: 0 to 7. Opening an open one returns the same handle and adds 1 to its count;
+  `SDL_JoystickClose` takes 1 off and closes it at 0. NULL closes nothing. `SDL_JoystickGetAttached(NULL)` is 0.
+- There are two states. Each **pad** has its last values: buttons and axes. They outlive a close and `SDL_Quit`;
+  starting `JOYSTICK` reads the 8 pads' buttons again (not the axes). Each open **joystick** has its own: 28 button
+  states and, for each axis, `value`, all 0 when opened. `SDL_JoystickGetButton` and `SDL_JoystickGetAxis`, and the
+  controller getters through them, give the joystick's own, and 0 for a button or axis out of range.
+- An update of a joystick reads the pad, then handles what differs from the pad's last values: axes 0 to 3, then buttons
+  0 to 27. Then the pad's last values are the new ones. A pump and `SDL_JoystickUpdate` update every open joystick, the
+  newest first. `SDL_JoystickOpen` updates only the joystick it has just opened, and nothing if it was open already.
+- A button: if the joystick's own state is already the new one, nothing; otherwise it is stored, and
+  `SDL_JOYBUTTONDOWN` or `UP` is made if its type is enabled. So a button held since before the open reads 0, and its
+  release makes no event.
+- An axis change to `v` follows SDL's start-up rule. For each axis of an open joystick:
+  1. The first change sets `initial = value = v` and makes no event.
+  2. The second change, if `initial` is -32767, -32768 or 32767 and `|v|` is at most 8190, is a first change again.
+  3. If `v == value`, nothing.
+  4. Until an event was sent: if `|v - value|` is at most 409, nothing (`value` stays); otherwise an event with
+     `initial` comes first.
+  5. `value = v`, and an `SDL_JOYAXISMOTION`.
+
+  These states change even when the event type is disabled.
+
+**Controllers.** SDL's mapping for this joystick goes by position:
+
+| Controller | Joystick |
+|---|---|
+| A, B, X, Y | buttons 1, 0, 3, 2 (the Switch's B, A, Y, X) |
+| back, start | 11 (-), 10 (+) |
+| stick clicks, shoulders | 4 and 5, 6 and 7 |
+| D-pad up, down, left, right | 13, 15, 12, 14 |
+| axes 0 to 3 | the joystick's |
+| triggers, axes 4 and 5 | buttons 8 (ZL) and 9 (ZR), as 0 or 32767 |
+
+Guide and every other button or axis read 0.
+- `SDL_IsGameController(index)` is 1 for 0 to 7 and 0 otherwise. Opening a controller opens its joystick (one count);
+  opening it again adds 1 to the controller's count alone. The close that brings that to 0 closes the joystick once. An
+  `SDL_JoystickClose` that would close a joystick an open controller holds stops. `SDL_GameControllerClose(NULL)` does
+  nothing, and `SDL_GameControllerGetAttached(NULL)` is 0. `SDL_GameControllerFromInstanceID` is the open controller or
+  NULL.
+- While a controller is open, each joystick event made for it first queues the mapped controller event (button down, up,
+  or axis motion, if that type is enabled), then itself. As in SDL, the joystick event was stamped first. Joystick
+  buttons 16 to 27 have none. A joystick event that is not made, because its type is disabled or by the axis rule, makes
+  no controller event either.
+- The update inside `SDL_GameControllerOpen` comes before the controller counts as open.
+
+**Host hooks.** Two more pairs of 025's kind, declared in `guest.h`, each with its own define, so that programs written
+before still link:
+
+| Define | Hook | Default (the lanes) |
+|---|---|---|
+| `RT_SDL_HOST_PAD` | `int rt_sdl_host_pad(int index, rt_sdl_pad *pad)`: whether pad 0 to 7 is plugged in, its buttons 0 to 15 (bits) and four axes | no pads |
+| `RT_SDL_HOST_CLOCK` | `uint64_t rt_sdl_host_ns(void)`: the clock in nanoseconds | a virtual clock from 0: a read returns it, then adds 1,000 ns |
+| `RT_SDL_HOST_CLOCK` | `void rt_sdl_host_delay(uint32_t ms)`: `SDL_Delay` | adds `ms` milliseconds to the virtual clock |
+
+- The runtime makes buttons 16 to 23 from the axes (at least 16384 from the centre: this project's choice), masks other
+  bits, and limits axes to -32767.
+- Each `SDL_RenderPresent` adds 16,666,667 ns to the virtual clock. So a loop that waits for `SDL_GetTicks` ends, and
+  every lane sees the same times. With the defaults an `SDL_WaitEvent` that nothing ends never returns.
+- `rt_nx_host_running` (025) is what makes `SDL_QUIT`.
+
+**Deviations from SDL** that a program could see:
+- No window events: SDL queues some at `SDL_CreateWindow` (shown, focus gained). A program that waits for one waits
+  forever.
+- An unplugged pad reads as nothing pressed and sticks at 0, so releases arrive. SDL keeps the last state.
+- A stop where SDL returns an error or goes on: an index out of range (NULL in SDL), a NULL or closed handle, a call
+  without its subsystem, a joystick closed or ended under its controller (SDL then reads freed memory), the event types
+  above, and an init with the unsupported flags, which SDL accepts.
+- Enabling `SDL_TEXTINPUT` with `SDL_EventState` changes nothing else. On a Switch it stops the joysticks' updates.
+- Buttons 16 to 23 go down at this project's threshold, not at the Switch's.
+- Bytes of an event that SDL leaves unset are 0.
+
+**Not supported:** `SDL_INIT_AUDIO`, `_HAPTIC` and `_SENSOR`, rumble, `SDL_AddTimer`, `SDL_JoystickGetHat`, mappings and
+GUIDs, event filters and watches, `SDL_PeepEvents`. Touch, keyboard, mouse, text input, window and hot-plug events are
+never made; SDL's Switch driver makes no hot-plug events either. SDL calls from two threads are not locked.
+
+**Tests.** `tests/switch/sdlinput` is an SDL2 program written for this project that calls all 37 and prints each event
+it polls, read through SDL's own headers. `tests/switch-host/xlat_sdlinput` and
+`tests/switch-ps3-emulator/sdlinput_frames` run it for 120 frames with the pad script of
+`tests/switch-host/xlat_sdlinput/input.h` and the virtual clock, and print the same lines, with the hashes at 034's
+checkpoints. `tests/host/sdl_input_test.c` checks values worked out by hand from the rules above, and each stop, with
+its message, in a child process; `tests/big-endian/sdl_input_test.c` includes it. `tests/host/sdl_padmap_test.c` checks
+the PS3's pad conversion (see [sdlrender.md](sdlrender.md), "Pads and time").
 
 ## System calls
 

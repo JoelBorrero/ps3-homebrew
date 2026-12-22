@@ -1,5 +1,6 @@
-/* sdl.c: SDL2 by symbol: video, render and surfaces (tickets 034 to 036; docs/translator.md, "SDL2 video and render
- * (034)", "SDL2 render part 2 (035)" and "SDL2 surfaces (036)").
+/* sdl.c: SDL2 by symbol: video, render, surfaces, events, controllers and timers (tickets 034 to 037;
+ * docs/translator.md, "SDL2 video and render (034)", "SDL2 render part 2 (035)", "SDL2 surfaces (036)" and "SDL2
+ * events, controllers and timers (037)").
  * Included at the end of runtime.c, after nx.c, so it shares their includes and static helpers (c_alloc, c_ptr,
  * c_release, rt_fatal) and the framebuffer hook; it has no includes of its own.
  *
@@ -8,16 +9,19 @@
  * wrappers draw with a small software renderer of this project's own (decision D24) into one 1280x720 RGBA buffer
  * in host memory (or, 035, into a target texture). SDL_RenderPresent hands that buffer to 026's framebuffer hook,
  * rt_nx_host_framebuffer, in the same byte order as framebufferEnd (R, G, B, A for each pixel). The rules are written
- * in docs/translator.md; the pixels are the same on every host.
+ * in docs/translator.md; the pixels are the same on every host. Pads and time come from two more pairs of host hooks
+ * (guest.h, 037): rt_sdl_host_pad, and rt_sdl_host_ns with rt_sdl_host_delay. Unless RT_SDL_HOST_PAD and
+ * RT_SDL_HOST_CLOCK are defined they are defined here: no pads, and a virtual clock, so every lane sees the same times.
  *
  * Arguments: the caller leaves the bits above a parameter's C type undefined, so each one is masked to its type:
  * Uint8 is (uint8_t)x[n], int and enums (int32_t)(uint32_t)x[n], Uint32 (uint32_t)x[n]; pointers are the whole
  * register. A double is all of v[n][0], a float its low 32 bits. Guest structs (SDL_Rect: 4 ints, SDL_Point: 2) are
  * read field by field with g_ld32, little-endian, as int32_t. SDL_Surface and SDL_PixelFormat (036) are guest structs
- * too, which the program reads directly.
+ * too, which the program reads directly, and so is SDL_Event (037), written as 56 little-endian bytes.
  *
- * Handles: SDL_Window, SDL_Renderer and SDL_Texture pointers are guest addresses of small zeroed guest heap blocks
- * (the guest never reads them: the types are opaque). The host state for each sits in a table keyed by that address.
+ * Handles: SDL_Window, SDL_Renderer, SDL_Texture, SDL_Joystick and SDL_GameController pointers are guest addresses of
+ * small zeroed guest heap blocks (the guest never reads them: the types are opaque). The host state for each sits in a
+ * table keyed by that address.
  * A destroyed handle stays in the table, marked destroyed, until SDL_REUSE_AFTER more of its kind were destroyed; then
  * its entry, block and address serve a new object (036), so making and destroying objects forever uses bounded memory.
  * The guest's free or realloc of any block made here stops (libc.c, c_own). A wrong or destroyed handle, and any
@@ -27,8 +31,17 @@
 #define SDL_W 1280
 #define SDL_H 720
 #define SDL_STRIDE (SDL_W * 4)
+#define SDL_INIT_TIMER_ 0x00000001u
 #define SDL_INIT_VIDEO_ 0x00000020u
+#define SDL_INIT_JOYSTICK_ 0x00000200u
+#define SDL_INIT_GAMECONTROLLER_ 0x00002000u
 #define SDL_INIT_EVENTS_ 0x00004000u
+#define SDL_INIT_NOPARACHUTE_ 0x00100000u /* accepted and ignored */
+#define SDL_INIT_AUDIO_ 0x00000010u /* these three stop an init and are ignored by SDL_QuitSubSystem */
+#define SDL_INIT_HAPTIC_ 0x00001000u
+#define SDL_INIT_SENSOR_ 0x00008000u
+#define SDL_INIT_ALL_ \
+  (SDL_INIT_TIMER_ | SDL_INIT_VIDEO_ | SDL_INIT_JOYSTICK_ | SDL_INIT_GAMECONTROLLER_ | SDL_INIT_EVENTS_)
 #define SDL_RENDERER_FLAGS_ 0xfu /* SOFTWARE | ACCELERATED | PRESENTVSYNC | TARGETTEXTURE */
 #define SDL_FORMAT_ARGB8888 0x16362004u
 #define SDL_FORMAT_ABGR8888 0x16762004u
@@ -49,9 +62,39 @@
 #define SDL_EDGE_MAX (INT64_C(1) << 30) /* the furthest pixel edge accepted */
 #define SDL_LINE_MAX 16384   /* the furthest line coordinate accepted */
 #define SDL_ANGLE_MAX 1e12   /* the largest angle accepted, in degrees */
+#define SDL_EVENT_SIZE 56    /* sizeof(SDL_Event) */
+#define SDL_EVENTS_MAX 65535 /* the most events queued */
+#define SDL_JOYSTICKS 8      /* always, plugged in or not */
+#define SDL_AXES 4           /* a joystick's */
+#define SDL_BUTTONS 28
+#define SDL_STICK_PUSHED 16384 /* how far a stick goes before it presses its direction's button */
+#define SDL_AXIS_NEAR 8190   /* 32767 / 4 - 1: how near the centre an axis's second change may start it again */
+#define SDL_AXIS_JITTER 409  /* 32767 / 80: the change an axis ignores until its first event */
+#define SDL_READ_NS 1000     /* what a read of the virtual clock adds to it */
+#define SDL_FRAME_NS 16666667 /* and an SDL_RenderPresent */
+/* The event types the runtime makes or treats apart. */
+#define SDL_QUIT_ 0x100u
+#define SDL_SYSWMEVENT_ 0x201u
+#define SDL_TEXTEDITING_ 0x302u
+#define SDL_TEXTINPUT_ 0x303u
+#define SDL_JOYAXISMOTION_ 0x600u
+#define SDL_JOYBUTTONDOWN_ 0x603u
+#define SDL_JOYBUTTONUP_ 0x604u
+#define SDL_JOYBATTERYUPDATED_ 0x607u
+#define SDL_CONTROLLERAXISMOTION_ 0x650u
+#define SDL_CONTROLLERBUTTONDOWN_ 0x651u
+#define SDL_CONTROLLERBUTTONUP_ 0x652u
+#define SDL_CONTROLLERDEVICEADDED_ 0x653u
+#define SDL_POLLSENTINEL_ 0x7f00u
 
-enum { SDL_K_WINDOW = 1, SDL_K_RENDERER, SDL_K_TEXTURE, SDL_K_SURFACE, SDL_KINDS };
-static const char *const sdl_kind_names[] = {"", "window", "renderer", "texture", "surface"};
+enum { SDL_K_WINDOW = 1, SDL_K_RENDERER, SDL_K_TEXTURE, SDL_K_SURFACE, SDL_K_JOYSTICK, SDL_K_CONTROLLER, SDL_KINDS };
+static const char *const sdl_kind_names[] = {"",        "window",   "renderer",  "texture",
+                                             "surface", "joystick", "controller"};
+
+/* The subsystems, in the order SDL starts them; they end in the opposite order. */
+enum { SDL_SUB_EVENTS, SDL_SUB_TIMER, SDL_SUB_VIDEO, SDL_SUB_JOYSTICK, SDL_SUB_GAMECONTROLLER, SDL_SUBS };
+static const uint32_t sdl_sub_flags[SDL_SUBS] = {SDL_INIT_EVENTS_, SDL_INIT_TIMER_, SDL_INIT_VIDEO_, SDL_INIT_JOYSTICK_,
+                                                 SDL_INIT_GAMECONTROLLER_};
 
 typedef struct {
   uint64_t addr; /* the guest handle */
@@ -143,7 +186,6 @@ static size_t sdl_nhandles, sdl_caphandles;
 static uint32_t *sdl_hash;   /* address to entry index + 1, 0 for empty: open addressing, 2^sdl_hash_bits slots */
 static unsigned sdl_hash_bits;
 static sdl_queue sdl_dead[SDL_KINDS];
-static int sdl_inited;
 static uint64_t sdl_error_str; /* the guest's empty error string, made once */
 
 _Noreturn static void sdl_unsupported(const char *name, const char *what, uint64_t at)
@@ -553,34 +595,940 @@ static int sdl_blend_mode(uint64_t x, const char *name, uint64_t at)
   return mode;
 }
 
-/* ---- Init and quit */
+/* ---- Time (037). The clock is a host hook in nanoseconds. */
 
-/* int SDL_Init(Uint32 flags): only SDL_INIT_VIDEO (and SDL_INIT_EVENTS, which it implies); returns 0. */
-void rt_sdl_SDL_Init(guest_cpu *cpu, uint64_t at)
+#ifndef RT_SDL_HOST_CLOCK
+/* The lanes' virtual clock, which only the program moves: each read, each SDL_Delay and each SDL_RenderPresent. */
+static uint64_t sdl_clock;
+
+uint64_t rt_sdl_host_ns(void)
 {
-  const uint32_t flags = (uint32_t)cpu->x[0];
-  if (flags & ~(SDL_INIT_VIDEO_ | SDL_INIT_EVENTS_)) {
-    char what[64];
-    snprintf(what, sizeof what, "subsystem flags 0x%x", (unsigned)flags);
-    sdl_unsupported("SDL_Init", what, at);
+  const uint64_t now = sdl_clock;
+  sdl_clock += SDL_READ_NS;
+  return now;
+}
+
+void rt_sdl_host_delay(uint32_t ms)
+{
+  sdl_clock += (uint64_t)ms * 1000000;
+}
+#endif
+
+static int sdl_ticking;        /* whether the ticks have started */
+static uint64_t sdl_tick_zero; /* the clock when they did */
+
+static void sdl_ticks_start(void)
+{
+  if (!sdl_ticking)
+    sdl_tick_zero = rt_sdl_host_ns();
+  sdl_ticking = 1;
+}
+
+/* Whole milliseconds since the ticks started; the first call starts them. */
+static uint64_t sdl_ticks(void)
+{
+  sdl_ticks_start();
+  return (rt_sdl_host_ns() - sdl_tick_zero) / 1000000;
+}
+
+/* Uint32 SDL_GetTicks(void): the low 32 bits of SDL_GetTicks64. */
+void rt_sdl_SDL_GetTicks(guest_cpu *cpu, uint64_t at)
+{
+  (void)at;
+  cpu->x[0] = (uint32_t)sdl_ticks();
+}
+
+/* Uint64 SDL_GetTicks64(void) */
+void rt_sdl_SDL_GetTicks64(guest_cpu *cpu, uint64_t at)
+{
+  (void)at;
+  cpu->x[0] = sdl_ticks();
+}
+
+/* Uint64 SDL_GetPerformanceCounter(void): the clock at 19.2 MHz, ns * 12 / 625 in parts that cannot overflow. */
+void rt_sdl_SDL_GetPerformanceCounter(guest_cpu *cpu, uint64_t at)
+{
+  const uint64_t ns = rt_sdl_host_ns();
+  (void)at;
+  cpu->x[0] = ns / 625 * 12 + ns % 625 * 12 / 625;
+}
+
+/* Uint64 SDL_GetPerformanceFrequency(void): the Switch's system counter, 19.2 MHz. */
+void rt_sdl_SDL_GetPerformanceFrequency(guest_cpu *cpu, uint64_t at)
+{
+  (void)at;
+  cpu->x[0] = 19200000;
+}
+
+/* void SDL_Delay(Uint32 ms) */
+void rt_sdl_SDL_Delay(guest_cpu *cpu, uint64_t at)
+{
+  (void)at;
+  rt_sdl_host_delay((uint32_t)cpu->x[0]);
+}
+
+/* ---- Subsystem counts (037); they start and end further down */
+
+static uint32_t sdl_counts[SDL_SUBS];
+
+/* Stops unless a subsystem runs. */
+static void sdl_need(int sub, const char *name, uint64_t at)
+{
+  static const char *const what[SDL_SUBS] = {
+      [SDL_SUB_EVENTS] = "a call without SDL_INIT_EVENTS",
+      [SDL_SUB_JOYSTICK] = "a call without SDL_INIT_JOYSTICK",
+      [SDL_SUB_GAMECONTROLLER] = "a call without SDL_INIT_GAMECONTROLLER"};
+  if (!sdl_counts[sub])
+    sdl_unsupported(name, what[sub], at);
+}
+
+/* ---- The event queue (037). An event is kept as the guest's 56 little-endian bytes. */
+
+typedef struct {
+  uint8_t b[SDL_EVENT_SIZE];
+} sdl_event;
+
+enum { /* SDL_Event's offsets: the fields of every event, then of the joystick's and controller's */
+  SDL_E_TYPE = 0, SDL_E_TIMESTAMP = 4, SDL_E_WHICH = 8, SDL_E_BUTTON = 12, SDL_E_AXIS = 12, SDL_E_STATE = 13,
+  SDL_E_VALUE = 16
+};
+
+static sdl_event *sdl_events; /* sdl_nevents events from sdl_first on, oldest first */
+static size_t sdl_first, sdl_nevents, sdl_capevents;
+static size_t sdl_sentinels;  /* the sentinels among them */
+static uint8_t sdl_disabled[0x10000 / 8]; /* a bit for each event type SDL_EventState disabled */
+
+static void sdl_put32(sdl_event *e, int offset, uint32_t v)
+{
+  for (int i = 0; i < 4; i++)
+    e->b[offset + i] = (uint8_t)(v >> (8 * i));
+}
+
+static uint32_t sdl_event_type(const sdl_event *e)
+{
+  return (uint32_t)e->b[0] | (uint32_t)e->b[1] << 8 | (uint32_t)e->b[2] << 16 | (uint32_t)e->b[3] << 24;
+}
+
+/* An event of a type with its which field, every other byte 0. */
+static sdl_event sdl_new_event(uint32_t type, int which)
+{
+  sdl_event e;
+  memset(&e, 0, sizeof e);
+  sdl_put32(&e, SDL_E_TYPE, type);
+  sdl_put32(&e, SDL_E_WHICH, (uint32_t)which);
+  return e;
+}
+
+/* Whether SDL_EventState has a type enabled. As in SDL, only the type's low 16 bits count. */
+static int sdl_enabled(uint32_t type)
+{
+  return !(sdl_disabled[(type & 0xffff) / 8] >> (type & 7) & 1);
+}
+
+static void sdl_set_enabled(uint32_t type, int enabled)
+{
+  uint8_t *b = &sdl_disabled[(type & 0xffff) / 8];
+  const uint8_t bit = (uint8_t)(1u << (type & 7));
+  *b = (uint8_t)(enabled ? *b & ~bit : *b | bit);
+}
+
+/* Empties the queue and forgets SDL_EventState's changes. */
+static void sdl_events_reset(void)
+{
+  sdl_first = sdl_nevents = sdl_sentinels = 0;
+  memset(sdl_disabled, 0, sizeof sdl_disabled);
+  sdl_set_enabled(SDL_TEXTEDITING_, 0);
+  sdl_set_enabled(SDL_TEXTINPUT_, 0);
+  sdl_set_enabled(SDL_SYSWMEVENT_, 0);
+}
+
+/* Adds an event at the end; returns 0, with the event dropped, when the queue is full or EVENTS does not run. */
+static int sdl_append(const sdl_event *e, const char *name, uint64_t at)
+{
+  if (!sdl_counts[SDL_SUB_EVENTS] || sdl_nevents >= SDL_EVENTS_MAX)
+    return 0;
+  if (sdl_first + sdl_nevents == sdl_capevents) {
+    if (sdl_first > sdl_capevents / 2) {
+      memmove(sdl_events, sdl_events + sdl_first, sdl_nevents * sizeof *sdl_events);
+    } else {
+      const size_t cap = sdl_capevents ? sdl_capevents * 2 : 64;
+      sdl_event *q = sdl_host_alloc(cap * sizeof *q, name, at);
+      if (sdl_nevents)
+        memcpy(q, sdl_events + sdl_first, sdl_nevents * sizeof *q);
+      free(sdl_events);
+      sdl_events = q;
+      sdl_capevents = cap;
+    }
+    sdl_first = 0;
   }
-  if (flags & SDL_INIT_VIDEO_)
-    sdl_inited = 1;
+  sdl_events[sdl_first + sdl_nevents++] = *e;
+  sdl_sentinels += sdl_event_type(e) == SDL_POLLSENTINEL_;
+  return 1;
+}
+
+/* Takes the first event out. */
+static sdl_event sdl_pop(void)
+{
+  const sdl_event e = sdl_events[sdl_first++];
+  sdl_nevents--;
+  sdl_sentinels -= sdl_event_type(&e) == SDL_POLLSENTINEL_;
+  return e;
+}
+
+/* Removes every queued event of a type. */
+static void sdl_flush(uint32_t type)
+{
+  size_t kept = 0;
+  if (type == SDL_POLLSENTINEL_ && !sdl_sentinels)
+    return;
+  for (size_t i = 0; i < sdl_nevents; i++) {
+    const sdl_event *e = &sdl_events[sdl_first + i];
+    if (sdl_event_type(e) == type)
+      continue;
+    if (kept != i)
+      sdl_events[sdl_first + kept] = *e;
+    kept++;
+  }
+  sdl_nevents = kept;
+  if (type == SDL_POLLSENTINEL_)
+    sdl_sentinels = 0;
+}
+
+/* Stamps an event with SDL_GetTicks. */
+static sdl_event sdl_stamped(sdl_event e)
+{
+  sdl_put32(&e, SDL_E_TIMESTAMP, (uint32_t)sdl_ticks());
+  return e;
+}
+
+/* Queues an event of the runtime's own. */
+static void sdl_queue_event(sdl_event e, const char *name, uint64_t at)
+{
+  e = sdl_stamped(e);
+  sdl_append(&e, name, at);
+}
+
+/* ---- Joysticks and controllers (037): SDL's Switch joystick driver has 8, each with 4 axes and 28 buttons */
+
+#ifndef RT_SDL_HOST_PAD
+/* No pads. */
+int rt_sdl_host_pad(int index, rt_sdl_pad *pad)
+{
+  (void)index;
+  (void)pad;
+  return 0;
+}
+#endif
+
+/* An axis of an open joystick, with what SDL's start-up rule remembers. */
+typedef struct {
+  int16_t initial, value;
+  uint8_t has_initial, has_second; /* whether a first and a second change came */
+  uint8_t sent;                    /* whether an event was sent */
+} sdl_axis;
+
+typedef struct {
+  uint64_t addr; /* its handle */
+  int index;     /* also its instance id */
+  uint32_t count;
+  uint32_t buttons; /* the joystick's own button states, a bit each */
+  sdl_axis axis[SDL_AXES];
+} sdl_joystick;
+
+typedef struct {
+  uint64_t addr;
+  uint32_t count;
+  sdl_joystick *joystick;
+} sdl_controller;
+
+static rt_sdl_pad sdl_pads[SDL_JOYSTICKS];             /* each pad's last values: 28 buttons and the axes */
+static sdl_joystick *sdl_joysticks[SDL_JOYSTICKS];     /* the open ones, oldest first */
+static int sdl_njoysticks;
+static sdl_controller *sdl_controllers[SDL_JOYSTICKS]; /* the open one of each index, or NULL */
+static uint64_t sdl_pad_name;                          /* the guest's "Switch Controller", made once */
+
+/* The controller button of joystick buttons 0 to 15; 8 and 9 (ZL, ZR) are the triggers, axes 4 and 5. */
+static const int8_t sdl_button_map[16] = {1, 0, 3, 2, 7, 8, 9, 10, -1, -1, 6, 4, 13, 11, 14, 12};
+
+/* A pad's values now, from the host hook: buttons 16 to 23 come from the sticks. An unplugged pad has none. */
+static rt_sdl_pad sdl_read_pad(int index)
+{
+  static const rt_sdl_pad none;
+  rt_sdl_pad p = none;
+  if (!rt_sdl_host_pad(index, &p))
+    return none;
+  p.buttons &= 0xffff;
+  for (int a = 0; a < SDL_AXES; a++) { /* x (a even): left and right; y: up and down */
+    const int low = 16 + a / 2 * 4 + a % 2;
+    if (p.axis[a] < -32767)
+      p.axis[a] = -32767;
+    if (p.axis[a] <= -SDL_STICK_PUSHED)
+      p.buttons |= 1u << low;
+    if (p.axis[a] >= SDL_STICK_PUSHED)
+      p.buttons |= 1u << (low + 2);
+  }
+  return p;
+}
+
+static sdl_event sdl_axis_event(uint32_t type, int which, int axis, int value)
+{
+  sdl_event e = sdl_new_event(type, which);
+  e.b[SDL_E_AXIS] = (uint8_t)axis;
+  e.b[SDL_E_VALUE] = (uint8_t)((uint32_t)value & 0xff);
+  e.b[SDL_E_VALUE + 1] = (uint8_t)((uint32_t)value >> 8 & 0xff);
+  return e;
+}
+
+static sdl_event sdl_button_event(uint32_t type, int which, int button, int down)
+{
+  sdl_event e = sdl_new_event(type, which);
+  e.b[SDL_E_BUTTON] = (uint8_t)button;
+  e.b[SDL_E_STATE] = (uint8_t)down;
+  return e;
+}
+
+/* A joystick axis event, when its type is enabled. An open controller's event comes before it in the queue, but is
+ * stamped after it, as in SDL. */
+static void sdl_send_axis(const sdl_joystick *j, int axis, int value, const char *name, uint64_t at)
+{
+  if (!sdl_enabled(SDL_JOYAXISMOTION_))
+    return;
+  const sdl_event e = sdl_stamped(sdl_axis_event(SDL_JOYAXISMOTION_, j->index, axis, value));
+  if (sdl_controllers[j->index] && sdl_enabled(SDL_CONTROLLERAXISMOTION_))
+    sdl_queue_event(sdl_axis_event(SDL_CONTROLLERAXISMOTION_, j->index, axis, value), name, at);
+  sdl_append(&e, name, at);
+}
+
+/* A joystick button event, as sdl_send_axis. */
+static void sdl_send_button(const sdl_joystick *j, int button, int down, const char *name, uint64_t at)
+{
+  const uint32_t type = down ? SDL_JOYBUTTONDOWN_ : SDL_JOYBUTTONUP_;
+  const uint32_t mapped_type = down ? SDL_CONTROLLERBUTTONDOWN_ : SDL_CONTROLLERBUTTONUP_;
+  if (!sdl_enabled(type))
+    return;
+  const sdl_event e = sdl_stamped(sdl_button_event(type, j->index, button, down));
+  if (sdl_controllers[j->index] && button < 16) {
+    const int mapped = sdl_button_map[button];
+    if (mapped >= 0 && sdl_enabled(mapped_type))
+      sdl_queue_event(sdl_button_event(mapped_type, j->index, mapped, down), name, at);
+    if (mapped < 0 && sdl_enabled(SDL_CONTROLLERAXISMOTION_))
+      sdl_queue_event(sdl_axis_event(SDL_CONTROLLERAXISMOTION_, j->index, button - 4, down ? 32767 : 0), name, at);
+  }
+  sdl_append(&e, name, at);
+}
+
+/* An axis of the pad changed to v: SDL's start-up rule (docs/translator.md, "SDL2 events, controllers and timers
+ * (037)", "Joysticks"). */
+static void sdl_axis_changed(sdl_joystick *j, int axis, int16_t v, const char *name, uint64_t at)
+{
+  sdl_axis *a = &j->axis[axis];
+  const int extreme = a->initial <= -32767 || a->initial == 32767;
+  if (!a->has_initial || (!a->has_second && extreme && v >= -SDL_AXIS_NEAR && v <= SDL_AXIS_NEAR)) {
+    a->initial = a->value = v;
+    a->has_initial = 1;
+    return;
+  }
+  if (v == a->value)
+    return;
+  a->has_second = 1;
+  if (!a->sent) {
+    const int32_t moved = (int32_t)v - a->value;
+    if (moved >= -SDL_AXIS_JITTER && moved <= SDL_AXIS_JITTER)
+      return;
+    a->sent = 1;
+    a->value = a->initial;
+    sdl_send_axis(j, axis, a->initial, name, at);
+  }
+  a->value = v;
+  sdl_send_axis(j, axis, v, name, at);
+}
+
+/* Reads a joystick's pad and handles what differs from the pad's last values: the axes, then the buttons. */
+static void sdl_update_joystick(sdl_joystick *j, const char *name, uint64_t at)
+{
+  rt_sdl_pad *last = &sdl_pads[j->index];
+  const rt_sdl_pad p = sdl_read_pad(j->index);
+  for (int a = 0; a < SDL_AXES; a++)
+    if (p.axis[a] != last->axis[a])
+      sdl_axis_changed(j, a, p.axis[a], name, at);
+  for (int b = 0; b < SDL_BUTTONS; b++) {
+    const uint32_t bit = 1u << b;
+    if (!((p.buttons ^ last->buttons) & bit) || !((p.buttons ^ j->buttons) & bit))
+      continue;
+    j->buttons ^= bit;
+    sdl_send_button(j, b, (p.buttons & bit) != 0, name, at);
+  }
+  *last = p;
+}
+
+/* Every open joystick, the newest first. */
+static void sdl_update_joysticks(const char *name, uint64_t at)
+{
+  for (int i = sdl_njoysticks; i-- > 0;)
+    sdl_update_joystick(sdl_joysticks[i], name, at);
+}
+
+static sdl_joystick *sdl_open_joystick(int32_t index, const char *name, uint64_t at)
+{
+  if (index < 0 || index >= SDL_JOYSTICKS) {
+    char what[40];
+    snprintf(what, sizeof what, "joystick index %ld", (long)index);
+    sdl_unsupported(name, what, at);
+  }
+  for (int i = 0; i < sdl_njoysticks; i++)
+    if (sdl_joysticks[i]->index == index) {
+      sdl_joysticks[i]->count++;
+      return sdl_joysticks[i];
+    }
+  sdl_joystick *j = sdl_host_alloc(sizeof *j, name, at);
+  j->addr = sdl_new_handle(SDL_K_JOYSTICK, j, name, at);
+  j->index = index;
+  j->count = 1;
+  sdl_joysticks[sdl_njoysticks++] = j;
+  sdl_update_joystick(j, name, at);
+  return j;
+}
+
+/* Closes a joystick, whatever its count. */
+static void sdl_kill_joystick(sdl_joystick *j)
+{
+  int i = 0;
+  while (sdl_joysticks[i] != j)
+    i++;
+  for (sdl_njoysticks--; i < sdl_njoysticks; i++)
+    sdl_joysticks[i] = sdl_joysticks[i + 1];
+  sdl_retire(sdl_find(j->addr));
+  free(j);
+}
+
+/* Closes a controller, whatever its count, and its joystick once. */
+static void sdl_kill_controller(sdl_controller *c)
+{
+  sdl_joystick *j = c->joystick;
+  sdl_controllers[j->index] = NULL;
+  sdl_retire(sdl_find(c->addr));
+  free(c);
+  if (!--j->count)
+    sdl_kill_joystick(j);
+}
+
+static sdl_joystick *sdl_get_joystick(uint64_t addr, const char *name, uint64_t at)
+{
+  sdl_need(SDL_SUB_JOYSTICK, name, at);
+  return sdl_get(addr, SDL_K_JOYSTICK, name, at);
+}
+
+static sdl_controller *sdl_get_controller(uint64_t addr, const char *name, uint64_t at)
+{
+  sdl_need(SDL_SUB_GAMECONTROLLER, name, at);
+  return sdl_get(addr, SDL_K_CONTROLLER, name, at);
+}
+
+/* The name SDL gives the joystick, and its mapping the controller. */
+static uint64_t sdl_controller_name(const char *name, uint64_t at)
+{
+  static const char text[] = "Switch Controller";
+  if (!sdl_pad_name) {
+    sdl_pad_name = sdl_guest_alloc(sizeof text, name, at);
+    memcpy(c_ptr(sdl_pad_name, sizeof text, at), text, sizeof text);
+  }
+  return sdl_pad_name;
+}
+
+/* An axis's or a button's value on the joystick itself; 0 out of range. */
+static int sdl_axis_value(const sdl_joystick *j, int32_t axis)
+{
+  return axis >= 0 && axis < SDL_AXES ? j->axis[axis].value : 0;
+}
+
+static uint32_t sdl_button_value(const sdl_joystick *j, int32_t button)
+{
+  return button >= 0 && button < SDL_BUTTONS ? j->buttons >> button & 1 : 0;
+}
+
+/* int SDL_NumJoysticks(void): 8, plugged in or not; needs no init. */
+void rt_sdl_SDL_NumJoysticks(guest_cpu *cpu, uint64_t at)
+{
+  (void)at;
+  cpu->x[0] = SDL_JOYSTICKS;
+}
+
+/* SDL_Joystick *SDL_JoystickOpen(int device_index): an open one's own handle again, counted. */
+void rt_sdl_SDL_JoystickOpen(guest_cpu *cpu, uint64_t at)
+{
+  sdl_need(SDL_SUB_JOYSTICK, "SDL_JoystickOpen", at);
+  cpu->x[0] = sdl_open_joystick((int32_t)(uint32_t)cpu->x[0], "SDL_JoystickOpen", at)->addr;
+}
+
+/* void SDL_JoystickClose(SDL_Joystick *joystick): closed when its count reaches 0, which stops while an open
+ * controller holds it. NULL does nothing. */
+void rt_sdl_SDL_JoystickClose(guest_cpu *cpu, uint64_t at)
+{
+  if (!cpu->x[0])
+    return;
+  sdl_joystick *j = sdl_get_joystick(cpu->x[0], "SDL_JoystickClose", at);
+  if (j->count == 1 && sdl_controllers[j->index])
+    sdl_unsupported("SDL_JoystickClose", "closing the joystick of an open controller", at);
+  if (!--j->count)
+    sdl_kill_joystick(j);
+}
+
+/* void SDL_JoystickUpdate(void) */
+void rt_sdl_SDL_JoystickUpdate(guest_cpu *cpu, uint64_t at)
+{
+  (void)cpu;
+  sdl_need(SDL_SUB_JOYSTICK, "SDL_JoystickUpdate", at);
+  sdl_update_joysticks("SDL_JoystickUpdate", at);
+}
+
+/* SDL_bool SDL_JoystickGetAttached(SDL_Joystick *joystick): 1 for an open one, 0 for NULL. */
+void rt_sdl_SDL_JoystickGetAttached(guest_cpu *cpu, uint64_t at)
+{
+  if (!cpu->x[0])
+    return;
+  sdl_get_joystick(cpu->x[0], "SDL_JoystickGetAttached", at);
+  cpu->x[0] = 1;
+}
+
+/* SDL_JoystickID SDL_JoystickInstanceID(SDL_Joystick *joystick): its index. */
+void rt_sdl_SDL_JoystickInstanceID(guest_cpu *cpu, uint64_t at)
+{
+  cpu->x[0] = (uint32_t)sdl_get_joystick(cpu->x[0], "SDL_JoystickInstanceID", at)->index;
+}
+
+/* const char *SDL_JoystickName(SDL_Joystick *joystick) */
+void rt_sdl_SDL_JoystickName(guest_cpu *cpu, uint64_t at)
+{
+  sdl_get_joystick(cpu->x[0], "SDL_JoystickName", at);
+  cpu->x[0] = sdl_controller_name("SDL_JoystickName", at);
+}
+
+/* Sint16 SDL_JoystickGetAxis(SDL_Joystick *joystick, int axis) */
+void rt_sdl_SDL_JoystickGetAxis(guest_cpu *cpu, uint64_t at)
+{
+  const sdl_joystick *j = sdl_get_joystick(cpu->x[0], "SDL_JoystickGetAxis", at);
+  cpu->x[0] = (uint32_t)sdl_axis_value(j, (int32_t)(uint32_t)cpu->x[1]);
+}
+
+/* Uint8 SDL_JoystickGetButton(SDL_Joystick *joystick, int button) */
+void rt_sdl_SDL_JoystickGetButton(guest_cpu *cpu, uint64_t at)
+{
+  const sdl_joystick *j = sdl_get_joystick(cpu->x[0], "SDL_JoystickGetButton", at);
+  cpu->x[0] = sdl_button_value(j, (int32_t)(uint32_t)cpu->x[1]);
+}
+
+/* int SDL_JoystickNumAxes(SDL_Joystick *joystick) */
+void rt_sdl_SDL_JoystickNumAxes(guest_cpu *cpu, uint64_t at)
+{
+  sdl_get_joystick(cpu->x[0], "SDL_JoystickNumAxes", at);
+  cpu->x[0] = SDL_AXES;
+}
+
+/* int SDL_JoystickNumButtons(SDL_Joystick *joystick) */
+void rt_sdl_SDL_JoystickNumButtons(guest_cpu *cpu, uint64_t at)
+{
+  sdl_get_joystick(cpu->x[0], "SDL_JoystickNumButtons", at);
+  cpu->x[0] = SDL_BUTTONS;
+}
+
+/* int SDL_JoystickNumHats(SDL_Joystick *joystick): none, the D-pad is buttons. */
+void rt_sdl_SDL_JoystickNumHats(guest_cpu *cpu, uint64_t at)
+{
+  sdl_get_joystick(cpu->x[0], "SDL_JoystickNumHats", at);
   cpu->x[0] = 0;
 }
 
-/* void SDL_Quit(void): destroys every live window (with its renderer and textures), renderer and texture. Surfaces
- * stay, as in SDL. */
-void rt_sdl_SDL_Quit(guest_cpu *cpu, uint64_t at)
+/* SDL_bool SDL_IsGameController(int joystick_index): needs only JOYSTICK, as SDL's mappings do. */
+void rt_sdl_SDL_IsGameController(guest_cpu *cpu, uint64_t at)
+{
+  sdl_need(SDL_SUB_JOYSTICK, "SDL_IsGameController", at);
+  cpu->x[0] = (uint32_t)cpu->x[0] < SDL_JOYSTICKS;
+}
+
+/* SDL_GameController *SDL_GameControllerOpen(int joystick_index): opens its joystick too, whose update comes before
+ * the controller counts as open. An open one's own handle again, counted. */
+void rt_sdl_SDL_GameControllerOpen(guest_cpu *cpu, uint64_t at)
+{
+  static const char name[] = "SDL_GameControllerOpen";
+  const int32_t index = (int32_t)(uint32_t)cpu->x[0];
+  sdl_need(SDL_SUB_GAMECONTROLLER, name, at);
+  if (index >= 0 && index < SDL_JOYSTICKS && sdl_controllers[index]) {
+    sdl_controllers[index]->count++;
+  } else {
+    sdl_joystick *j = sdl_open_joystick(index, name, at);
+    sdl_controller *c = sdl_host_alloc(sizeof *c, name, at);
+    c->addr = sdl_new_handle(SDL_K_CONTROLLER, c, name, at);
+    c->count = 1;
+    c->joystick = j;
+    sdl_controllers[index] = c;
+  }
+  cpu->x[0] = sdl_controllers[index]->addr;
+}
+
+/* void SDL_GameControllerClose(SDL_GameController *gamecontroller): NULL does nothing. */
+void rt_sdl_SDL_GameControllerClose(guest_cpu *cpu, uint64_t at)
+{
+  if (!cpu->x[0])
+    return;
+  sdl_controller *c = sdl_get_controller(cpu->x[0], "SDL_GameControllerClose", at);
+  if (!--c->count)
+    sdl_kill_controller(c);
+}
+
+/* SDL_bool SDL_GameControllerGetAttached(SDL_GameController *gamecontroller): 1 for an open one, 0 for NULL. */
+void rt_sdl_SDL_GameControllerGetAttached(guest_cpu *cpu, uint64_t at)
+{
+  if (!cpu->x[0])
+    return;
+  sdl_get_controller(cpu->x[0], "SDL_GameControllerGetAttached", at);
+  cpu->x[0] = 1;
+}
+
+/* const char *SDL_GameControllerName(SDL_GameController *gamecontroller) */
+void rt_sdl_SDL_GameControllerName(guest_cpu *cpu, uint64_t at)
+{
+  sdl_get_controller(cpu->x[0], "SDL_GameControllerName", at);
+  cpu->x[0] = sdl_controller_name("SDL_GameControllerName", at);
+}
+
+/* SDL_Joystick *SDL_GameControllerGetJoystick(SDL_GameController *gamecontroller): not counted. */
+void rt_sdl_SDL_GameControllerGetJoystick(guest_cpu *cpu, uint64_t at)
+{
+  cpu->x[0] = sdl_get_controller(cpu->x[0], "SDL_GameControllerGetJoystick", at)->joystick->addr;
+}
+
+/* Sint16 SDL_GameControllerGetAxis(SDL_GameController *gamecontroller, SDL_GameControllerAxis axis): the triggers
+ * (4, 5) are ZL and ZR as 0 or 32767. */
+void rt_sdl_SDL_GameControllerGetAxis(guest_cpu *cpu, uint64_t at)
+{
+  const sdl_joystick *j = sdl_get_controller(cpu->x[0], "SDL_GameControllerGetAxis", at)->joystick;
+  const int32_t axis = (int32_t)(uint32_t)cpu->x[1];
+  if (axis == 4 || axis == 5)
+    cpu->x[0] = sdl_button_value(j, axis + 4) ? 32767 : 0;
+  else
+    cpu->x[0] = (uint32_t)sdl_axis_value(j, axis);
+}
+
+/* Uint8 SDL_GameControllerGetButton(SDL_GameController *gamecontroller, SDL_GameControllerButton button) */
+void rt_sdl_SDL_GameControllerGetButton(guest_cpu *cpu, uint64_t at)
+{
+  const sdl_joystick *j = sdl_get_controller(cpu->x[0], "SDL_GameControllerGetButton", at)->joystick;
+  const int32_t button = (int32_t)(uint32_t)cpu->x[1];
+  cpu->x[0] = 0;
+  for (int b = 0; b < 16; b++)
+    if (button >= 0 && sdl_button_map[b] == button)
+      cpu->x[0] = sdl_button_value(j, b);
+}
+
+/* SDL_GameController *SDL_GameControllerFromInstanceID(SDL_JoystickID joyid): the open one, or NULL. Not counted. */
+void rt_sdl_SDL_GameControllerFromInstanceID(guest_cpu *cpu, uint64_t at)
+{
+  const uint32_t id = (uint32_t)cpu->x[0];
+  sdl_need(SDL_SUB_GAMECONTROLLER, "SDL_GameControllerFromInstanceID", at);
+  cpu->x[0] = id < SDL_JOYSTICKS && sdl_controllers[id] ? sdl_controllers[id]->addr : 0;
+}
+
+/* ---- Event calls (037) */
+
+/* Whether any joystick event type, 0x600 to 0x607, is enabled. */
+static int sdl_joystick_events(void)
+{
+  int any = 0;
+  for (uint32_t type = SDL_JOYAXISMOTION_; type <= SDL_JOYBATTERYUPDATED_; type++)
+    any |= sdl_enabled(type);
+  return any;
+}
+
+/* SDL's pump: SDL_QUIT while the platform asks the program to quit, whatever SDL_EventState says, then the
+ * joysticks. */
+static void sdl_pump(const char *name, uint64_t at)
+{
+  if (sdl_counts[SDL_SUB_VIDEO] && !rt_nx_host_running())
+    sdl_queue_event(sdl_new_event(SDL_QUIT_, 0), name, at);
+  if (sdl_joystick_events())
+    sdl_update_joysticks(name, at);
+}
+
+/* A pump, then one sentinel, at the end of the queue. */
+static void sdl_pump_sentinel(const char *name, uint64_t at)
+{
+  sdl_pump(name, at);
+  sdl_flush(SDL_POLLSENTINEL_);
+  sdl_queue_event(sdl_new_event(SDL_POLLSENTINEL_, 0), name, at);
+}
+
+/* Takes the first event into the guest's SDL_Event. */
+static uint32_t sdl_take(uint64_t event, uint64_t at)
+{
+  unsigned char *to = c_ptr(event, SDL_EVENT_SIZE, at);
+  const sdl_event e = sdl_pop();
+  memcpy(to, e.b, sizeof e.b);
+  return sdl_event_type(&e);
+}
+
+/* A wait's look: takes events until one is not a sentinel; whether one was. NULL takes nothing. */
+static int sdl_look(uint64_t event, uint64_t at)
+{
+  if (!event)
+    return sdl_nevents > sdl_sentinels;
+  while (sdl_nevents)
+    if (sdl_take(event, at) != SDL_POLLSENTINEL_)
+      return 1;
+  return 0;
+}
+
+/* SDL_PollEvent (ms 0) and both waits (ms negative: forever). */
+static int sdl_wait(uint64_t event, int32_t ms, const char *name, uint64_t at)
+{
+  sdl_need(SDL_SUB_EVENTS, name, at);
+  if (!sdl_sentinels)
+    sdl_pump_sentinel(name, at);
+  if (!ms) {
+    if (!sdl_nevents)
+      return 0;
+    if (event)
+      return sdl_take(event, at) != SDL_POLLSENTINEL_;
+    if (sdl_event_type(&sdl_events[sdl_first]) != SDL_POLLSENTINEL_)
+      return 1;
+    sdl_pop();
+    return 0;
+  }
+  if (sdl_look(event, at))
+    return 1;
+  const uint32_t end = ms > 0 ? (uint32_t)sdl_ticks() + (uint32_t)ms : 0;
+  for (;;) {
+    sdl_pump_sentinel(name, at);
+    if (sdl_look(event, at))
+      return 1;
+    if (ms > 0) {
+      const uint32_t left = end - (uint32_t)sdl_ticks();
+      if (!left || left >> 31)
+        return 0;
+    }
+    rt_sdl_host_delay(1);
+  }
+}
+
+/* Uint8 SDL_EventState(Uint32 type, int state): the old state. 0 disables the type and flushes it, 1 enables it,
+ * anything else only asks. */
+static uint32_t sdl_event_state(uint32_t type, int32_t state, const char *name, uint64_t at)
+{
+  const uint32_t old = (uint32_t)sdl_enabled(type);
+  sdl_need(SDL_SUB_EVENTS, name, at);
+  if (state == 0 && (type & 0xffff) == SDL_POLLSENTINEL_)
+    sdl_unsupported(name, "disabling SDL_POLLSENTINEL", at);
+  if (state == 0 && old) {
+    sdl_set_enabled(type, 0);
+    sdl_flush(type);
+  } else if (state == 1) {
+    sdl_set_enabled(type, 1);
+  }
+  return old;
+}
+
+/* void SDL_PumpEvents(void): queues no sentinel. */
+void rt_sdl_SDL_PumpEvents(guest_cpu *cpu, uint64_t at)
+{
+  (void)cpu;
+  sdl_need(SDL_SUB_EVENTS, "SDL_PumpEvents", at);
+  sdl_pump("SDL_PumpEvents", at);
+}
+
+/* int SDL_PollEvent(SDL_Event *event) */
+void rt_sdl_SDL_PollEvent(guest_cpu *cpu, uint64_t at)
+{
+  cpu->x[0] = (uint32_t)sdl_wait(cpu->x[0], 0, "SDL_PollEvent", at);
+}
+
+/* int SDL_WaitEvent(SDL_Event *event) */
+void rt_sdl_SDL_WaitEvent(guest_cpu *cpu, uint64_t at)
+{
+  cpu->x[0] = (uint32_t)sdl_wait(cpu->x[0], -1, "SDL_WaitEvent", at);
+}
+
+/* int SDL_WaitEventTimeout(SDL_Event *event, int timeout) */
+void rt_sdl_SDL_WaitEventTimeout(guest_cpu *cpu, uint64_t at)
+{
+  cpu->x[0] = (uint32_t)sdl_wait(cpu->x[0], (int32_t)(uint32_t)cpu->x[1], "SDL_WaitEventTimeout", at);
+}
+
+/* int SDL_PushEvent(SDL_Event *event): stamps the program's event and queues a copy; 1, or -1 when the queue is full.
+ * The joystick types, which SDL's controllers would also act on, the sentinel and SDL_SYSWMEVENT, which holds a
+ * pointer, stop, and so does a type above SDL_LASTEVENT, which SDL never gives back. */
+void rt_sdl_SDL_PushEvent(guest_cpu *cpu, uint64_t at)
+{
+  const uint64_t event = cpu->x[0];
+  sdl_need(SDL_SUB_EVENTS, "SDL_PushEvent", at);
+  const uint32_t type = (uint32_t)g_ld32(event, at);
+  if ((type >= SDL_JOYAXISMOTION_ && type < SDL_JOYBATTERYUPDATED_) || type == SDL_SYSWMEVENT_ ||
+      type == SDL_POLLSENTINEL_ || type > 0xffff) {
+    char what[40];
+    snprintf(what, sizeof what, "event type 0x%x", (unsigned)type);
+    sdl_unsupported("SDL_PushEvent", what, at);
+  }
+  sdl_event e;
+  const unsigned char *from = c_ptr(event, sizeof e.b, at);
+  g_st32(event + SDL_E_TIMESTAMP, (uint32_t)sdl_ticks(), at);
+  memcpy(e.b, from, sizeof e.b);
+  cpu->x[0] = sdl_append(&e, "SDL_PushEvent", at) ? 1 : UINT32_MAX;
+}
+
+/* void SDL_FlushEvent(Uint32 type) */
+void rt_sdl_SDL_FlushEvent(guest_cpu *cpu, uint64_t at)
+{
+  sdl_need(SDL_SUB_EVENTS, "SDL_FlushEvent", at);
+  sdl_flush((uint32_t)cpu->x[0]);
+}
+
+void rt_sdl_SDL_EventState(guest_cpu *cpu, uint64_t at)
+{
+  cpu->x[0] = sdl_event_state((uint32_t)cpu->x[0], (int32_t)(uint32_t)cpu->x[1], "SDL_EventState", at);
+}
+
+/* int SDL_JoystickEventState(int state): -1 asks whether any joystick event type is enabled; anything else goes to
+ * SDL_EventState for each of them, and is returned. */
+void rt_sdl_SDL_JoystickEventState(guest_cpu *cpu, uint64_t at)
+{
+  const int32_t state = (int32_t)(uint32_t)cpu->x[0];
+  sdl_need(SDL_SUB_JOYSTICK, "SDL_JoystickEventState", at);
+  if (state == -1) {
+    cpu->x[0] = (uint32_t)sdl_joystick_events();
+    return;
+  }
+  for (uint32_t type = SDL_JOYAXISMOTION_; type <= SDL_JOYBATTERYUPDATED_; type++)
+    sdl_event_state(type, state, "SDL_JoystickEventState", at);
+}
+
+/* ---- Init and quit: a count for each subsystem (037) */
+
+/* The subsystems among flags and those they imply. Unsupported flags stop. */
+static uint32_t sdl_implied(uint32_t flags, const char *name, uint64_t at)
+{
+  if (flags & ~(SDL_INIT_ALL_ | SDL_INIT_NOPARACHUTE_)) {
+    char what[64];
+    snprintf(what, sizeof what, "subsystem flags 0x%x", (unsigned)flags);
+    sdl_unsupported(name, what, at);
+  }
+  if (flags & SDL_INIT_GAMECONTROLLER_)
+    flags |= SDL_INIT_JOYSTICK_;
+  if (flags & (SDL_INIT_VIDEO_ | SDL_INIT_JOYSTICK_))
+    flags |= SDL_INIT_EVENTS_;
+  return flags;
+}
+
+/* What a subsystem does when its count goes from 0 to 1. VIDEO and JOYSTICK hold a count of EVENTS of their own. */
+static void sdl_start(int sub, const char *name, uint64_t at)
+{
+  if (sub == SDL_SUB_EVENTS)
+    sdl_events_reset();
+  if (sub == SDL_SUB_VIDEO || sub == SDL_SUB_JOYSTICK)
+    sdl_counts[SDL_SUB_EVENTS]++;
+  if (sub == SDL_SUB_JOYSTICK)
+    for (int i = 0; i < SDL_JOYSTICKS; i++) /* not the axes: SDL's driver keeps them apart */
+      sdl_pads[i].buttons = sdl_read_pad(i).buttons;
+  if (sub == SDL_SUB_GAMECONTROLLER)
+    for (int i = 0; i < SDL_JOYSTICKS; i++) /* whatever SDL_EventState says */
+      sdl_queue_event(sdl_new_event(SDL_CONTROLLERDEVICEADDED_, i), name, at);
+}
+
+/* Destroys every live window (with its renderer and textures), renderer and texture. Surfaces stay, as in SDL. */
+static void sdl_end_video(uint64_t at)
 {
   static void (*const kill[SDL_KINDS])(sdl_handle *, uint64_t) = {
       [SDL_K_WINDOW] = sdl_kill_window, [SDL_K_RENDERER] = sdl_kill_renderer, [SDL_K_TEXTURE] = sdl_kill_texture};
-  (void)cpu;
   for (int kind = SDL_K_WINDOW; kind <= SDL_K_TEXTURE; kind++)
     for (size_t i = 0; i < sdl_nhandles; i++)
       if (!sdl_handles[i].dead && sdl_handles[i].kind == kind)
         kill[kind](&sdl_handles[i], at);
-  sdl_inited = 0;
+}
+
+/* Takes 1 off a subsystem's count, or all of it, unless it is 0; at 0 the subsystem ends. */
+static void sdl_release(int sub, int all, const char *name, uint64_t at)
+{
+  if (!sdl_counts[sub])
+    return;
+  if (!all && sdl_counts[sub] > 1) {
+    sdl_counts[sub]--;
+    return;
+  }
+  if (sub == SDL_SUB_JOYSTICK)
+    for (int i = 0; i < SDL_JOYSTICKS; i++)
+      if (sdl_controllers[i]) /* GAMECONTROLLER ends first, so it goes on running here */
+        sdl_unsupported(name, "ending SDL_INIT_JOYSTICK while a controller is open", at);
+  sdl_counts[sub] = 0;
+  if (sub == SDL_SUB_GAMECONTROLLER)
+    for (int i = 0; i < SDL_JOYSTICKS; i++)
+      if (sdl_controllers[i])
+        sdl_kill_controller(sdl_controllers[i]);
+  if (sub == SDL_SUB_JOYSTICK)
+    while (sdl_njoysticks)
+      sdl_kill_joystick(sdl_joysticks[sdl_njoysticks - 1]);
+  if (sub == SDL_SUB_VIDEO)
+    sdl_end_video(at);
+  if (sub == SDL_SUB_EVENTS)
+    sdl_events_reset();
+  if (sub == SDL_SUB_VIDEO || sub == SDL_SUB_JOYSTICK)
+    sdl_release(SDL_SUB_EVENTS, all, name, at);
+}
+
+static void sdl_init(guest_cpu *cpu, const char *name, uint64_t at)
+{
+  const uint32_t flags = sdl_implied((uint32_t)cpu->x[0], name, at);
+  sdl_ticks_start();
+  for (int sub = 0; sub < SDL_SUBS; sub++)
+    if (flags & sdl_sub_flags[sub]) {
+      if (!sdl_counts[sub])
+        sdl_start(sub, name, at);
+      sdl_counts[sub]++;
+    }
+  cpu->x[0] = 0;
+}
+
+/* int SDL_Init(Uint32 flags): returns 0. */
+void rt_sdl_SDL_Init(guest_cpu *cpu, uint64_t at)
+{
+  sdl_init(cpu, "SDL_Init", at);
+}
+
+/* int SDL_InitSubSystem(Uint32 flags): the same as SDL_Init. */
+void rt_sdl_SDL_InitSubSystem(guest_cpu *cpu, uint64_t at)
+{
+  sdl_init(cpu, "SDL_InitSubSystem", at);
+}
+
+/* void SDL_QuitSubSystem(Uint32 flags): AUDIO, HAPTIC and SENSOR never run here, and SDL leaves a count of 0 alone, so
+ * they are ignored; but AUDIO implies EVENTS, as in SDL. */
+void rt_sdl_SDL_QuitSubSystem(guest_cpu *cpu, uint64_t at)
+{
+  uint32_t flags = (uint32_t)cpu->x[0];
+  if (flags & SDL_INIT_AUDIO_)
+    flags |= SDL_INIT_EVENTS_;
+  flags &= ~(SDL_INIT_AUDIO_ | SDL_INIT_HAPTIC_ | SDL_INIT_SENSOR_);
+  flags = sdl_implied(flags, "SDL_QuitSubSystem", at);
+  for (int sub = SDL_SUBS; sub-- > 0;)
+    if (flags & sdl_sub_flags[sub])
+      sdl_release(sub, 0, "SDL_QuitSubSystem", at);
+}
+
+/* Uint32 SDL_WasInit(Uint32 flags): the running subsystems among flags; 0 asks for all. */
+void rt_sdl_SDL_WasInit(guest_cpu *cpu, uint64_t at)
+{
+  const uint32_t flags = (uint32_t)cpu->x[0];
+  uint32_t running = 0;
+  (void)at;
+  for (int sub = 0; sub < SDL_SUBS; sub++)
+    if (sdl_counts[sub])
+      running |= sdl_sub_flags[sub];
+  cpu->x[0] = flags ? running & flags : running;
+}
+
+/* void SDL_Quit(void): ends every subsystem, whatever its count, and the ticks. */
+void rt_sdl_SDL_Quit(guest_cpu *cpu, uint64_t at)
+{
+  (void)cpu;
+  for (int sub = SDL_SUBS; sub-- > 0;)
+    sdl_release(sub, 1, "SDL_Quit", at);
+  sdl_ticking = 0;
 }
 
 /* const char *SDL_GetError(void): an empty guest string (no supported call fails: the failures stop). */
@@ -598,7 +1546,7 @@ void rt_sdl_SDL_GetError(guest_cpu *cpu, uint64_t at)
 void rt_sdl_SDL_CreateWindow(guest_cpu *cpu, uint64_t at)
 {
   const int32_t w = (int32_t)(uint32_t)cpu->x[3], h = (int32_t)(uint32_t)cpu->x[4];
-  if (!sdl_inited)
+  if (!sdl_counts[SDL_SUB_VIDEO])
     sdl_unsupported("SDL_CreateWindow", "a window before SDL_Init(SDL_INIT_VIDEO)", at);
   if (w != SDL_W || h != SDL_H) {
     char what[64];
@@ -1359,13 +2307,17 @@ void rt_sdl_SDL_RenderCopyEx(guest_cpu *cpu, uint64_t at)
 }
 
 /* void SDL_RenderPresent(SDL_Renderer *renderer): the framebuffer hook (026) with the screen's bytes, R, G, B, A for
- * each pixel, stride 5120. The screen keeps its pixels. A target texture still set stops. */
+ * each pixel, stride 5120. The screen keeps its pixels. A target texture still set stops. The virtual clock moves on by
+ * a frame. */
 void rt_sdl_SDL_RenderPresent(guest_cpu *cpu, uint64_t at)
 {
   sdl_renderer *r = sdl_get(cpu->x[0], SDL_K_RENDERER, "SDL_RenderPresent", at);
   if (r->target)
     sdl_unsupported("SDL_RenderPresent", "presenting while a texture is the render target", at);
   rt_nx_host_framebuffer(r->fb, SDL_STRIDE);
+#ifndef RT_SDL_HOST_CLOCK
+  sdl_clock += SDL_FRAME_NS;
+#endif
 }
 
 /* ---- Surfaces (036). SDL_Surface and SDL_PixelFormat are little-endian guest structs with libSDL2.a's layout. */

@@ -5,7 +5,8 @@
 # Another Makefile can include this one (tests/switch-ps3-emulator/sdlrender_frames does): sources are found from
 # this file's own folder, and the target is named after the folder make runs in.
 # SDLRENDER_PROGRAM=<name> (environment or make argument) picks the Switch program: sdlrender (034, the default),
-# sdlview (035) or sdlsurface (036). Each has its own title, APPID and CONTENTID, so all the packages can be installed.
+# sdlview (035), sdlsurface (036) or sdlinput (037). Each has its own title, APPID and CONTENTID, so all the
+# packages can be installed.
 # First runs tests/switch-host/xlat_<name>/generate.sh, which builds tests/switch/<name> with devkitA64 and devkitPro's
 # SDL2 portlib in the build folder and translates it into $(CURDIR)/build/gen/<name>.c: always in the folder make
 # runs in, never next to the sources, and never committed (it carries library data and build paths). Then builds
@@ -49,8 +50,11 @@ APPID		:=	HSDL00035
 else ifeq ($(strip $(SDLRENDER_PROGRAM)),sdlsurface)
 TITLE		:=	SDL2 surface test
 APPID		:=	HSDL00036
+else ifeq ($(strip $(SDLRENDER_PROGRAM)),sdlinput)
+TITLE		:=	SDL2 input test
+APPID		:=	HSDL00037
 else
-$(error "SDLRENDER_PROGRAM must be sdlrender, sdlview or sdlsurface, not '$(SDLRENDER_PROGRAM)'")
+$(error "SDLRENDER_PROGRAM must be sdlrender, sdlview, sdlsurface or sdlinput, not '$(SDLRENDER_PROGRAM)'")
 endif
 CONTENTID	:=	UP0001-$(APPID)_00-0000000000000000
 PROGRAM		:=	$(strip $(SDLRENDER_PROGRAM))
@@ -65,14 +69,14 @@ PROGRAM		:=	$(strip $(SDLRENDER_PROGRAM))
 TARGET		:=	$(notdir $(CURDIR))
 BUILD		:=	build
 # GEN is where generate.sh writes $(PROGRAM).c (and its build of the Switch program): under the folder make runs in.
-# translator/runtime, GEN, apps/breakout/source (frame.h, rgba.h) and tests/switch-host/xlat_sdlrender (frames.h, for
-# the test build) are on the include path only; they are never in SOURCES.
+# translator/runtime, GEN, apps/breakout/source (frame.h, rgba.h) and, for the test build, tests/switch-host's
+# xlat_sdlrender (frames.h) and xlat_sdlinput (input.h) are on the include path only; they are never in SOURCES.
 GEN		:=	$(CURDIR)/$(BUILD)/gen
 SOURCES		:=	$(SDLRENDER_DIR)/source $(SDLRENDER_REPO)/engine/src $(SDLRENDER_REPO)/engine/ps3
 SHADERS		:=	$(SDLRENDER_REPO)/apps/sprites/shaders
 INCLUDES	:=	$(SDLRENDER_DIR)/source $(SDLRENDER_REPO)/engine/include $(SDLRENDER_REPO)/engine/ps3 \
 			$(BREAKOUT_SRC) $(SDLRENDER_REPO)/translator/runtime $(GEN) \
-			$(SDLRENDER_REPO)/tests/switch-host/xlat_sdlrender
+			$(SDLRENDER_REPO)/tests/switch-host/xlat_sdlrender $(SDLRENDER_REPO)/tests/switch-host/xlat_sdlinput
 
 SDLRENDER_TEST_FRAMES ?=
 ifneq ($(strip $(SDLRENDER_TEST_FRAMES)),)

@@ -1,0 +1,185 @@
+the guest program:
+ok   before any init: SDL_WasInit(0) is 0 and SDL_NumJoysticks 8
+ok   TIMER and NOPARACHUTE: 0, and only TIMER runs
+ok   TIMER ends
+ok   VIDEO | GAMECONTROLLER: JOYSTICK and EVENTS run too, EVENTS with a count of 3
+ok   SDL_WasInit gives only the flags asked
+ok   starting GAMECONTROLLER queues 8 added events, which 0 to 7
+ok   then quitting GAMECONTROLLER: VIDEO keeps EVENTS (count 1) and polling works
+ok   then quitting VIDEO: nothing runs
+ok   JOYSTICK twice: counts 2 and 3
+ok   one quit: both still run
+ok   two quits: both ended
+ok   quitting JOYSTICK when it does not run: its count stays 0, EVENTS loses one
+ok   quitting EVENTS more often than it was named ends it under VIDEO
+ok   ending VIDEO then: no count goes below 0
+ok   quitting HAPTIC and SENSOR does nothing
+ok   quitting AUDIO takes 1 off EVENTS
+ok   quitting SDL_INIT_EVERYTHING ends what runs
+ok   GAMECONTROLLER twice: the added events come once
+ok   ended and started again: they come again
+ok   SDL_Quit ends all, whatever the counts
+ok   SDL_Init after SDL_Quit starts again
+ok   SDL_RenderPresent moves the virtual clock on by 16,666,667 ns
+ok   ending VIDEO destroys the window and its renderer; EVENTS, started by itself too, goes on
+ok   ending EVENTS empties the queue and forgets SDL_EventState's changes
+ok   ending GAMECONTROLLER closes every controller, whatever its count, and its joystick once
+ok   ending JOYSTICK closes every joystick, whatever its count
+ok   a joystick used after JOYSTICK ended stops
+ok   and after it started again
+ok   ending JOYSTICK under an open controller stops
+ok   taking off a count that does not end it does not
+ok   ending GAMECONTROLLER with a controller open ends both
+ok   SDL_GetTicks starts the ticks: 0 ms
+ok   999,999 ns is 0 ms
+ok   1,000,000 ns is 1 ms
+ok   SDL_GetTicks64 goes past 32 bits
+ok   SDL_GetTicks is its low 32 bits
+ok   SDL_Quit makes the next one start again
+ok   an init starts them too: 10 ms - 3 ms
+ok   SDL_QuitSubSystem does not
+ok   the counter at 625 ns is 12
+ok   and it reads the clock once
+ok   at 1,000 ns 19
+ok   at 1 s 19,200,000, the frequency
+ok   at 2^64 - 1 ns 354177486215223391: no overflow
+ok   the counter does not start the ticks
+ok   SDL_Delay(16) moves the clock on by 16 ms
+ok   SDL_Delay takes a Uint32: 0xffffffff is 4,294,967,295 ms
+ok   SDL_CONTROLLERDEVICEADDED's 56 bytes, which 0 to 7
+ok   the sentinel's, left in *event by the poll that gives 0
+ok   SDL_CONTROLLERAXISMOTION's
+ok   SDL_JOYAXISMOTION's
+ok   a negative value: 16 bits, two's complement
+ok   SDL_CONTROLLERBUTTONDOWN's
+ok   SDL_JOYBUTTONDOWN's
+ok   SDL_CONTROLLERBUTTONUP's
+ok   SDL_JOYBUTTONUP's
+ok   SDL_QUIT's
+ok   SDL_PushEvent gives 1 and stamps the program's event
+ok   and queues a copy of its 56 bytes
+ok   a controller's event comes before its joystick's, which was stamped first
+ok   an empty poll: one pump, the sentinel in *event
+ok   the next poll pumps again
+ok   one drain pumps once, and ends before an event pushed in its middle
+ok   the next drain gives it
+ok   SDL_PollEvent(NULL): 1, and takes nothing
+ok   SDL_PollEvent(NULL) at the sentinel: 0, and removes it
+ok   SDL_PumpEvents pumps and queues no sentinel
+ok   one SDL_QUIT at every pump while the platform asks for it
+ok   even with SDL_QUIT disabled
+ok   without VIDEO there is no SDL_QUIT
+ok   SDL_WaitEvent with an event queued: one pump, then the event
+ok   a poll after it meets the wait's sentinel: 0, no pump
+ok   a wait with a sentinel queued does not pump
+ok   a wait goes past a sentinel, removing it
+ok   a timeout of 0 is a poll
+ok   a timeout of 3 ms: 0 after 5 pumps and 3 delays of 1 ms
+ok   *event holds a sentinel, and the queue is empty
+ok   a wait over the end of the 32-bit ticks: 4 pumps
+ok   a clock that jumps past the end ends the wait
+ok   a NULL wait that times out leaves the sentinel
+ok   so a poll after it does not pump
+ok   a NULL wait with an event queued: 1, and takes nothing
+ok   SDL_WaitEvent waits until a button goes down, here at the 4th pump
+ok   65,535 events fit
+ok   the next push gives -1, its event stamped all the same
+ok   a full queue drops the sentinel; the events come in order, then 0
+ok   SDL_FlushEvent removes every event of one type
+ok   SDL_SYSWMEVENT, SDL_TEXTEDITING and SDL_TEXTINPUT start disabled
+ok   asking changes nothing
+ok   state 0: disabled and flushed
+ok   SDL_PushEvent does not look at it
+ok   state 0 again: flushes nothing
+ok   state 1: enabled; the old states 0, then 1
+ok   the added events come even when their type is disabled
+ok   SDL_JOYBUTTONDOWN disabled: no controller event either, but the state changes
+ok   the release has its own type
+ok   controller types disabled: the joystick's events come alone
+ok   SDL_JOYAXISMOTION disabled: the value and the rule's state change
+ok   SDL_JoystickEventState: asked 1, set to 0, asked 0
+ok   with all 8 types disabled a pump reads no pad
+ok   SDL_JoystickUpdate still does, without events
+ok   one enabled type is enough for a 1
+ok   and for the update
+ok   set to 1: all enabled
+ok   any other value comes back and changes nothing
+ok   the first change makes no event, but sets the value
+ok   409 more: nothing, and the value stays
+ok   410 more: an event with the initial value comes first
+ok   409 and then 410 from the kept value
+ok   409 less: nothing
+ok   410 less: both events
+ok   back to the value: nothing
+ok   after an event every change makes one
+ok   from 32767 to 8190: a first change again
+ok   and then 410 more
+ok   from 32767 to 8191: both events
+ok   from -32767 to -8190: a first change again
+ok   from -32767 to -8191: both events
+ok   a pad's -32768 is -32767
+ok   and gives -32767
+ok   from 32766 to 0: both events
+ok   only the second change can be a first again
+ok   a button held at the init: no event, reads 0, and no event on its release
+ok   a button pressed since then: the open's update makes its event
+ok   held over a close and a new open: reads 0, no event on the release
+ok   a stick held over a close starts again with its first change
+ok   a pad's axes are not read again at an init: the open sees the change
+ok   and its last ones outlive SDL_Quit: no change, so 0
+ok   opening one joystick updates that one only
+ok   the open's event comes first
+ok   opening an open one: the same handle, no update
+ok   a pump updates the newest joystick first
+ok   so does SDL_JoystickUpdate, a closed and opened one being the newest
+ok   opened twice, closed once: still open
+ok   closed twice: closed
+ok   opened again: a new handle, its own states 0
+ok   SDL_JoystickName
+ok   the instance id is the index; 4 axes, 28 buttons, 0 hats
+ok   a button or an axis out of range is 0, and so are the hook's other bits
+ok   each stick direction is its button from 16384 on, not at 16383, and makes no controller event
+ok   joystick button 0 down and up, through both APIs
+ok   joystick button 1 down and up, through both APIs
+ok   joystick button 2 down and up, through both APIs
+ok   joystick button 3 down and up, through both APIs
+ok   joystick button 4 down and up, through both APIs
+ok   joystick button 5 down and up, through both APIs
+ok   joystick button 6 down and up, through both APIs
+ok   joystick button 7 down and up, through both APIs
+ok   joystick button 8 down and up, through both APIs
+ok   joystick button 9 down and up, through both APIs
+ok   joystick button 10 down and up, through both APIs
+ok   joystick button 11 down and up, through both APIs
+ok   joystick button 12 down and up, through both APIs
+ok   joystick button 13 down and up, through both APIs
+ok   joystick button 14 down and up, through both APIs
+ok   joystick button 15 down and up, through both APIs
+ok   an update: the axes, then the buttons, each controller event before its joystick event
+ok   SDL_GameControllerGetAxis: axes 0 to 3 are the joystick's
+ok   SDL_GameControllerName
+ok   opening both again: the same handles
+ok   a close that would close a controller's joystick stops
+ok   opened twice, closed once: still open
+ok   closed twice: closed, and its joystick with it
+ok   a closed controller stops
+ok   a joystick the program opened too outlives the controller
+ok   buttons held over the new open: no events
+ok   without a controller there are joystick events only
+ok   the update inside SDL_GameControllerOpen comes before the controller counts as open
+ok   a pump after it does not
+ok   SDL_GameControllerFromInstanceID: the open controller, or NULL
+ok   an unplugged pad: the stick at 0 and every release
+ok   it stays attached, and an unplugged one can be opened
+ok   plugged in again with both held
+ok   event and joystick calls without their subsystem stop
+ok   controller calls with only JOYSTICK stop
+ok   SDL_IsGameController needs only JOYSTICK: 1 for 0 to 7, 0 for -1 and 8
+ok   a close and a GetAttached of NULL need no subsystem
+ok   an init of AUDIO, HAPTIC or SENSOR stops
+ok   an index out of range stops
+ok   a NULL handle and one of the other kind stop
+ok   and so does a close of one
+ok   pushing 0x600 to 0x606, SDL_SYSWMEVENT, the sentinel or a type above 0xffff stops
+ok   pushing NULL stops
+ok   disabling the sentinel stops, asking does not

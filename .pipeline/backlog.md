@@ -226,6 +226,15 @@ Findings deferred at ticket close, and questions for later tickets. Add the tick
 - SDL calls from two threads are not locked against each other.
 - Test the reuse of renderer handles past 1,024 destroys. Run the normal `sdlsurface` package once in RPCS3.
 
+## From 037
+- Next for SDL2: audio, files with `SDL_LoadBMP`, and a first SDL2 game.
+- Run the normal `sdlinput` package with a real pad, in RPCS3 or on a PS3: the pad, clock and delay hooks have only been
+  compiled and linked. Also see whether a button held while the PS button menu opens stays held.
+- Window events (shown, focus gained), which SDL queues at `SDL_CreateWindow`: a program that waits for one waits forever.
+- `SDL_AddTimer`, rumble, `SDL_JoystickGetHat`, controller mappings and GUIDs, `SDL_PeepEvents` and event filters, when a
+  game needs them.
+- With audio: `SDL_QuitSubSystem` ignores `SDL_INIT_AUDIO` today; give it a real count.
+
 ## Decided
 - 001 (decided at 003's close): the owner gives check results in the chat; the main session writes them into the
   ticket's report on its branch (the pull request stays open, so the ticket stays In review), and the close copies

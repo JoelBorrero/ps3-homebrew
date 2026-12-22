@@ -1,0 +1,233 @@
+before init: 8 joysticks, running 0x0
+joystick: running 0x4200, controllers 0 1 1 1 1 1 1 1 1 0
+joystick 6: "Switch Controller" attached 1 axes 4 buttons 28 hats 0
+after its quit: running 0x0
+a delay of 20 ms: ticks ok, ticks64 ok, counter ok at 19200000 Hz
+a wait of 3 ms: 0, *event 0x7f00
+event 0 user -1
+event 0 user -3
+user events were 1, then 0
+joystick events enabled: 1
+event 0 cdevice-added which 0
+event 0 cdevice-added which 1
+event 0 cdevice-added which 2
+event 0 cdevice-added which 3
+event 0 cdevice-added which 4
+event 0 cdevice-added which 5
+event 0 cdevice-added which 6
+event 0 cdevice-added which 7
+frame 1 hash 7f0be351d1a69a45
+frame 2 hash d955e6b36e60eac5
+event 2 cbutton-down which 0 button 1
+event 2 jbutton-down which 0 button 0
+event 3 cbutton-up which 0 button 1
+event 3 jbutton-up which 0 button 0
+event 4 cbutton-down which 0 button 0
+event 4 jbutton-down which 0 button 1
+event 5 cbutton-up which 0 button 0
+event 5 jbutton-up which 0 button 1
+event 6 cbutton-down which 0 button 3
+event 6 jbutton-down which 0 button 2
+event 7 cbutton-up which 0 button 3
+event 7 jbutton-up which 0 button 2
+event 8 cbutton-down which 0 button 2
+event 8 jbutton-down which 0 button 3
+event 9 cbutton-up which 0 button 2
+event 9 jbutton-up which 0 button 3
+event 10 cbutton-down which 0 button 7
+event 10 jbutton-down which 0 button 4
+event 11 cbutton-up which 0 button 7
+event 11 jbutton-up which 0 button 4
+event 12 cbutton-down which 0 button 8
+event 12 jbutton-down which 0 button 5
+event 13 cbutton-up which 0 button 8
+event 13 jbutton-up which 0 button 5
+event 14 cbutton-down which 0 button 9
+event 14 jbutton-down which 0 button 6
+event 15 cbutton-up which 0 button 9
+event 15 jbutton-up which 0 button 6
+event 16 cbutton-down which 0 button 10
+event 16 jbutton-down which 0 button 7
+event 17 cbutton-up which 0 button 10
+event 17 jbutton-up which 0 button 7
+event 18 caxis which 0 axis 4 value 32767
+event 18 jbutton-down which 0 button 8
+event 19 caxis which 0 axis 4 value 0
+event 19 jbutton-up which 0 button 8
+event 20 caxis which 0 axis 5 value 32767
+event 20 jbutton-down which 0 button 9
+event 21 caxis which 0 axis 5 value 0
+event 21 jbutton-up which 0 button 9
+event 22 cbutton-down which 0 button 6
+event 22 jbutton-down which 0 button 10
+event 23 cbutton-up which 0 button 6
+event 23 jbutton-up which 0 button 10
+event 24 cbutton-down which 0 button 4
+event 24 jbutton-down which 0 button 11
+event 25 cbutton-up which 0 button 4
+event 25 jbutton-up which 0 button 11
+event 26 cbutton-down which 0 button 13
+event 26 jbutton-down which 0 button 12
+event 27 cbutton-up which 0 button 13
+event 27 jbutton-up which 0 button 12
+event 28 cbutton-down which 0 button 11
+event 28 jbutton-down which 0 button 13
+event 29 cbutton-up which 0 button 11
+event 29 jbutton-up which 0 button 13
+frame 30 hash d47062c250f03565
+event 30 cbutton-down which 0 button 14
+event 30 jbutton-down which 0 button 14
+event 31 cbutton-up which 0 button 14
+event 31 jbutton-up which 0 button 14
+event 32 cbutton-down which 0 button 12
+event 32 jbutton-down which 0 button 15
+event 33 cbutton-up which 0 button 12
+event 33 jbutton-up which 0 button 15
+event 37 caxis which 0 axis 1 value -1400
+event 37 jaxis which 0 axis 1 value -1400
+event 37 caxis which 0 axis 1 value -2800
+event 37 jaxis which 0 axis 1 value -2800
+event 38 caxis which 0 axis 0 value 70
+event 38 jaxis which 0 axis 0 value 70
+event 38 caxis which 0 axis 0 value 630
+event 38 jaxis which 0 axis 0 value 630
+event 38 caxis which 0 axis 1 value -4200
+event 38 jaxis which 0 axis 1 value -4200
+event 39 caxis which 0 axis 0 value 1120
+event 39 jaxis which 0 axis 0 value 1120
+event 39 caxis which 0 axis 1 value -5600
+event 39 jaxis which 0 axis 1 value -5600
+event 40 caxis which 0 axis 0 value 1750
+event 40 jaxis which 0 axis 0 value 1750
+event 40 caxis which 0 axis 1 value -7000
+event 40 jaxis which 0 axis 1 value -7000
+event 41 caxis which 0 axis 0 value 2520
+event 41 jaxis which 0 axis 0 value 2520
+event 41 caxis which 0 axis 1 value -8400
+event 41 jaxis which 0 axis 1 value -8400
+event 42 caxis which 0 axis 0 value 3430
+event 42 jaxis which 0 axis 0 value 3430
+event 42 caxis which 0 axis 1 value -9800
+event 42 jaxis which 0 axis 1 value -9800
+event 43 caxis which 0 axis 0 value 4480
+event 43 jaxis which 0 axis 0 value 4480
+event 43 caxis which 0 axis 1 value -11200
+event 43 jaxis which 0 axis 1 value -11200
+event 44 caxis which 0 axis 0 value 5670
+event 44 jaxis which 0 axis 0 value 5670
+event 44 caxis which 0 axis 1 value -12600
+event 44 jaxis which 0 axis 1 value -12600
+event 45 cbutton-down which 1 button 1
+event 45 jbutton-down which 1 button 0
+event 45 caxis which 0 axis 0 value 7000
+event 45 jaxis which 0 axis 0 value 7000
+event 45 caxis which 0 axis 1 value -14000
+event 45 jaxis which 0 axis 1 value -14000
+event 46 caxis which 0 axis 0 value 8470
+event 46 jaxis which 0 axis 0 value 8470
+event 46 caxis which 0 axis 1 value -15400
+event 46 jaxis which 0 axis 1 value -15400
+event 47 caxis which 0 axis 0 value 10080
+event 47 jaxis which 0 axis 0 value 10080
+event 47 caxis which 0 axis 1 value -16800
+event 47 jaxis which 0 axis 1 value -16800
+event 47 jbutton-down which 0 button 17
+event 48 caxis which 0 axis 0 value 11830
+event 48 jaxis which 0 axis 0 value 11830
+event 48 caxis which 0 axis 1 value -18200
+event 48 jaxis which 0 axis 1 value -18200
+event 49 caxis which 0 axis 0 value 13720
+event 49 jaxis which 0 axis 0 value 13720
+event 49 caxis which 0 axis 1 value -19600
+event 49 jaxis which 0 axis 1 value -19600
+event 50 cbutton-up which 1 button 1
+event 50 jbutton-up which 1 button 0
+event 50 caxis which 0 axis 0 value 15750
+event 50 jaxis which 0 axis 0 value 15750
+event 50 caxis which 0 axis 1 value -21000
+event 50 jaxis which 0 axis 1 value -21000
+event 50 user 50
+event 52 caxis which 0 axis 0 value 20230
+event 52 jaxis which 0 axis 0 value 20230
+event 52 caxis which 0 axis 1 value -23800
+event 52 jaxis which 0 axis 1 value -23800
+event 52 jbutton-down which 0 button 18
+event 53 caxis which 0 axis 0 value 22680
+event 53 jaxis which 0 axis 0 value 22680
+event 53 caxis which 0 axis 1 value -25200
+event 53 jaxis which 0 axis 1 value -25200
+event 54 caxis which 0 axis 0 value 25270
+event 54 jaxis which 0 axis 0 value 25270
+event 54 caxis which 0 axis 1 value -26600
+event 54 jaxis which 0 axis 1 value -26600
+event 55 caxis which 0 axis 0 value 28000
+event 55 jaxis which 0 axis 0 value 28000
+event 55 caxis which 0 axis 1 value -28000
+event 55 jaxis which 0 axis 1 value -28000
+event 56 caxis which 0 axis 0 value 30870
+event 56 jaxis which 0 axis 0 value 30870
+event 56 caxis which 0 axis 1 value -29400
+event 56 jaxis which 0 axis 1 value -29400
+event 57 caxis which 0 axis 0 value 0
+event 57 jaxis which 0 axis 0 value 0
+event 57 caxis which 0 axis 1 value 0
+event 57 jaxis which 0 axis 1 value 0
+event 57 jbutton-up which 0 button 17
+event 57 jbutton-up which 0 button 18
+frame 60 hash 023883d03f327dd5
+event 60 jbutton-down which 0 button 22
+event 62 caxis which 0 axis 2 value 32767
+event 62 jaxis which 0 axis 2 value 32767
+event 62 caxis which 0 axis 2 value -32767
+event 62 jaxis which 0 axis 2 value -32767
+event 62 jbutton-down which 0 button 20
+event 62 jbutton-up which 0 button 22
+event 63 caxis which 1 axis 0 value -12000
+event 63 jaxis which 1 axis 0 value -12000
+event 63 caxis which 1 axis 0 value 0
+event 63 jaxis which 1 axis 0 value 0
+event 64 caxis which 0 axis 2 value 0
+event 64 jaxis which 0 axis 2 value 0
+event 64 jbutton-up which 0 button 20
+event 64 jbutton-down which 0 button 23
+event 66 caxis which 0 axis 3 value 32767
+event 66 jaxis which 0 axis 3 value 32767
+event 66 caxis which 0 axis 3 value -32767
+event 66 jaxis which 0 axis 3 value -32767
+event 66 jbutton-down which 0 button 21
+event 66 jbutton-up which 0 button 23
+event 68 caxis which 0 axis 2 value 20000
+event 68 jaxis which 0 axis 2 value 20000
+event 68 caxis which 0 axis 3 value -20000
+event 68 jaxis which 0 axis 3 value -20000
+event 68 jbutton-down which 0 button 22
+event 70 caxis which 0 axis 2 value 0
+event 70 jaxis which 0 axis 2 value 0
+event 70 caxis which 0 axis 3 value 0
+event 70 jaxis which 0 axis 3 value 0
+event 70 jbutton-up which 0 button 21
+event 70 jbutton-up which 0 button 22
+event 74 cbutton-down which 1 button 0
+event 74 jbutton-down which 1 button 1
+event 74 caxis which 1 axis 4 value 32767
+event 74 jbutton-down which 1 button 8
+event 74 jbutton-down which 1 button 23
+event 85 caxis which 1 axis 3 value 25000
+event 85 jaxis which 1 axis 3 value 25000
+event 85 caxis which 1 axis 3 value 0
+event 85 jaxis which 1 axis 3 value 0
+event 85 cbutton-up which 1 button 0
+event 85 jbutton-up which 1 button 1
+event 85 caxis which 1 axis 4 value 0
+event 85 jbutton-up which 1 button 8
+event 85 jbutton-up which 1 button 23
+event 100 cbutton-down which 0 button 6
+event 100 jbutton-down which 0 button 10
+event 100 user 100
+frame 120 hash 0a67de5d816c35c5
+event 120 quit
+controller 0: "Switch Controller" attached 1, found by its id 1
+closed: found by its id 0
+without controllers: running 0x4021
+after SDL_Quit: running 0x0
+frames 120
