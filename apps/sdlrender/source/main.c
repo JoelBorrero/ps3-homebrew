@@ -1,19 +1,27 @@
-/* SDL2 render test (tickets 034 to 036; docs/sdlrender.md): tests/switch/sdlrender, or with SDLRENDER_PROGRAM
- * tests/switch/sdlview or tests/switch/sdlsurface, is an SDL2 program built with devkitA64 and devkitPro's SDL2
+/* SDL2 render test (tickets 034 to 037; docs/sdlrender.md): tests/switch/sdlrender, or with SDLRENDER_PROGRAM
+ * tests/switch/sdlview, sdlsurface or sdlinput, is an SDL2 program built with devkitA64 and devkitPro's SDL2
  * portlib. Translated to C by translator/recomp.py while the program is built (guest.c), it runs as a PSL1GHT program.
  * Its SDL calls go to the runtime's wrappers (translator/runtime/sdl.c), whose software renderer hands each
  * SDL_RenderPresent's 1280x720 picture to the framebuffer hook here. The hook converts it to A8R8G8B8 and draws it
  * over the whole screen with the RSX, with Switch Breakout's frame upload (apps/breakout/source/frame.c and rgba.c,
  * shared by file name in the Makefile). video_flip waits for the previous flip, so the program shows one picture per
- * display frame. The program draws 120 frames and quits.
+ * display frame. The program draws 120 frames and quits; sdlinput runs until the XMB asks it to quit.
+ *
+ * The other hooks (037; guest.h) serve SDL's events, pads and time:
+ * - rt_nx_host_running, at every pump: polls the sysutil callback; 0 once the XMB asks the program to quit;
+ * - rt_sdl_host_pad: pads 0 to 6, converted by padmap.h; the 8th is never plugged in;
+ * - rt_sdl_host_ns and rt_sdl_host_delay: the time base in nanoseconds, and sysUsleep;
+ * - rt_nx_host_buttons, _present and _exit, which no program here needs: nothing.
  *
  * SDLRENDER_TEST_FRAMES=<n> (the emulator lane's test build, n = 120) also prints "frame <n> hash <FNV-1a 64>" at
  * tests/switch-host/xlat_sdlrender/frames.h's checkpoints, over the picture's bytes before conversion, and
  * "frames <n>" at exit, exactly as the switch-host test does, so the two lanes' expected outputs are the same file.
- * The normal build prints "sdlrender: done after <n> frames" at exit instead. The guest's own output (what the program
- * prints) goes to stdout, the TTY, in both.
- * Byte order: the picture's bytes go to frame.c as they are (R, G, B, A); texels are the PPU's own big-endian
- * values, which the RSX reads. */
+ * It takes the pads and the quit request from tests/switch-host/xlat_sdlinput/input.h's script and the time from
+ * sdl.c's virtual clock, so its events are the switch-host test's too. The normal build prints "sdlrender: done after
+ * <n> frames" at exit instead. The guest's own output (what the program prints) goes to stdout, the TTY, in both.
+ *
+ * Byte order: the picture's bytes go to frame.c as they are (R, G, B, A); texels are the PPU's own big-endian values,
+ * which the RSX reads. */
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -21,16 +29,24 @@
 /* PSL1GHT's headers write inline assembly with the GNU keyword asm, which -std=c11 (needed by guest.h) does not
  * have; __asm__ means the same in every mode. */
 #define asm __asm__
+#include <io/pad.h>
+#include <ppu-asm.h>
 #include <sys/process.h>
+#include <sys/systime.h>
 #include <sysutil/sysutil.h>
 #undef asm
 
 #include "frame.h" /* apps/breakout/source/frame.h */
-#include "guest.h" /* translator/runtime/guest.h: the framebuffer hook (the runtime is in guest.c) */
+#include "guest.h" /* translator/runtime/guest.h: the host hooks (the runtime is in guest.c) */
 #include "video.h" /* engine/ps3/video.h */
 #ifdef SDLRENDER_TEST_FRAMES
 #include "frames.h" /* tests/switch-host/xlat_sdlrender/frames.h */
+#include "input.h"  /* tests/switch-host/xlat_sdlinput/input.h */
+#else
+#include "padmap.h"
 #endif
+
+#define PADS 7
 
 SYS_PROCESS_PARAM(1001, 0x100000)
 
@@ -39,12 +55,75 @@ int sdlrender_guest_main(void);
 
 static int video_ready; /* video is set up and not yet finished: frames may be drawn */
 static uint32_t frames; /* SDL_RenderPresent calls */
+static int running = 1; /* 0 once the XMB asks the program to quit */
 
 static void sysutil_callback(u64 status, u64 param, void *usrdata) {
-  (void)status;
   (void)param;
   (void)usrdata;
+  if (status == SYSUTIL_EXIT_GAME) running = 0;
 }
+
+int rt_nx_host_running(void) {
+  sysUtilCheckCallback();
+#ifdef SDLRENDER_TEST_FRAMES
+  if (!sdlinput_script_running(frames)) return 0;
+#endif
+  return running;
+}
+
+uint64_t rt_nx_host_buttons(void) {
+  return 0;
+}
+
+void rt_nx_host_present(void) {
+}
+
+void rt_nx_host_exit(void) {
+}
+
+#ifdef SDLRENDER_TEST_FRAMES
+int rt_sdl_host_pad(int index, rt_sdl_pad *pad) {
+  return sdlinput_script_pad(frames, index, pad);
+}
+#else
+/* Each pad's last data: PSL1GHT reports length 0 when nothing changed since the last read. */
+static padmap_raw pad_raw[PADS];
+
+int rt_sdl_host_pad(int index, rt_sdl_pad *pad) {
+  padInfo info;
+  padData data;
+  if (index >= PADS || ioPadGetInfo(&info) != 0) return 0;
+  if (!info.status[index]) {
+    pad_raw[index] = PADMAP_REST;
+    return 0;
+  }
+  if (ioPadGetData((u32)index, &data) == 0 && data.len > 0)
+    pad_raw[index] = (padmap_raw){(uint8_t)data.button[2], (uint8_t)data.button[3], (uint8_t)data.ANA_L_H,
+                                  (uint8_t)data.ANA_L_V,   (uint8_t)data.ANA_R_H,   (uint8_t)data.ANA_R_V};
+  padmap_convert(&pad_raw[index], pad);
+  return 1;
+}
+
+/* The time base in nanoseconds, in two parts: ticks * 10^9 would pass 64 bits after 4 minutes. */
+uint64_t rt_sdl_host_ns(void) {
+  const uint64_t freq = sysGetTimebaseFrequency();
+#define asm __asm__
+  const uint64_t ticks = __gettime();
+#undef asm
+  return ticks / freq * 1000000000u + ticks % freq * 1000000000u / freq;
+}
+
+/* In pieces of 100 ms, so that the system gets its callback during a long delay. A piece also fits sysUsleep's 32 bits
+ * of microseconds. */
+void rt_sdl_host_delay(uint32_t ms) {
+  while (ms) {
+    const uint32_t piece = ms < 100 ? ms : 100;
+    sysUsleep(piece * 1000);
+    ms -= piece;
+    if (ms) sysUtilCheckCallback();
+  }
+}
+#endif
 
 void rt_nx_host_framebuffer(const uint8_t *rgba, uint32_t stride) {
   sysUtilCheckCallback();
@@ -79,6 +158,7 @@ static void done(void) {
     video_finish();
   }
   sysUtilUnregisterCallback(0);
+  ioPadEnd();
 }
 
 int main(void) {
@@ -87,6 +167,10 @@ int main(void) {
     sysProcessExit(1);
   }
   video_ready = 1;
+  ioPadInit(PADS);
+#ifndef SDLRENDER_TEST_FRAMES
+  for (int i = 0; i < PADS; i++) pad_raw[i] = PADMAP_REST;
+#endif
   sysUtilRegisterCallback(0, sysutil_callback, NULL);
   if (atexit(done) != 0) {
     printf("sdlrender: error atexit failed\n");

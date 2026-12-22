@@ -1,0 +1,23 @@
+ok   SELECT is -, button 11
+ok   L3 is the left stick, button 4
+ok   R3 is the right stick, button 5
+ok   START is +, button 10
+ok   up is button 13
+ok   right is button 14
+ok   down is button 15
+ok   left is button 12
+ok   L2 is ZL, button 8
+ok   R2 is ZR, button 9
+ok   L1 is L, button 6
+ok   R1 is R, button 7
+ok   Triangle is X, button 2
+ok   Circle is A, button 0
+ok   Cross is B, button 1
+ok   Square is Y, button 3
+ok   a pad at rest: no button
+ok   all buttons at once
+ok   a stick's ends: -32767 and 32767
+ok   the dead zone, 104 to 152, with the centre: 0
+ok   just outside it: -294 and 294
+ok   in between: 64 is -12582, 200 is 15269
+ok   axes 0 to 3 are left x, left y, right x, right y; down stays positive
