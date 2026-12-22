@@ -4,8 +4,8 @@
 #   make clean
 # Another Makefile can include this one (tests/switch-ps3-emulator/sdlrender_frames does): sources are found from
 # this file's own folder, and the target is named after the folder make runs in.
-# SDLRENDER_PROGRAM=<name> (environment or make argument) picks the Switch program: sdlrender (034, the default) or
-# sdlview (035). Each has its own title, APPID and CONTENTID, so both packages can be installed.
+# SDLRENDER_PROGRAM=<name> (environment or make argument) picks the Switch program: sdlrender (034, the default),
+# sdlview (035) or sdlsurface (036). Each has its own title, APPID and CONTENTID, so all the packages can be installed.
 # First runs tests/switch-host/xlat_<name>/generate.sh, which builds tests/switch/<name> with devkitA64 and devkitPro's
 # SDL2 portlib in the build folder and translates it into $(CURDIR)/build/gen/<name>.c: always in the folder make
 # runs in, never next to the sources, and never committed (it carries library data and build paths). Then builds
@@ -46,8 +46,11 @@ APPID		:=	HSDL00034
 else ifeq ($(strip $(SDLRENDER_PROGRAM)),sdlview)
 TITLE		:=	SDL2 view test
 APPID		:=	HSDL00035
+else ifeq ($(strip $(SDLRENDER_PROGRAM)),sdlsurface)
+TITLE		:=	SDL2 surface test
+APPID		:=	HSDL00036
 else
-$(error "SDLRENDER_PROGRAM must be sdlrender or sdlview, not '$(SDLRENDER_PROGRAM)'")
+$(error "SDLRENDER_PROGRAM must be sdlrender, sdlview or sdlsurface, not '$(SDLRENDER_PROGRAM)'")
 endif
 CONTENTID	:=	UP0001-$(APPID)_00-0000000000000000
 PROGRAM		:=	$(strip $(SDLRENDER_PROGRAM))

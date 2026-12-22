@@ -1,13 +1,14 @@
 # SDL2 render test
 
-Written by ticket 034; ticket 035 added a second program, `sdlview` (see "The view test program").
+Written by ticket 034; ticket 035 added a second program, `sdlview` (see "The view test program"), and ticket 036 a
+third, `sdlsurface` (see "The surface test program").
 `tests/switch/sdlrender` is an SDL2 program written for this project. It is built with devkitA64 and devkitPro's SDL2
 portlib, translated to C by `translator/recomp.py`, and runs on the PS3 as a PSL1GHT program, "SDL2 render test"
 (`HSDL00034`). SDL2's own code is never translated: the program's SDL calls go to the runtime's wrappers
 (`translator/runtime/sdl.c`), whose software renderer draws each frame into a 1280x720 RGBA buffer. The PS3 side
 converts each frame and shows it with the RSX, as Switch Breakout does ([breakout.md](breakout.md)). The wrappers and
-the renderer's rules are in [translator.md](translator.md), "SDL2 video and render (034)" and "SDL2 render part 2
-(035)".
+the renderer's rules are in [translator.md](translator.md), "SDL2 video and render (034)", "SDL2 render part 2
+(035)" and "SDL2 surfaces (036)".
 
 ## The test program
 
@@ -46,6 +47,23 @@ Some `int` arguments reach SDL in registers whose upper halves are not clean. At
 while it is the render target. The same app builds it, as "SDL2 view test" (`HSDL00035`), with
 `SDLRENDER_PROGRAM=sdlview`.
 
+## The surface test program
+
+`tests/switch/sdlsurface/source/main.c` (ticket 036) calls the 14 functions of "SDL2 surfaces (036)". It checks the
+offsets of `SDL_Surface` and `SDL_PixelFormat` when it is compiled, and prints the public fields of an `ARGB8888` and an
+XRGB8888 surface and of their formats, a clipped blit's rect and a lock count. Each of its 120 frames, animated only by
+the frame number, has:
+- a 320x180 XRGB8888 canvas filled again, then drawn on with blits: a gradient picture written through `pixels`,
+  blended, tinted, more and more see-through and partly off each side; and balls with a colour key, one from ABGR8888
+  and one from XBGR8888;
+- a ticker that scrolls by a blit onto itself;
+- textures made from the canvas, the picture, both balls and a label made for that frame only, copied to the screen and
+  destroyed.
+
+Some arguments reach SDL in registers whose upper bits are not clean. It is built with `-fno-tree-vectorize`: GCC's
+vectoriser scales a rect's two sides with `ADD` and `SHL` (vector, `2S`), which the translator does not support. The same app
+builds it, as "SDL2 surface test" (`HSDL00036`), with `SDLRENDER_PROGRAM=sdlsurface`.
+
 ## Build
 
 Needs the PS3 SDK (`ps3dev-opt` at `/opt`) and devkitPro with the SDL2 portlib (the `devkitpro-opt` volume at
@@ -63,15 +81,16 @@ docker run --rm --pull=never --platform linux/amd64 -v ps3dev-opt:/opt \
     make -C /var/tmp/sdlrender pkg    # sdlrender.pkg and sdlrender.gnpdrm.pkg ("SDL2 render test", HSDL00034)'
 ```
 
-`make -C <folder> pkg SDLRENDER_PROGRAM=sdlview` builds the view test program instead. The default is `sdlrender`, and
-any other name stops the build. The objects are not rebuilt when it changes: use another folder, or run `make clean`
-first. Each program has its own title, `APPID` and `CONTENTID`, so both packages can be installed.
+`make -C <folder> pkg SDLRENDER_PROGRAM=sdlview` builds the view test program instead, and `=sdlsurface` the surface
+test program. The default is `sdlrender`, and any other name stops the build. The objects are not rebuilt when it
+changes: use another folder, or run `make clean` first. Each program has its own title, `APPID` and `CONTENTID`, so all
+three packages can be installed.
 
 The package is named after the folder make runs in. `make` alone gives the SELF; `make clean` removes `build/` and
 every output. Without devkitA64 at `DEVKITPRO` the build stops with `sdlrender: no devkitA64 at <path>: ...`.
 
-What the build does (`apps/sdlrender/Makefile`), with `sdlrender` as the program (`sdlview` has the same steps under its
-own name):
+What the build does (`apps/sdlrender/Makefile`), with `sdlrender` as the program (the other two have the same steps
+under their own names):
 1. Runs `tests/switch-host/xlat_sdlrender/generate.sh` into `$(CURDIR)/build/gen`: it copies `tests/switch/sdlrender`
    to `build/gen/src`, builds it with devkitA64, copies the ELF and map to `build/gen/sdlrender.elf` and
    `build/gen/sdlrender.map`, checks that `recomp.py --stats` reports `unsupported: 0` and translates it with
@@ -94,12 +113,14 @@ at `tests/switch-host/xlat_sdlrender/frames.h`'s checkpoints (frames 1, 2, 30, 6
 before conversion) and `frames <n>` at exit, as the switch-host test does. The `switch-ps3-emulator` lane builds it
 from `tests/switch-ps3-emulator/sdlrender_frames/Makefile`; its expected file is the same file as
 `tests/switch-host/xlat_sdlrender.expected`. `tests/switch-ps3-emulator/sdlview_frames` does the same for `sdlview`,
-against the same file as `tests/switch-host/xlat_sdlview.expected`.
+against the same file as `tests/switch-host/xlat_sdlview.expected`, and `sdlsurface_frames` for `sdlsurface`.
 
 ## Looking at it
 
-Optional, not a lane: install `sdlrender.pkg` in RPCS3 on the Mac (File, Install Packages/Raps/Edats) and boot it.
-The picture shows a scaled gradient texture with a small square moving across it, a blended texture sliding down,
-blended rectangles and a yellow strip at the bottom, all under a blue tint that thickens over the 120 frames. The view
-test program shows turning textures, thin lines and outlines, and a white frame around the middle 960 columns, with a
-darker bar at each side.
+Optional, not a lane: install `sdlrender.pkg` in RPCS3 on the Mac (File, Install Packages/Raps/Edats) and boot it. The
+picture shows a scaled gradient texture with a small square moving across it, a blended texture sliding down, blended
+rectangles and a yellow strip at the bottom, all under a blue tint that thickens over the 120 frames. The view test
+program shows turning textures, thin lines and outlines, and a white frame around the middle 960 columns, with a darker
+bar at each side. The surface test program shows a large green canvas with coloured pillars, gradient discs, orange and
+light blue balls (the blue ones with magenta corners, where the X byte is not the key's) and a scrolling strip, and
+beside it the disc and the balls again, with no magenta.

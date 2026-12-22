@@ -1,5 +1,5 @@
-/* sdl.c: SDL2 by symbol, video and render (tickets 034 and 035; docs/translator.md, "SDL2 video and render (034)" and
- * "SDL2 render part 2 (035)").
+/* sdl.c: SDL2 by symbol: video, render and surfaces (tickets 034 to 036; docs/translator.md, "SDL2 video and render
+ * (034)", "SDL2 render part 2 (035)" and "SDL2 surfaces (036)").
  * Included at the end of runtime.c, after nx.c, so it shares their includes and static helpers (c_alloc, c_ptr,
  * c_release, rt_fatal) and the framebuffer hook; it has no includes of its own.
  *
@@ -13,14 +13,16 @@
  * Arguments: the caller leaves the bits above a parameter's C type undefined, so each one is masked to its type:
  * Uint8 is (uint8_t)x[n], int and enums (int32_t)(uint32_t)x[n], Uint32 (uint32_t)x[n]; pointers are the whole
  * register. A double is all of v[n][0], a float its low 32 bits. Guest structs (SDL_Rect: 4 ints, SDL_Point: 2) are
- * read field by field with g_ld32, little-endian, as int32_t.
+ * read field by field with g_ld32, little-endian, as int32_t. SDL_Surface and SDL_PixelFormat (036) are guest structs
+ * too, which the program reads directly.
  *
  * Handles: SDL_Window, SDL_Renderer and SDL_Texture pointers are guest addresses of small zeroed guest heap blocks
  * (the guest never reads them: the types are opaque). The host state for each sits in a table keyed by that address.
- * The blocks are never freed and a destroyed handle stays in the table, marked destroyed, so a later handle never
- * reuses its address. A wrong or destroyed handle, and any unsupported argument, stops the program (exit 3) with
- * "recomp: SDL_<name>: ...": never a silent wrong picture. Real SDL returns an error code there instead; this is a
- * documented deviation. */
+ * A destroyed handle stays in the table, marked destroyed, until SDL_REUSE_AFTER more of its kind were destroyed; then
+ * its entry, block and address serve a new object (036), so making and destroying objects forever uses bounded memory.
+ * The guest's free or realloc of any block made here stops (libc.c, c_own). A wrong or destroyed handle, and any
+ * unsupported argument, stops the program (exit 3) with "recomp: SDL_<name>: ...": never a silent wrong picture. Real
+ * SDL returns an error code there instead; this is a documented deviation. */
 
 #define SDL_W 1280
 #define SDL_H 720
@@ -30,6 +32,8 @@
 #define SDL_RENDERER_FLAGS_ 0xfu /* SOFTWARE | ACCELERATED | PRESENTVSYNC | TARGETTEXTURE */
 #define SDL_FORMAT_ARGB8888 0x16362004u
 #define SDL_FORMAT_ABGR8888 0x16762004u
+#define SDL_FORMAT_XRGB8888 0x16161804u
+#define SDL_FORMAT_XBGR8888 0x16561804u
 #define SDL_ACCESS_STATIC 0
 #define SDL_ACCESS_STREAMING 1
 #define SDL_ACCESS_TARGET 2
@@ -37,19 +41,32 @@
 #define SDL_BLEND_BLEND 1
 #define SDL_TEXTURE_MAX 4096 /* the largest texture side accepted */
 #define SDL_HANDLE_SIZE 16   /* the guest block behind a handle */
+#define SDL_REUSE_AFTER 1024 /* a destroyed handle rests until this many more of its kind were destroyed */
+#define SDL_SURFACE_SIZE 96  /* sizeof(SDL_Surface), the guest block behind a surface */
+#define SDL_FORMAT_SIZE 56   /* sizeof(SDL_PixelFormat) */
+#define SDL_SURFACE_MAX 16384 /* the largest surface side accepted */
+#define SDL_SIMD_ALIGNED_ 8u /* the one surface flag set, as on a Switch */
 #define SDL_EDGE_MAX (INT64_C(1) << 30) /* the furthest pixel edge accepted */
 #define SDL_LINE_MAX 16384   /* the furthest line coordinate accepted */
 #define SDL_ANGLE_MAX 1e12   /* the largest angle accepted, in degrees */
 
-enum { SDL_K_WINDOW = 1, SDL_K_RENDERER, SDL_K_TEXTURE };
-static const char *const sdl_kind_names[] = {"", "window", "renderer", "texture"};
+enum { SDL_K_WINDOW = 1, SDL_K_RENDERER, SDL_K_TEXTURE, SDL_K_SURFACE, SDL_KINDS };
+static const char *const sdl_kind_names[] = {"", "window", "renderer", "texture", "surface"};
 
 typedef struct {
   uint64_t addr; /* the guest handle */
   int kind;
-  int dead;      /* destroyed: the address stays taken */
+  int dead;      /* destroyed, and not reused yet */
   void *obj;     /* the host state; NULL once destroyed */
+  uint32_t next; /* while dead: the one of its kind destroyed next, as an index + 1, or 0 */
 } sdl_handle;
+
+/* The destroyed handles of a kind, oldest first, linked through next. Indexes + 1 into sdl_handles (0: none), never
+ * pointers: the table moves when it grows. */
+typedef struct {
+  uint32_t head, tail;
+  size_t count;
+} sdl_queue;
 
 typedef struct {
   uint64_t renderer; /* its live renderer's handle, or 0 */
@@ -87,13 +104,45 @@ typedef struct {
   int blend;
   uint8_t mod;              /* the alpha mod */
   uint8_t cmod[3];          /* the colour mods, R, G, B */
+  uint8_t opaque;           /* 255 for the X formats, whose alpha is 255 whatever rgba holds; else 0 */
   uint8_t *rgba;            /* host copy: w x h, R, G, B, A */
   uint64_t buf;             /* streaming: the guest buffer LockTexture hands out (w * h * 4 bytes), else 0 */
   int locked, lx, ly, lw, lh; /* the locked rect */
 } sdl_texture;
 
+/* A pixel format, 4 bytes a pixel in guest memory: R, G and B at these offsets, A (or the unused X) at 3. */
+typedef struct {
+  uint32_t format;
+  uint8_t r, g, b;
+  uint8_t alpha;   /* whether byte 3 is alpha */
+  uint64_t addr;   /* its guest SDL_PixelFormat, made on first use and never freed; or 0 */
+  uint32_t live;   /* the live surfaces with this format */
+} sdl_format;
+
+static sdl_format sdl_formats[] = {{SDL_FORMAT_ARGB8888, 2, 1, 0, 1, 0, 0},
+                                   {SDL_FORMAT_ABGR8888, 0, 1, 2, 1, 0, 0},
+                                   {SDL_FORMAT_XRGB8888, 2, 1, 0, 0, 0, 0},
+                                   {SDL_FORMAT_XBGR8888, 0, 1, 2, 0, 0, 0}};
+#define SDL_NFORMATS (sizeof sdl_formats / sizeof sdl_formats[0])
+
+/* What the runtime keeps about a surface; the guest's SDL_Surface must agree with the first four (sdl_get_surface). The
+ * pixels exist only in guest memory. */
+typedef struct {
+  sdl_format *f;
+  int32_t w, h;
+  uint64_t pixels; /* w * h * 4 bytes of guest heap, or 0 when a side is 0 */
+  int blend;
+  uint8_t mod;     /* the alpha mod */
+  uint8_t cmod[3]; /* the colour mods, R, G, B */
+  int keyed;       /* whether the colour key applies */
+  uint32_t key;
+} sdl_surface;
+
 static sdl_handle *sdl_handles;
 static size_t sdl_nhandles, sdl_caphandles;
+static uint32_t *sdl_hash;   /* address to entry index + 1, 0 for empty: open addressing, 2^sdl_hash_bits slots */
+static unsigned sdl_hash_bits;
+static sdl_queue sdl_dead[SDL_KINDS];
 static int sdl_inited;
 static uint64_t sdl_error_str; /* the guest's empty error string, made once */
 
@@ -113,46 +162,101 @@ static void *sdl_host_alloc(size_t n, const char *name, uint64_t at)
   return p;
 }
 
-/* A zeroed guest heap block of n bytes, never freed by the handle code. */
+/* A zeroed guest heap block of n bytes, marked as the runtime's: the guest cannot free it. */
 static uint64_t sdl_guest_alloc(uint64_t n, const char *name, uint64_t at)
 {
   uint64_t a = c_alloc(n, at);
   if (!a) {
-    fprintf(stderr, "recomp: %s: out of guest heap (call at 0x%llx)\n", name, (unsigned long long)at);
+    fprintf(stderr, "recomp: %s: out of guest heap for %llu bytes (call at 0x%llx)\n", name, (unsigned long long)n,
+            (unsigned long long)at);
     rt_fatal();
   }
+  c_own(a);
   memset(c_ptr(a, n, at), 0, (size_t)n);
   return a;
 }
 
-/* A new handle of a kind for obj. */
-static uint64_t sdl_new_handle(int kind, void *obj, const char *name, uint64_t at)
+/* The slot of an address in sdl_hash: its entry's, or the empty one where it would go. Addresses are 16-byte aligned
+ * and never leave the table, so there is no removal. */
+static size_t sdl_slot(uint64_t addr)
 {
-  if (sdl_nhandles == sdl_caphandles) {
-    size_t cap = sdl_caphandles ? sdl_caphandles * 2 : 16;
-    sdl_handle *h = realloc(sdl_handles, cap * sizeof *h);
-    if (!h) {
-      fprintf(stderr, "recomp: %s: out of host memory (call at 0x%llx)\n", name, (unsigned long long)at);
-      rt_fatal();
-    }
-    sdl_handles = h;
-    sdl_caphandles = cap;
-  }
-  const uint64_t addr = sdl_guest_alloc(SDL_HANDLE_SIZE, name, at);
-  sdl_handles[sdl_nhandles].addr = addr;
-  sdl_handles[sdl_nhandles].kind = kind;
-  sdl_handles[sdl_nhandles].dead = 0;
-  sdl_handles[sdl_nhandles].obj = obj;
-  sdl_nhandles++;
-  return addr;
+  const size_t mask = ((size_t)1 << sdl_hash_bits) - 1;
+  size_t i = (size_t)(((addr >> 4) * UINT64_C(0x9e3779b97f4a7c15)) >> (64 - sdl_hash_bits));
+  while (sdl_hash[i] && sdl_handles[sdl_hash[i] - 1].addr != addr)
+    i = (i + 1) & mask;
+  return i;
 }
 
+/* Room for one more entry: the table doubles when full, and the hash table with it, so it is at most half full. */
+static void sdl_grow(const char *name, uint64_t at)
+{
+  if (sdl_nhandles < sdl_caphandles)
+    return;
+  const unsigned bits = sdl_caphandles ? sdl_hash_bits + 1 : 5;
+  const size_t cap = (size_t)1 << (bits - 1);
+  sdl_handle *h = realloc(sdl_handles, cap * sizeof *h);
+  if (!h) {
+    fprintf(stderr, "recomp: %s: out of host memory (call at 0x%llx)\n", name, (unsigned long long)at);
+    rt_fatal();
+  }
+  sdl_handles = h;
+  sdl_caphandles = cap;
+  free(sdl_hash);
+  sdl_hash = sdl_host_alloc(((size_t)1 << bits) * sizeof *sdl_hash, name, at);
+  sdl_hash_bits = bits;
+  for (size_t i = 0; i < sdl_nhandles; i++)
+    sdl_hash[sdl_slot(sdl_handles[i].addr)] = (uint32_t)(i + 1);
+}
+
+/* A new handle of a kind for obj: the oldest destroyed one of that kind once it has rested, its block zeroed, else a
+ * new entry with a new block. */
+static uint64_t sdl_new_handle(int kind, void *obj, const char *name, uint64_t at)
+{
+  const uint64_t size = kind == SDL_K_SURFACE ? SDL_SURFACE_SIZE : SDL_HANDLE_SIZE;
+  sdl_queue *q = &sdl_dead[kind];
+  sdl_handle *h;
+  if (q->count > SDL_REUSE_AFTER) {
+    h = &sdl_handles[q->head - 1];
+    q->head = h->next;
+    q->count--;
+    memset(c_ptr(h->addr, size, at), 0, (size_t)size);
+  } else {
+    sdl_grow(name, at);
+    const uint64_t addr = sdl_guest_alloc(size, name, at);
+    const size_t slot = sdl_slot(addr);
+    h = &sdl_handles[sdl_nhandles++];
+    h->addr = addr;
+    sdl_hash[slot] = (uint32_t)sdl_nhandles;
+  }
+  h->kind = kind;
+  h->dead = 0;
+  h->obj = obj;
+  h->next = 0;
+  return h->addr;
+}
+
+/* Marks a handle destroyed, its host state already freed, and queues it for reuse. */
+static void sdl_retire(sdl_handle *h)
+{
+  sdl_queue *q = &sdl_dead[h->kind];
+  const uint32_t id = (uint32_t)(h - sdl_handles) + 1;
+  h->obj = NULL;
+  h->dead = 1;
+  h->next = 0;
+  if (q->count++)
+    sdl_handles[q->tail - 1].next = id;
+  else
+    q->head = id;
+  q->tail = id;
+}
+
+/* The entry of an address, live or destroyed, or NULL. The pointer is good until the next new handle. */
 static sdl_handle *sdl_find(uint64_t addr)
 {
-  for (size_t i = 0; i < sdl_nhandles; i++)
-    if (sdl_handles[i].addr == addr)
-      return &sdl_handles[i];
-  return NULL;
+  if (!sdl_nhandles)
+    return NULL;
+  const uint32_t id = sdl_hash[sdl_slot(addr)];
+  return id ? &sdl_handles[id - 1] : NULL;
 }
 
 /* The live object of a kind behind a handle; anything else stops. */
@@ -172,7 +276,7 @@ static void *sdl_get(uint64_t addr, int kind, const char *name, uint64_t at)
   return h->obj;
 }
 
-/* ---- Destruction: the handle stays, marked destroyed */
+/* ---- Destruction: the handle stays, marked destroyed (sdl_retire) */
 
 /* Draws on the screen again, with the view it had. */
 static void sdl_target_screen(sdl_renderer *r)
@@ -193,18 +297,10 @@ static void sdl_kill_texture(sdl_handle *h, uint64_t at)
   if (rh && !rh->dead && ((sdl_renderer *)rh->obj)->target == h->addr) /* the current target: back to the screen */
     sdl_target_screen(rh->obj);
   free(t->rgba);
-  if (t->buf) {
-    unsigned cls = c_block(t->buf);
-    if (!cls) { /* the guest freed the texture's buffer (a NULL-rect lock hands it out) */
-      fprintf(stderr, "recomp: SDL_DestroyTexture: the texture's buffer 0x%llx was freed by the guest (at 0x%llx)\n",
-              (unsigned long long)t->buf, (unsigned long long)at);
-      rt_fatal();
-    }
-    c_release(t->buf, cls, at);
-  }
+  if (t->buf)
+    c_release_owned(t->buf, at);
   free(t);
-  h->obj = NULL;
-  h->dead = 1;
+  sdl_retire(h);
 }
 
 static void sdl_kill_renderer(sdl_handle *h, uint64_t at)
@@ -219,8 +315,7 @@ static void sdl_kill_renderer(sdl_handle *h, uint64_t at)
     ((sdl_window *)w->obj)->renderer = 0;
   free(r->fb);
   free(r);
-  h->obj = NULL;
-  h->dead = 1;
+  sdl_retire(h);
 }
 
 static void sdl_kill_window(sdl_handle *h, uint64_t at)
@@ -231,9 +326,8 @@ static void sdl_kill_window(sdl_handle *h, uint64_t at)
     if (r && !r->dead)
       sdl_kill_renderer(r, at);
   }
-  free(h->obj);
-  h->obj = NULL;
-  h->dead = 1;
+  free(w);
+  sdl_retire(h);
 }
 
 /* ---- Guest structs and the renderer's helpers */
@@ -412,14 +506,30 @@ static void sdl_fill_rect(sdl_renderer *r, int64_t x, int64_t y, int64_t w, int6
     sdl_fill(r, &b, r->blend);
 }
 
-/* Converts rows of guest pixels (pitch bytes apart, from src) into the texture's host copy at (x0, y0): ABGR8888 is
- * R, G, B, A in memory on the little-endian guest; ARGB8888 is B, G, R, A. */
+/* The entry of a pixel format, or NULL when it is not one of the four. */
+static sdl_format *sdl_format_of(uint32_t format)
+{
+  for (size_t i = 0; i < SDL_NFORMATS; i++)
+    if (sdl_formats[i].format == format)
+      return &sdl_formats[i];
+  return NULL;
+}
+
+_Noreturn static void sdl_bad_format(const char *name, uint32_t format, uint64_t at)
+{
+  char what[40];
+  snprintf(what, sizeof what, "pixel format 0x%08x", (unsigned)format);
+  sdl_unsupported(name, what, at);
+}
+
+/* Converts rows of guest pixels (pitch bytes apart, from src) into the texture's host copy at (x0, y0): ABGR8888 and
+ * XBGR8888 are R, G, B, A (or X) in memory on the little-endian guest; ARGB8888 and XRGB8888 are B, G, R, A (or X). */
 static void sdl_convert(sdl_texture *t, sdl_rect c, uint64_t src, uint64_t pitch, uint64_t at)
 {
   for (int32_t row = 0; row < c.h; row++) {
     const unsigned char *p = c_ptr(src + (uint64_t)row * pitch, (uint64_t)c.w * 4, at);
     uint8_t *d = t->rgba + ((size_t)(c.y + row) * (size_t)t->w + (size_t)c.x) * 4;
-    if (t->format == SDL_FORMAT_ABGR8888) {
+    if (t->format == SDL_FORMAT_ABGR8888 || t->format == SDL_FORMAT_XBGR8888) {
       memcpy(d, p, (size_t)c.w * 4);
     } else {
       for (int32_t x = 0; x < c.w; x++, p += 4, d += 4) {
@@ -459,16 +569,17 @@ void rt_sdl_SDL_Init(guest_cpu *cpu, uint64_t at)
   cpu->x[0] = 0;
 }
 
-/* void SDL_Quit(void): destroys every live window (with its renderer and textures) and texture. */
+/* void SDL_Quit(void): destroys every live window (with its renderer and textures), renderer and texture. Surfaces
+ * stay, as in SDL. */
 void rt_sdl_SDL_Quit(guest_cpu *cpu, uint64_t at)
 {
+  static void (*const kill[SDL_KINDS])(sdl_handle *, uint64_t) = {
+      [SDL_K_WINDOW] = sdl_kill_window, [SDL_K_RENDERER] = sdl_kill_renderer, [SDL_K_TEXTURE] = sdl_kill_texture};
   (void)cpu;
-  for (size_t i = 0; i < sdl_nhandles; i++)
-    if (!sdl_handles[i].dead && sdl_handles[i].kind == SDL_K_WINDOW)
-      sdl_kill_window(&sdl_handles[i], at);
-  for (size_t i = 0; i < sdl_nhandles; i++)
-    if (!sdl_handles[i].dead)
-      (sdl_handles[i].kind == SDL_K_TEXTURE ? sdl_kill_texture : sdl_kill_renderer)(&sdl_handles[i], at);
+  for (int kind = SDL_K_WINDOW; kind <= SDL_K_TEXTURE; kind++)
+    for (size_t i = 0; i < sdl_nhandles; i++)
+      if (!sdl_handles[i].dead && sdl_handles[i].kind == kind)
+        kill[kind](&sdl_handles[i], at);
   sdl_inited = 0;
 }
 
@@ -553,31 +664,18 @@ void rt_sdl_SDL_DestroyRenderer(guest_cpu *cpu, uint64_t at)
 
 /* ---- Textures */
 
-/* SDL_Texture *SDL_CreateTexture(SDL_Renderer *renderer, Uint32 format, int access, int w, int h): ABGR8888 or
- * ARGB8888, STATIC, STREAMING or TARGET, sides 1 to 4096. Blend mode NONE, all mods 255 (as libSDL2.a's
- * SDL_CreateTexture leaves them), pixels all zero. A streaming texture also gets its zeroed guest buffer, which
- * SDL_LockTexture hands out (SDL_UpdateTexture does not write it, as the Switch's GLES2 backend does not). */
-void rt_sdl_SDL_CreateTexture(guest_cpu *cpu, uint64_t at)
+/* A new texture's handle: sides 1 to 4096, blend mode NONE, all mods 255 (as libSDL2.a's SDL_CreateTexture leaves
+ * them), pixels all zero. A streaming texture also gets its zeroed guest buffer, which SDL_LockTexture hands out
+ * (SDL_UpdateTexture does not write it, as the Switch's GLES2 backend does not). */
+static uint64_t sdl_new_texture(uint64_t rh, uint32_t format, int access, int32_t w, int32_t h, const char *name,
+                                uint64_t at)
 {
-  const uint64_t rh = cpu->x[0];
-  sdl_get(rh, SDL_K_RENDERER, "SDL_CreateTexture", at);
-  const uint32_t format = (uint32_t)cpu->x[1];
-  const int32_t access = (int32_t)(uint32_t)cpu->x[2];
-  const int32_t w = (int32_t)(uint32_t)cpu->x[3], h = (int32_t)(uint32_t)cpu->x[4];
-  char what[80];
-  if (format != SDL_FORMAT_ABGR8888 && format != SDL_FORMAT_ARGB8888) {
-    snprintf(what, sizeof what, "pixel format 0x%08x", (unsigned)format);
-    sdl_unsupported("SDL_CreateTexture", what, at);
-  }
-  if (access != SDL_ACCESS_STATIC && access != SDL_ACCESS_STREAMING && access != SDL_ACCESS_TARGET) {
-    snprintf(what, sizeof what, "texture access %ld", (long)access);
-    sdl_unsupported("SDL_CreateTexture", what, at);
-  }
   if (w < 1 || h < 1 || w > SDL_TEXTURE_MAX || h > SDL_TEXTURE_MAX) {
+    char what[64];
     snprintf(what, sizeof what, "a texture of %ldx%ld", (long)w, (long)h);
-    sdl_unsupported("SDL_CreateTexture", what, at);
+    sdl_unsupported(name, what, at);
   }
-  sdl_texture *t = sdl_host_alloc(sizeof *t, "SDL_CreateTexture", at);
+  sdl_texture *t = sdl_host_alloc(sizeof *t, name, at);
   t->renderer = rh;
   t->format = format;
   t->access = access;
@@ -586,10 +684,30 @@ void rt_sdl_SDL_CreateTexture(guest_cpu *cpu, uint64_t at)
   t->blend = SDL_BLEND_NONE;
   t->mod = 255;
   t->cmod[0] = t->cmod[1] = t->cmod[2] = 255;
-  t->rgba = sdl_host_alloc((size_t)w * (size_t)h * 4, "SDL_CreateTexture", at);
+  t->opaque = sdl_format_of(format)->alpha ? 0 : 255;
+  t->rgba = sdl_host_alloc((size_t)w * (size_t)h * 4, name, at);
   if (access == SDL_ACCESS_STREAMING)
-    t->buf = sdl_guest_alloc((uint64_t)w * (uint64_t)h * 4, "SDL_CreateTexture", at);
-  cpu->x[0] = sdl_new_handle(SDL_K_TEXTURE, t, "SDL_CreateTexture", at);
+    t->buf = sdl_guest_alloc((uint64_t)w * (uint64_t)h * 4, name, at);
+  return sdl_new_handle(SDL_K_TEXTURE, t, name, at);
+}
+
+/* SDL_Texture *SDL_CreateTexture(SDL_Renderer *renderer, Uint32 format, int access, int w, int h): one of the four
+ * formats (036 added the X ones); STATIC, STREAMING or TARGET. */
+void rt_sdl_SDL_CreateTexture(guest_cpu *cpu, uint64_t at)
+{
+  static const char name[] = "SDL_CreateTexture";
+  const uint64_t rh = cpu->x[0];
+  sdl_get(rh, SDL_K_RENDERER, name, at);
+  const uint32_t format = (uint32_t)cpu->x[1];
+  const int32_t access = (int32_t)(uint32_t)cpu->x[2];
+  if (!sdl_format_of(format))
+    sdl_bad_format(name, format, at);
+  if (access != SDL_ACCESS_STATIC && access != SDL_ACCESS_STREAMING && access != SDL_ACCESS_TARGET) {
+    char what[64];
+    snprintf(what, sizeof what, "texture access %ld", (long)access);
+    sdl_unsupported(name, what, at);
+  }
+  cpu->x[0] = sdl_new_texture(rh, format, access, (int32_t)(uint32_t)cpu->x[3], (int32_t)(uint32_t)cpu->x[4], name, at);
 }
 
 /* void SDL_DestroyTexture(SDL_Texture *texture) */
@@ -1065,11 +1183,12 @@ void rt_sdl_SDL_RenderDrawRects(guest_cpu *cpu, uint64_t at)
   cpu->x[0] = 0;
 }
 
-/* Writes one texel over a target pixel: the texture's colour and alpha mods, then its blend mode. */
+/* Writes one texel over a target pixel: the texture's colour and alpha mods, then its blend mode. An X format's alpha
+ * is 255, whatever was stored. */
 static void sdl_put_texel(uint8_t *o, const uint8_t *p, const sdl_texture *t)
 {
   sdl_put(o, (unsigned)p[0] * t->cmod[0] / 255u, (unsigned)p[1] * t->cmod[1] / 255u,
-          (unsigned)p[2] * t->cmod[2] / 255u, (unsigned)p[3] * t->mod / 255u, t->blend);
+          (unsigned)p[2] * t->cmod[2] / 255u, (unsigned)(p[3] | t->opaque) * t->mod / 255u, t->blend);
 }
 
 /* What SDL_RenderCopy and SDL_RenderCopyEx share: the texture, the source rect clipped to it (NULL: all of it) and
@@ -1247,4 +1366,373 @@ void rt_sdl_SDL_RenderPresent(guest_cpu *cpu, uint64_t at)
   if (r->target)
     sdl_unsupported("SDL_RenderPresent", "presenting while a texture is the render target", at);
   rt_nx_host_framebuffer(r->fb, SDL_STRIDE);
+}
+
+/* ---- Surfaces (036). SDL_Surface and SDL_PixelFormat are little-endian guest structs with libSDL2.a's layout. */
+
+enum { /* SDL_Surface's offsets; userdata 40, list_blitmap 56 and map 80 stay 0 */
+  SDL_S_FLAGS = 0, SDL_S_FORMAT = 8, SDL_S_W = 16, SDL_S_H = 20, SDL_S_PITCH = 24, SDL_S_PIXELS = 32,
+  SDL_S_LOCKED = 48, SDL_S_CLIP = 64, SDL_S_REFCOUNT = 88
+};
+enum { /* SDL_PixelFormat's; palette 8 and next 48 stay 0 */
+  SDL_F_FORMAT = 0, SDL_F_BITS = 16, SDL_F_BYTES = 17, SDL_F_MASKS = 20, SDL_F_LOSSES = 36, SDL_F_SHIFTS = 40,
+  SDL_F_REFCOUNT = 44
+};
+
+/* The mask of the byte at an offset in a little-endian pixel. */
+static uint32_t sdl_byte_mask(unsigned offset)
+{
+  return UINT32_C(0xff) << (8 * offset);
+}
+
+/* Counts the live surfaces of a format, in the runtime and in its guest block, which the first one makes. */
+static void sdl_format_count(sdl_format *f, uint32_t add, const char *name, uint64_t at)
+{
+  if (!f->addr) {
+    const uint64_t a = sdl_guest_alloc(SDL_FORMAT_SIZE, name, at);
+    const uint8_t offset[4] = {f->r, f->g, f->b, 3};
+    g_st32(a + SDL_F_FORMAT, f->format, at);
+    g_st8(a + SDL_F_BITS, 32, at);
+    g_st8(a + SDL_F_BYTES, 4, at);
+    for (unsigned i = 0; i < 4; i++) {
+      const int used = i < 3 || f->alpha;
+      g_st32(a + SDL_F_MASKS + 4 * i, used ? sdl_byte_mask(offset[i]) : 0, at);
+      g_st8(a + SDL_F_LOSSES + i, used ? 0 : 8, at);
+      g_st8(a + SDL_F_SHIFTS + i, used ? 8u * offset[i] : 0, at);
+    }
+    f->addr = a;
+  }
+  f->live += add;
+  g_st32(f->addr + SDL_F_REFCOUNT, f->live, at);
+}
+
+/* A new surface, zeroed, with SDL's defaults. */
+static uint64_t sdl_new_surface(int32_t w, int32_t h, sdl_format *f, const char *name, uint64_t at)
+{
+  if (w < 0 || h < 0 || w > SDL_SURFACE_MAX || h > SDL_SURFACE_MAX) {
+    char what[64];
+    snprintf(what, sizeof what, "a surface of %ldx%ld", (long)w, (long)h);
+    sdl_unsupported(name, what, at);
+  }
+  sdl_surface *s = sdl_host_alloc(sizeof *s, name, at);
+  s->f = f;
+  s->w = w;
+  s->h = h;
+  s->blend = f->alpha ? SDL_BLEND_BLEND : SDL_BLEND_NONE;
+  s->mod = s->cmod[0] = s->cmod[1] = s->cmod[2] = 255;
+  if (w && h)
+    s->pixels = sdl_guest_alloc((uint64_t)w * (uint64_t)h * 4, name, at);
+  sdl_format_count(f, 1, name, at);
+  const uint64_t a = sdl_new_handle(SDL_K_SURFACE, s, name, at);
+  g_st32(a + SDL_S_FLAGS, s->pixels ? SDL_SIMD_ALIGNED_ : 0, at);
+  g_st64(a + SDL_S_FORMAT, f->addr, at);
+  g_st32(a + SDL_S_W, (uint32_t)w, at);
+  g_st32(a + SDL_S_H, (uint32_t)h, at);
+  g_st32(a + SDL_S_PITCH, (uint32_t)w * 4, at);
+  g_st64(a + SDL_S_PIXELS, s->pixels, at);
+  g_st32(a + SDL_S_CLIP + 8, (uint32_t)w, at); /* clip_rect's x and y are 0 */
+  g_st32(a + SDL_S_CLIP + 12, (uint32_t)h, at);
+  g_st32(a + SDL_S_REFCOUNT, 1, at);
+  return a;
+}
+
+/* The live surface behind a guest pointer. The program may write the struct, but the fields read here must be as they
+ * were made: the runtime trusts its own record of them. */
+static sdl_surface *sdl_get_surface(uint64_t a, const char *name, uint64_t at)
+{
+  sdl_surface *s = sdl_get(a, SDL_K_SURFACE, name, at);
+  const sdl_rect c = sdl_read_rect(a + SDL_S_CLIP, at);
+  if (g_ld64(a + SDL_S_FORMAT, at) != s->f->addr || (uint32_t)g_ld32(a + SDL_S_W, at) != (uint32_t)s->w ||
+      (uint32_t)g_ld32(a + SDL_S_H, at) != (uint32_t)s->h ||
+      (uint32_t)g_ld32(a + SDL_S_PITCH, at) != (uint32_t)s->w * 4 ||
+      g_ld64(a + SDL_S_PIXELS, at) != s->pixels || c.x != 0 || c.y != 0 || c.w != s->w || c.h != s->h)
+    sdl_unsupported(name, "a surface whose format, w, h, pitch, pixels or clip_rect the program changed", at);
+  return s;
+}
+
+/* The host address of a surface's pixel (x, y), with the rest of its row's w pixels in guest memory. */
+static uint8_t *sdl_row(const sdl_surface *s, int64_t x, int64_t y, int64_t w, uint64_t at)
+{
+  return c_ptr(s->pixels + ((uint64_t)y * (uint64_t)s->w + (uint64_t)x) * 4, (uint64_t)w * 4, at);
+}
+
+/* A guest pixel's value, from its little-endian bytes. */
+static uint32_t sdl_pixel_value(const uint8_t *p)
+{
+  return p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
+}
+
+/* SDL_Surface *SDL_CreateRGBSurface(Uint32 flags, int width, int height, int depth, Uint32 Rmask, Uint32 Gmask,
+ * Uint32 Bmask, Uint32 Amask): depth 32, and one of the four formats' masks; R, G and B all 0 is XRGB8888, whatever A
+ * is. The flags are ignored. */
+void rt_sdl_SDL_CreateRGBSurface(guest_cpu *cpu, uint64_t at)
+{
+  static const char name[] = "SDL_CreateRGBSurface";
+  const int32_t depth = (int32_t)(uint32_t)cpu->x[3];
+  const uint32_t r = (uint32_t)cpu->x[4], g = (uint32_t)cpu->x[5], b = (uint32_t)cpu->x[6], a = (uint32_t)cpu->x[7];
+  char what[80];
+  if (depth != 32) {
+    snprintf(what, sizeof what, "a surface depth of %ld (32 only)", (long)depth);
+    sdl_unsupported(name, what, at);
+  }
+  sdl_format *f = !r && !g && !b ? sdl_format_of(SDL_FORMAT_XRGB8888) : NULL;
+  for (size_t i = 0; !f && i < SDL_NFORMATS; i++) {
+    sdl_format *o = &sdl_formats[i];
+    if (r == sdl_byte_mask(o->r) && g == sdl_byte_mask(o->g) && b == sdl_byte_mask(o->b) &&
+        a == (o->alpha ? sdl_byte_mask(3) : 0))
+      f = o;
+  }
+  if (!f) {
+    snprintf(what, sizeof what, "the masks 0x%08x, 0x%08x, 0x%08x, 0x%08x", (unsigned)r, (unsigned)g, (unsigned)b,
+             (unsigned)a);
+    sdl_unsupported(name, what, at);
+  }
+  cpu->x[0] = sdl_new_surface((int32_t)(uint32_t)cpu->x[1], (int32_t)(uint32_t)cpu->x[2], f, name, at);
+}
+
+/* SDL_Surface *SDL_CreateRGBSurfaceWithFormat(Uint32 flags, int width, int height, int depth, Uint32 format): one of
+ * the four formats. The flags and the depth are ignored. */
+void rt_sdl_SDL_CreateRGBSurfaceWithFormat(guest_cpu *cpu, uint64_t at)
+{
+  static const char name[] = "SDL_CreateRGBSurfaceWithFormat";
+  sdl_format *f = sdl_format_of((uint32_t)cpu->x[4]);
+  if (!f)
+    sdl_bad_format(name, (uint32_t)cpu->x[4], at);
+  cpu->x[0] = sdl_new_surface((int32_t)(uint32_t)cpu->x[1], (int32_t)(uint32_t)cpu->x[2], f, name, at);
+}
+
+/* void SDL_FreeSurface(SDL_Surface *surface): takes 1 off the guest's refcount, and frees the surface, locked or not,
+ * when that leaves 0 or less. Nothing for NULL. */
+void rt_sdl_SDL_FreeSurface(guest_cpu *cpu, uint64_t at)
+{
+  static const char name[] = "SDL_FreeSurface";
+  const uint64_t a = cpu->x[0];
+  if (!a)
+    return;
+  sdl_surface *s = sdl_get_surface(a, name, at);
+  const uint32_t count = (uint32_t)g_ld32(a + SDL_S_REFCOUNT, at) - 1u;
+  g_st32(a + SDL_S_REFCOUNT, count, at);
+  if ((int32_t)count > 0)
+    return;
+  if (s->pixels)
+    c_release_owned(s->pixels, at);
+  sdl_format_count(s->f, UINT32_MAX, name, at); /* - 1 */
+  free(s);
+  sdl_retire(sdl_find(a));
+}
+
+/* int SDL_LockSurface(SDL_Surface *surface): counts in the guest's locked. Returns 0. */
+void rt_sdl_SDL_LockSurface(guest_cpu *cpu, uint64_t at)
+{
+  const uint64_t locked = cpu->x[0] + SDL_S_LOCKED;
+  sdl_get_surface(cpu->x[0], "SDL_LockSurface", at);
+  g_st32(locked, (uint32_t)g_ld32(locked, at) + 1u, at);
+  cpu->x[0] = 0;
+}
+
+/* void SDL_UnlockSurface(SDL_Surface *surface): nothing when it is not locked. */
+void rt_sdl_SDL_UnlockSurface(guest_cpu *cpu, uint64_t at)
+{
+  const uint64_t locked = cpu->x[0] + SDL_S_LOCKED;
+  sdl_get_surface(cpu->x[0], "SDL_UnlockSurface", at);
+  const uint32_t n = (uint32_t)g_ld32(locked, at);
+  if (n)
+    g_st32(locked, n - 1u, at);
+}
+
+/* The pixel value of a colour in the guest SDL_PixelFormat at fmt, which must be one of the runtime's; an X byte
+ * is 0. */
+static uint32_t sdl_map(uint64_t fmt, uint8_t r, uint8_t g, uint8_t b, uint8_t a, const char *name, uint64_t at)
+{
+  for (size_t i = 0; fmt && i < SDL_NFORMATS; i++) {
+    const sdl_format *f = &sdl_formats[i];
+    if (f->addr == fmt)
+      return (uint32_t)r << (8 * f->r) | (uint32_t)g << (8 * f->g) | (uint32_t)b << (8 * f->b) |
+             (f->alpha ? (uint32_t)a << 24 : 0);
+  }
+  sdl_unsupported(name, "a pixel format that is not a surface's", at);
+}
+
+/* Uint32 SDL_MapRGB(const SDL_PixelFormat *format, Uint8 r, Uint8 g, Uint8 b): alpha 255. */
+void rt_sdl_SDL_MapRGB(guest_cpu *cpu, uint64_t at)
+{
+  cpu->x[0] = sdl_map(cpu->x[0], (uint8_t)cpu->x[1], (uint8_t)cpu->x[2], (uint8_t)cpu->x[3], 255, "SDL_MapRGB", at);
+}
+
+/* Uint32 SDL_MapRGBA(const SDL_PixelFormat *format, Uint8 r, Uint8 g, Uint8 b, Uint8 a) */
+void rt_sdl_SDL_MapRGBA(guest_cpu *cpu, uint64_t at)
+{
+  cpu->x[0] = sdl_map(cpu->x[0], (uint8_t)cpu->x[1], (uint8_t)cpu->x[2], (uint8_t)cpu->x[3], (uint8_t)cpu->x[4],
+                      "SDL_MapRGBA", at);
+}
+
+/* int SDL_FillRect(SDL_Surface *dst, const SDL_Rect *rect, Uint32 color): the clipped rect (NULL: the whole surface)
+ * gets color as it is, the X byte included. A locked surface is accepted. Returns 0. */
+void rt_sdl_SDL_FillRect(guest_cpu *cpu, uint64_t at)
+{
+  const sdl_surface *s = sdl_get_surface(cpu->x[0], "SDL_FillRect", at);
+  const uint32_t color = (uint32_t)cpu->x[2];
+  const uint8_t bytes[4] = {(uint8_t)color, (uint8_t)(color >> 8), (uint8_t)(color >> 16), (uint8_t)(color >> 24)};
+  sdl_rect c = {0, 0, s->w, s->h};
+  if (cpu->x[1])
+    c = sdl_read_rect(cpu->x[1], at);
+  cpu->x[0] = 0;
+  if (!sdl_clip(&c, s->w, s->h))
+    return;
+  for (int32_t y = 0; y < c.h; y++) {
+    uint8_t *d = sdl_row(s, c.x, c.y + y, c.w, at);
+    for (int32_t x = 0; x < c.w; x++, d += 4)
+      memcpy(d, bytes, 4);
+  }
+}
+
+/* int SDL_SetColorKey(SDL_Surface *surface, int flag, Uint32 key): flag 0 turns the key off, any other on.
+ * Returns 0. */
+void rt_sdl_SDL_SetColorKey(guest_cpu *cpu, uint64_t at)
+{
+  sdl_surface *s = sdl_get_surface(cpu->x[0], "SDL_SetColorKey", at);
+  s->keyed = (uint32_t)cpu->x[1] != 0;
+  s->key = (uint32_t)cpu->x[2];
+  cpu->x[0] = 0;
+}
+
+/* int SDL_SetSurfaceBlendMode(SDL_Surface *surface, SDL_BlendMode blendMode): NONE or BLEND; returns 0. */
+void rt_sdl_SDL_SetSurfaceBlendMode(guest_cpu *cpu, uint64_t at)
+{
+  sdl_surface *s = sdl_get_surface(cpu->x[0], "SDL_SetSurfaceBlendMode", at);
+  s->blend = sdl_blend_mode(cpu->x[1], "SDL_SetSurfaceBlendMode", at);
+  cpu->x[0] = 0;
+}
+
+/* int SDL_SetSurfaceAlphaMod(SDL_Surface *surface, Uint8 alpha): returns 0. */
+void rt_sdl_SDL_SetSurfaceAlphaMod(guest_cpu *cpu, uint64_t at)
+{
+  sdl_surface *s = sdl_get_surface(cpu->x[0], "SDL_SetSurfaceAlphaMod", at);
+  s->mod = (uint8_t)cpu->x[1];
+  cpu->x[0] = 0;
+}
+
+/* int SDL_SetSurfaceColorMod(SDL_Surface *surface, Uint8 r, Uint8 g, Uint8 b): returns 0. */
+void rt_sdl_SDL_SetSurfaceColorMod(guest_cpu *cpu, uint64_t at)
+{
+  sdl_surface *s = sdl_get_surface(cpu->x[0], "SDL_SetSurfaceColorMod", at);
+  s->cmod[0] = (uint8_t)cpu->x[1];
+  s->cmod[1] = (uint8_t)cpu->x[2];
+  s->cmod[2] = (uint8_t)cpu->x[3];
+  cpu->x[0] = 0;
+}
+
+/* One row of a blit: n pixels of surface s's format, from p, over n of format df at d. A pixel that matches the key (by
+ * R, G and B in a format with alpha, by all 32 bits in an X format) is skipped; the others are multiplied by the mods
+ * and written with the source's blend mode. An X byte reads as 255 and is written as 0. */
+static void sdl_blit_row(const sdl_surface *s, const uint8_t *p, const sdl_format *df, uint8_t *d, int64_t n)
+{
+  const sdl_format *sf = s->f;
+  const uint32_t compared = sf->alpha ? 0x00ffffffu : 0xffffffffu;
+  const unsigned sx = sf->alpha ? 0 : 255, dx = df->alpha ? 0 : 255;
+  for (int64_t i = 0; i < n; i++, p += 4, d += 4) {
+    if (s->keyed && !((sdl_pixel_value(p) ^ s->key) & compared))
+      continue;
+    uint8_t o[4] = {d[df->r], d[df->g], d[df->b], (uint8_t)(d[3] | dx)};
+    sdl_put(o, (unsigned)p[sf->r] * s->cmod[0] / 255u, (unsigned)p[sf->g] * s->cmod[1] / 255u,
+            (unsigned)p[sf->b] * s->cmod[2] / 255u, (p[3] | sx) * s->mod / 255u, s->blend);
+    d[df->r] = o[0];
+    d[df->g] = o[1];
+    d[df->b] = o[2];
+    d[3] = df->alpha ? o[3] : 0;
+  }
+}
+
+/* One axis of SDL_UpperBlit's clipping, in SDL 2.28.5's order: the source against its surface, which moves the
+ * destination, then the destination against its own. */
+static void sdl_blit_axis(int64_t *s, int64_t *d, int64_t *size, int32_t src_size, int32_t dst_size)
+{
+  if (*s < 0) {
+    *size += *s;
+    *d -= *s;
+    *s = 0;
+  }
+  if (*size > src_size - *s)
+    *size = src_size - *s;
+  if (*d < 0) {
+    *size += *d;
+    *s -= *d;
+    *d = 0;
+  }
+  if (*size > dst_size - *d)
+    *size = dst_size - *d;
+}
+
+/* int SDL_UpperBlit(SDL_Surface *src, const SDL_Rect *srcrect, SDL_Surface *dst, SDL_Rect *dstrect): what the
+ * SDL_BlitSurface macro names. dstrect gets the clipped position and size, 0 by 0 when nothing is left. A locked
+ * surface stops. A surface may be blitted to itself: the source is copied first. Returns 0. */
+void rt_sdl_SDL_UpperBlit(guest_cpu *cpu, uint64_t at)
+{
+  static const char name[] = "SDL_UpperBlit";
+  const uint64_t srcrect = cpu->x[1], dstrect = cpu->x[3];
+  const sdl_surface *s = sdl_get_surface(cpu->x[0], name, at), *d = sdl_get_surface(cpu->x[2], name, at);
+  if (g_ld32(cpu->x[0] + SDL_S_LOCKED, at) || g_ld32(cpu->x[2] + SDL_S_LOCKED, at))
+    sdl_unsupported(name, "a blit from or to a locked surface", at);
+  sdl_rect from = {0, 0, s->w, s->h}, to = {0, 0, 0, 0};
+  if (srcrect)
+    from = sdl_read_rect(srcrect, at);
+  if (dstrect)
+    to = sdl_read_rect(dstrect, at);
+  int64_t sx = from.x, sy = from.y, w = from.w, h = from.h, dx = to.x, dy = to.y;
+  sdl_blit_axis(&sx, &dx, &w, s->w, d->w);
+  sdl_blit_axis(&sy, &dy, &h, s->h, d->h);
+  const int any = w > 0 && h > 0;
+  if (dstrect) { /* after srcrect was read: one rect may be both */
+    g_st32(dstrect, (uint32_t)dx, at);
+    g_st32(dstrect + 4, (uint32_t)dy, at);
+    g_st32(dstrect + 8, any ? (uint32_t)w : 0, at);
+    g_st32(dstrect + 12, any ? (uint32_t)h : 0, at);
+  }
+  cpu->x[0] = 0;
+  if (!any)
+    return;
+  const size_t row = (size_t)w * 4;
+  uint8_t *copy = NULL;
+  if (s == d) {
+    copy = sdl_host_alloc(row * (size_t)h, name, at);
+    for (int64_t y = 0; y < h; y++)
+      memcpy(copy + (size_t)y * row, sdl_row(s, sx, sy + y, w, at), row);
+  }
+  for (int64_t y = 0; y < h; y++)
+    sdl_blit_row(s, copy ? copy + (size_t)y * row : sdl_row(s, sx, sy + y, w, at), d->f, sdl_row(d, dx, dy + y, w, at),
+                 w);
+  free(copy);
+}
+
+/* SDL_Texture *SDL_CreateTextureFromSurface(SDL_Renderer *renderer, SDL_Surface *surface): a static texture with the
+ * surface's pixels, mods, blend mode and format. With a colour key, an X format becomes the one with alpha, the pixels
+ * whose R, G and B are the key's get alpha 0, and the blend mode is BLEND. */
+void rt_sdl_SDL_CreateTextureFromSurface(guest_cpu *cpu, uint64_t at)
+{
+  static const char name[] = "SDL_CreateTextureFromSurface";
+  const uint64_t rh = cpu->x[0];
+  sdl_get(rh, SDL_K_RENDERER, name, at);
+  const sdl_surface *s = sdl_get_surface(cpu->x[1], name, at);
+  uint32_t format = s->f->format;
+  if (s->keyed && !s->f->alpha)
+    format = format == SDL_FORMAT_XRGB8888 ? SDL_FORMAT_ARGB8888 : SDL_FORMAT_ABGR8888;
+  const uint64_t th = sdl_new_texture(rh, format, SDL_ACCESS_STATIC, s->w, s->h, name, at);
+  sdl_texture *t = sdl_get(th, SDL_K_TEXTURE, name, at);
+  t->mod = s->mod;
+  memcpy(t->cmod, s->cmod, sizeof t->cmod);
+  t->blend = s->keyed ? SDL_BLEND_BLEND : s->blend;
+  const sdl_rect all = {0, 0, s->w, s->h};
+  sdl_convert(t, all, s->pixels, (uint64_t)s->w * 4, at);
+  if (s->keyed) {
+    const uint8_t r = (uint8_t)(s->key >> (8 * s->f->r)), g = (uint8_t)(s->key >> (8 * s->f->g)),
+                  b = (uint8_t)(s->key >> (8 * s->f->b));
+    uint8_t *p = t->rgba;
+    for (size_t n = (size_t)s->w * (size_t)s->h; n; n--, p += 4) {
+      if (p[0] == r && p[1] == g && p[2] == b)
+        p[3] = 0;
+      else if (!s->f->alpha)
+        p[3] = 255;
+    }
+  }
+  cpu->x[0] = th;
 }

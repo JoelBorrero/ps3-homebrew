@@ -1,0 +1,176 @@
+the guest program:
+ok   ARGB8888: a new 3x2 surface's 96 bytes, and zeroed pixels
+ok   ARGB8888: the 56 bytes of its format
+ok   ARGB8888: one block per format, refcount its live surfaces
+ok   ABGR8888: a new 3x2 surface's 96 bytes, and zeroed pixels
+ok   ABGR8888: the 56 bytes of its format
+ok   ABGR8888: one block per format, refcount its live surfaces
+ok   XRGB8888: a new 3x2 surface's 96 bytes, and zeroed pixels
+ok   XRGB8888: the 56 bytes of its format
+ok   XRGB8888: one block per format, refcount its live surfaces
+ok   XBGR8888: a new 3x2 surface's 96 bytes, and zeroed pixels
+ok   XBGR8888: the 56 bytes of its format
+ok   XBGR8888: one block per format, refcount its live surfaces
+ok   SDL_CreateRGBSurface: the four mask sets, and R, G, B all 0 (A 0 or not) as XRGB8888
+ok   sides of 0: pixels NULL, flags 0, the pitch w * 4
+ok   sides of 0: fills and blits do nothing
+ok   ARGB8888: MapRGB and MapRGBA of 0x11, 0x22, 0x33, 0x44
+ok   ABGR8888: MapRGB and MapRGBA of 0x11, 0x22, 0x33, 0x44
+ok   XRGB8888: MapRGB and MapRGBA of 0x11, 0x22, 0x33, 0x44
+ok   XBGR8888: MapRGB and MapRGBA of 0x11, 0x22, 0x33, 0x44
+ok   a fill off the left
+ok   a fill off the right
+ok   a fill off the top
+ok   a fill off the bottom
+ok   a fill from (-1, -1) with sides of INT32_MAX
+ok   a fill from INT32_MIN that ends at -1
+ok   a fill at INT32_MAX
+ok   a fill of width 0
+ok   a fill of negative sizes
+ok   SDL_FillRect(NULL) fills the whole surface
+ok   a fill writes the value as it is, X byte included, with no blend or mods, on a locked surface too
+ok   SDL_UpperBlit: a whole blit
+ok   SDL_UpperBlit: a source off the left moves the destination
+ok   SDL_UpperBlit: a source off the top moves the destination
+ok   SDL_UpperBlit: a source off the bottom right
+ok   SDL_UpperBlit: a destination off the left
+ok   SDL_UpperBlit: a destination off the top
+ok   SDL_UpperBlit: a destination off the right
+ok   SDL_UpperBlit: a destination off the bottom
+ok   SDL_UpperBlit: both off the left
+ok   SDL_UpperBlit: wholly off the left
+ok   SDL_UpperBlit: wholly off the right
+ok   SDL_UpperBlit: wholly off the top
+ok   SDL_UpperBlit: wholly off the bottom
+ok   SDL_UpperBlit: a source rect outside its surface
+ok   SDL_UpperBlit: a negative source width
+ok   SDL_UpperBlit: a source at INT32_MIN: the low 32 bits of x are written back
+ok   SDL_UpperBlit: a destination at INT32_MIN, INT32_MAX
+ok   SDL_UpperBlit: a source of INT32_MAX by INT32_MAX
+ok   SDL_UpperBlit: NULL rects
+ok   SDL_UpperBlit: one rect as both source and destination
+ok   a surface onto itself: right
+ok   a surface onto itself: left
+ok   a surface onto itself: down
+ok   a surface onto itself: up
+ok   ARGB8888: a NONE blit to each format; an X byte reads as 255 and is written as 0
+ok   ABGR8888: a NONE blit to each format; an X byte reads as 255 and is written as 0
+ok   XRGB8888: a NONE blit to each format; an X byte reads as 255 and is written as 0
+ok   XBGR8888: a NONE blit to each format; an X byte reads as 255 and is written as 0
+ok   the red mod
+ok   the green mod
+ok   the blue mod
+ok   the alpha mod under NONE is stored
+ok   the alpha mod under NONE from an X format: 255 * 100 / 255
+ok   all the mods, to XBGR8888
+ok   BLEND, ARGB8888 on ARGB8888
+ok   BLEND, ARGB8888 on ABGR8888
+ok   BLEND, ABGR8888 on XRGB8888
+ok   BLEND, ABGR8888 on XBGR8888
+ok   BLEND from an X format is opaque
+ok   BLEND from an X format with an alpha mod of 128
+ok   BLEND with every mod
+ok   BLEND of alpha 0 keeps the colour; an X byte still becomes 0
+ok   a new surface: BLEND with alpha, NONE for the X formats, mods 255, no key
+ok   ARGB8888: a key matches by R, G and B, whatever the alphas
+ok   ABGR8888: a key matches by R, G and B, whatever the alphas
+ok   XRGB8888: a key matches by all 32 bits, the X byte included
+ok   XBGR8888: a key matches by all 32 bits, the X byte included
+ok   a skipped pixel keeps its X byte; mods do not change the match
+ok   SDL_SetColorKey with flag 0 turns the key off
+ok   a direct write to the pixels is seen by the next blit
+ok   locks are counted; a blit from or to a surface still locked once stops
+ok   unlocked as often, it blits again; one unlock more changes nothing
+ok   refcount 2: the first SDL_FreeSurface counts down, the second frees, locked or not
+ok   refcount 0 frees; INT32_MIN wraps to INT32_MAX and does not
+ok   SDL_FreeSurface(NULL) does nothing
+ok   ARGB8888: a texture from a surface: its format, size, blend mode and pixels
+ok   ARGB8888: SDL_UpdateTexture of it reads its format
+ok   ARGB8888: keyed: a format with alpha, BLEND, alpha 0 and the colour kept, and an update after it
+ok   ARGB8888: the surface is not changed
+ok   ARGB8888: the mods and BLEND are copied, the pixels are not modulated, locked or not
+ok   ABGR8888: a texture from a surface: its format, size, blend mode and pixels
+ok   ABGR8888: SDL_UpdateTexture of it reads its format
+ok   ABGR8888: keyed: a format with alpha, BLEND, alpha 0 and the colour kept, and an update after it
+ok   ABGR8888: the surface is not changed
+ok   ABGR8888: the mods and BLEND are copied, the pixels are not modulated, locked or not
+ok   XRGB8888: a texture from a surface: its format, size, blend mode and pixels
+ok   XRGB8888: SDL_UpdateTexture of it reads its format
+ok   XRGB8888: keyed: a format with alpha, BLEND, alpha 0 and the colour kept, and an update after it
+ok   XRGB8888: the surface is not changed
+ok   XRGB8888: the mods and BLEND are copied, the pixels are not modulated, locked or not
+ok   XBGR8888: a texture from a surface: its format, size, blend mode and pixels
+ok   XBGR8888: SDL_UpdateTexture of it reads its format
+ok   XBGR8888: keyed: a format with alpha, BLEND, alpha 0 and the colour kept, and an update after it
+ok   XBGR8888: the surface is not changed
+ok   XBGR8888: the mods and BLEND are copied, the pixels are not modulated, locked or not
+ok   a NONE surface gives a NONE texture
+ok   XRGB8888: a new texture is opaque black, an updated one opaque
+ok   XRGB8888: a locked and written texture is opaque
+ok   XRGB8888: a target cleared with alpha 0 is opaque
+ok   XBGR8888: a new texture is opaque black, an updated one opaque
+ok   XBGR8888: a locked and written texture is opaque
+ok   XBGR8888: a target cleared with alpha 0 is opaque
+ok   a surface: the guest's free and realloc of it stop
+ok   a surface's pixels: the guest's free and realloc of it stop
+ok   a format: the guest's free and realloc of it stop
+ok   a texture's lock buffer: the guest's free and realloc of it stop
+ok   a texture: the guest's free and realloc of it stop
+ok   a destroyed surface: the guest's free and realloc of it stop
+ok   SDL_GetError's string: the guest's free and realloc of it stop
+ok   a freed surface's pixels go back to the heap, and the guest may free that block
+ok   format: changed by the program: stops
+ok   w: changed by the program: stops
+ok   h: changed by the program: stops
+ok   pitch: changed by the program: stops
+ok   pixels: changed by the program: stops
+ok   clip_rect.x: changed by the program: stops
+ok   clip_rect.y: changed by the program: stops
+ok   clip_rect.w: changed by the program: stops
+ok   clip_rect.h: changed by the program: stops
+ok   userdata is the program's
+ok   a depth of 24: stops
+ok   other masks: stops
+ok   ARGB8888's masks with another A: stops
+ok   another format: stops
+ok   a negative side: stops
+ok   a side of 16385: stops
+ok   a surface of 1 GiB: stops
+ok   8 surfaces of 1280x720: stops
+ok   4 surfaces of 1920x1080: stops
+ok   a surface over 16 MiB: stops
+ok   SDL_FillRect(NULL): stops
+ok   SDL_LockSurface(NULL): stops
+ok   SDL_UnlockSurface(NULL): stops
+ok   SDL_SetColorKey(NULL): stops
+ok   SDL_SetSurfaceBlendMode(NULL): stops
+ok   SDL_SetSurfaceAlphaMod(NULL): stops
+ok   SDL_SetSurfaceColorMod(NULL): stops
+ok   SDL_UpperBlit from NULL: stops
+ok   SDL_UpperBlit to NULL: stops
+ok   SDL_CreateTextureFromSurface(NULL): stops
+ok   SDL_MapRGB(NULL): stops
+ok   SDL_MapRGBA of another pointer: stops
+ok   SDL_BLENDMODE_ADD: stops
+ok   a fill of a freed surface: stops
+ok   freeing a surface twice: stops
+ok   a texture passed as a surface: stops
+ok   a surface passed as a texture: stops
+ok   a window passed as a renderer: stops
+ok   a texture from an empty surface: stops
+ok   a texture of 4097 pixels: stops
+ok   sides of 16384, and a texture of 4096, are accepted
+ok   7 surfaces of 1280x720, 3 of 1920x1080 and one of 2048x2048 fit in the heap
+ok   surfaces: a destroyed handle stops after 1,000 more, and is not reused before 1,024
+ok   surfaces: after exactly 1,024 more, its address serves a new object, its block zeroed
+ok   textures: a destroyed handle stops after 1,000 more, and is not reused before 1,024
+ok   textures: after exactly 1,024 more, its address serves a new object, its block zeroed
+ok   after 2,000 surface and texture pairs, 98,000 more grow neither the heap nor the handle table
+ok   surfaces, after that: a destroyed handle stops after 1,000 more, and is not reused before 1,024
+ok   surfaces, after that: after exactly 1,024 more, its address serves a new object, its block zeroed
+ok   textures, after that: a destroyed handle stops after 1,000 more, and is not reused before 1,024
+ok   textures, after that: after exactly 1,024 more, its address serves a new object, its block zeroed
+ok   SDL_Quit destroys the window, the renderer and the texture
+ok   surfaces outlive SDL_Quit
+ok   windows come back after 1,024 more too
+ok   a surface made before SDL_Quit gives a texture after a new SDL_Init

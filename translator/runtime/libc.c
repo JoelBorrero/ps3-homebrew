@@ -17,6 +17,7 @@
 #define RT_HEAP_RESERVED 64                       /* errno's word, argv and "prog", before the first block */
 #define C_CLASSES 22                              /* block sizes 16 << 0 to 16 << 21 bytes */
 #define C_FREE 0x80u                              /* in c_heap_cls: the block is free */
+#define C_OWNED 0x40u                             /* in c_heap_cls: the block is the runtime's (c_own) */
 #define C_INT_MAX UINT64_C(0x7fffffff)
 
 /* Linux error numbers the guest sees (the guest's values, not the host's). */
@@ -47,7 +48,8 @@ static void c_threads_start(guest_cpu *cpu);
 /* The heap: blocks of 16 << class bytes, from c_heap_lo up to the bump pointer c_heap_top, below c_heap_end. Freed
  * blocks go on one list per class, linked through their first 8 bytes (guest memory). c_heap_cls holds, for each
  * 16-byte granule, 0 or the class + 1 of the block that starts there, with C_FREE while it is free; so a free of
- * anything but a live block's start is found. Deterministic: no host address decides anything. */
+ * anything but a live block's start is found. C_OWNED marks a live block the guest may read and write but not free
+ * (036: the SDL wrappers' blocks). Deterministic: no host address decides anything. */
 static uint64_t c_heap_lo, c_heap_top, c_heap_end;
 static unsigned char *c_heap_cls;
 static uint64_t c_free_head[C_CLASSES];
@@ -242,14 +244,15 @@ static uint64_t c_alloc_locked(uint64_t n, uint64_t at)
   return a;
 }
 
-/* The class + 1 of the live block that starts at p, or 0. */
+/* The class + 1 of the live block that starts at p, or 0. A block marked by c_own gives 0, so the guest's free and
+ * realloc of one stop. */
 static unsigned c_block(uint64_t p)
 {
   unsigned c = 0;
   C_LOCK(c_heap_lock);
   if (p >= c_heap_lo && p < c_heap_top && (p - c_heap_lo) % 16 == 0) {
     c = c_heap_cls[(p - c_heap_lo) / 16];
-    if (c & C_FREE)
+    if (c & (C_FREE | C_OWNED))
       c = 0;
   }
   C_UNLOCK(c_heap_lock);
@@ -263,6 +266,23 @@ static void c_release(uint64_t p, unsigned cls, uint64_t at)
   c_free_head[cls - 1] = p;
   c_heap_cls[(p - c_heap_lo) / 16] = (unsigned char)(C_FREE | cls);
   C_UNLOCK(c_heap_lock);
+}
+
+/* Marks a block c_alloc has just returned as the runtime's own (036). */
+static void c_own(uint64_t p)
+{
+  C_LOCK(c_heap_lock);
+  c_heap_cls[(p - c_heap_lo) / 16] |= C_OWNED;
+  C_UNLOCK(c_heap_lock);
+}
+
+/* Releases a block marked by c_own, and its mark. */
+static void c_release_owned(uint64_t p, uint64_t at)
+{
+  C_LOCK(c_heap_lock);
+  const unsigned cls = c_heap_cls[(p - c_heap_lo) / 16] & ~C_OWNED;
+  C_UNLOCK(c_heap_lock);
+  c_release(p, cls, at);
 }
 
 /* ---- Thread-local storage (ticket 031): AArch64's variant 1. TP points to a 16-byte thread control block (zero);

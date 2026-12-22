@@ -1813,8 +1813,8 @@ NX_LIB = ['consoleInit', 'consoleUpdate', 'consoleExit', 'padConfigureInput', 'p
           'framebufferClose']
 NX_SET = frozenset(NX_LIB)
 # The SDL2 wrapper list: the SDL2 video and render functions 034's test program calls (tests/switch/sdlrender), then
-# 035's render part 2 (tests/switch/sdlview). With --nx-map, each name goes to rt_sdl_<name>
-# (translator/runtime/sdl.c); SDL2's own code is never translated.
+# 035's render part 2 (tests/switch/sdlview) and 036's surfaces (tests/switch/sdlsurface). With --nx-map, each name
+# goes to rt_sdl_<name> (translator/runtime/sdl.c); SDL2's own code is never translated.
 SDL_LIB = ['SDL_Init', 'SDL_Quit', 'SDL_GetError',
            'SDL_CreateWindow', 'SDL_DestroyWindow',
            'SDL_CreateRenderer', 'SDL_DestroyRenderer',
@@ -1826,7 +1826,11 @@ SDL_LIB = ['SDL_Init', 'SDL_Quit', 'SDL_GetError',
            'SDL_RenderDrawPoint', 'SDL_RenderDrawPoints', 'SDL_RenderDrawLine', 'SDL_RenderDrawLines',
            'SDL_RenderDrawRect', 'SDL_RenderDrawRects',
            'SDL_RenderSetScale', 'SDL_RenderSetLogicalSize', 'SDL_RenderSetViewport', 'SDL_RenderSetClipRect',
-           'SDL_SetRenderTarget', 'SDL_GetRendererOutputSize']
+           'SDL_SetRenderTarget', 'SDL_GetRendererOutputSize',
+           'SDL_CreateRGBSurface', 'SDL_CreateRGBSurfaceWithFormat', 'SDL_FreeSurface',
+           'SDL_LockSurface', 'SDL_UnlockSurface', 'SDL_FillRect', 'SDL_MapRGB', 'SDL_MapRGBA',
+           'SDL_SetColorKey', 'SDL_SetSurfaceBlendMode', 'SDL_SetSurfaceAlphaMod', 'SDL_SetSurfaceColorMod',
+           'SDL_UpperBlit', 'SDL_CreateTextureFromSurface']
 SDL_SET = frozenset(SDL_LIB)
 
 
