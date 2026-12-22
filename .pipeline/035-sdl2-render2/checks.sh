@@ -27,7 +27,7 @@ test "$(wc -l < "$L/sdllist.txt" | tr -d ' ')" = 36 || bad "--sdl-list does not 
 awk '/^## New functions/ {on=1; next} /^## / {on=0} on' "$T/01-plan.md" | grep -oE '`SDL_[A-Za-z0-9]+`' | tr -d '`' | sort -u > "$L/new.txt"
 for nm in $(cat "$L/new.txt"); do grep -qx "$nm" "$L/sdllist.txt" || bad "$nm is not on --sdl-list"; done
 gcc -fpreprocessed -dD -E -P translator/runtime/sdl.c 2> /dev/null \
-  | grep -nE '\b(__builtin_)?(sin|cos|tan|sincos|floor|ceil|trunc|round|lround|llround|rint|lrint|nearbyint|fmod|remainder|sqrt|fma|pow)[fl]? *\(' && bad "sdl.c calls libm\"
+  | grep -nE '\b(__builtin_)?(sin|cos|tan|sincos|floor|ceil|trunc|round|lround|llround|rint|lrint|nearbyint|fmod|remainder|sqrt|fma|pow)[fl]? *\(' && bad "sdl.c calls libm"
 test -z "$(find third_party -iname '*sdl*' 2>/dev/null)" || bad "SDL source is in third_party"
 
 # 2. Expected outputs unchanged (added files allowed); committed test files are what regenerate.sh makes
