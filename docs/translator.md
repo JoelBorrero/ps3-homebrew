@@ -14,7 +14,8 @@ faster: switch cases only where control can enter, guest registers and flags in 
 SIMD forms; ticket 031 added threads, atomics and thread-local storage for C library programs (see "Threads (031)").
 Ticket 034 added SDL2 programs' video and render calls, by symbol (see "SDL2 video and render (034)"), ticket 035 the
 rest of the ordinary 2D renderer calls (see "SDL2 render part 2 (035)"), ticket 036 surfaces (see "SDL2 surfaces
-(036)"), and ticket 037 events, controllers and time (see "SDL2 events, controllers and timers (037)").
+(036)"), ticket 037 events, controllers and time (see "SDL2 events, controllers and timers (037)"), and ticket 038
+audio (see "SDL2 audio (038)").
 It handles
 only the `write` and `exit` system calls. N64Recomp and XenonRecomp are the models (decision D7 in `docs/plan.md`).
 The tool uses only Python 3's standard library, so nothing is vendored and `docs/third-party.md` has no row for it.
@@ -746,7 +747,8 @@ Ticket 025 runs the hello world on the PS3 (`apps/nxhello`, see [nxhello.md](nxh
 Unless `RT_NX_HOST_HOOKS` is defined, `nx.c` defines the defaults, so 024's `switch-host` test is unchanged. A
 program that defines `RT_NX_HOST_HOOKS` before including `runtime.c` defines the four hooks itself
 (`apps/nxhello/source/guest.c` and `main.c`). Since 037 `rt_nx_host_running` also tells SDL2 programs to quit, and SDL's
-pads and clock have hooks of their own (see "SDL2 events, controllers and timers (037)", "Host hooks").
+pads, clock and (038) sound device have hooks of their own (see "SDL2 events, controllers and timers (037)", "Host
+hooks").
 
 **The output hook.** `rt_out_hook`, a function pointer `void (*)(const unsigned char *bytes, size_t len)` defined in
 `runtime.c`, is NULL by default, which changes nothing. When it is set, every byte the runtime writes for the
@@ -1347,6 +1349,28 @@ SDL_GameControllerGetJoystick
 SDL_GameControllerGetAxis
 SDL_GameControllerGetButton
 SDL_GameControllerFromInstanceID
+SDL_GetNumAudioDrivers
+SDL_GetAudioDriver
+SDL_GetCurrentAudioDriver
+SDL_GetNumAudioDevices
+SDL_GetAudioDeviceName
+SDL_OpenAudio
+SDL_OpenAudioDevice
+SDL_CloseAudio
+SDL_CloseAudioDevice
+SDL_GetAudioStatus
+SDL_GetAudioDeviceStatus
+SDL_PauseAudio
+SDL_PauseAudioDevice
+SDL_LockAudio
+SDL_LockAudioDevice
+SDL_UnlockAudio
+SDL_UnlockAudioDevice
+SDL_QueueAudio
+SDL_GetQueuedAudioSize
+SDL_ClearQueuedAudio
+SDL_MixAudio
+SDL_MixAudioFormat
 ```
 <!-- /sdl-list -->
 
@@ -1355,8 +1379,8 @@ renderers `SDL_CreateRenderer` and `SDL_DestroyRenderer`; textures `SDL_CreateTe
 `SDL_UpdateTexture`, `SDL_LockTexture`, `SDL_UnlockTexture`, `SDL_SetTextureBlendMode` and `SDL_SetTextureAlphaMod`;
 drawing `SDL_SetRenderDrawColor`, `SDL_SetRenderDrawBlendMode`, `SDL_RenderClear`, `SDL_RenderFillRect`,
 `SDL_RenderFillRects`, `SDL_RenderCopy` and `SDL_RenderPresent`. The 15 after them are in "SDL2 render part 2 (035)",
-the next 14 in "SDL2 surfaces (036)" and the last 37 in "SDL2 events, controllers and timers (037)", which also extend
-some of the rules below.
+the next 14 in "SDL2 surfaces (036)", the next 37 in "SDL2 events, controllers and timers (037)" and the last 22 in
+"SDL2 audio (038)", which also extend some of the rules below.
 
 **Arguments.** The caller leaves the register bits above a parameter's C type undefined (GCC passes
 `SDL_SetRenderDrawColor(r, f, 2 * f, 3 * f, 255)` with 357 in `w3` and `0xffffffff` in `w4`), so each argument is
@@ -1375,10 +1399,10 @@ wrong-kind or destroyed handle stops the program with `recomp: SDL_<name>: 0x<ad
 `SDL_Quit` destroys everything left except surfaces.
 
 **What each wrapper accepts.** Anything else stops with `recomp: SDL_<name>: <what> is not supported (call at
-0x<addr>)` (exit 3), never a silent wrong picture. No supported call fails, so every supported call returns 0 (or a
-handle), and `SDL_GetError` returns an empty guest string.
-- `SDL_Init(flags)`: `SDL_INIT_VIDEO`, `_EVENTS` and (037) `_TIMER`, `_JOYSTICK`, `_GAMECONTROLLER` and `_NOPARACHUTE`.
-  `SDL_Quit()`.
+0x<addr>)` (exit 3), never a silent wrong picture. No supported call but the audio ones (038) fails, so every other
+supported call returns 0 (or a handle), and `SDL_GetError` returns an empty guest string.
+- `SDL_Init(flags)`: every subsystem since 038 (034 had `SDL_INIT_VIDEO` and `_EVENTS`, 037 added `_TIMER`,
+  `_JOYSTICK` and `_GAMECONTROLLER`), and `_NOPARACHUTE`, which is ignored. `SDL_Quit()`.
 - `SDL_CreateWindow(title, x, y, w, h, flags)`: one window at a time, 1280x720 only, after `SDL_Init(SDL_INIT_VIDEO)`.
   The title, position and flags are ignored. `SDL_DestroyWindow(window)`.
 - `SDL_CreateRenderer(window, index, flags)`: one per window; `index` -1 or 0; `flags` from `SDL_RENDERER_SOFTWARE`,
@@ -1432,8 +1456,8 @@ matched bit for bit):
 
 **Limits.** One window, 1280x720 only, one renderer, four pixel formats, two blend modes. Not supported: what "SDL2
 render part 2 (035)" and "SDL2 surfaces (036)" list.
-Events, game controllers and time are in "SDL2 events, controllers and timers (037)"; audio and files come in later
-tickets.
+Events, game controllers and time are in "SDL2 events, controllers and timers (037)" and audio in "SDL2 audio (038)";
+files come in a later ticket.
 
 **Library data.** `--nx-map` keeps every library input section except code (023's rule), so SDL's, Mesa's, newlib's
 and libstdc++'s data sections (tables, strings) are copied into the generated C: about 3.1 MB of C for a `main` of a
@@ -1682,13 +1706,12 @@ from devkitPro's `libSDL2.a` (2.28.5), whose Switch drivers it follows. The 37 f
   `SDL_GameControllerGetAxis`, `SDL_GameControllerGetButton`, `SDL_GameControllerFromInstanceID`.
 
 **Subsystems.** The flags `SDL_INIT_TIMER`, `_VIDEO`, `_JOYSTICK`, `_GAMECONTROLLER`, `_EVENTS` and `_NOPARACHUTE`
-(ignored) are accepted; `_AUDIO`, `_HAPTIC` and `_SENSOR` stop an init.
-`SDL_QuitSubSystem` ignores these three, which never run here, but `_AUDIO` implies `EVENTS` there, as in SDL.
-- `GAMECONTROLLER` implies `JOYSTICK`; `VIDEO` and `JOYSTICK` imply `EVENTS`; the same for quitting.
+(ignored) are accepted, and since 038 `_AUDIO`, `_HAPTIC` and `_SENSOR` too (see "SDL2 audio (038)", "Subsystems").
+- `GAMECONTROLLER` implies `JOYSTICK`; `VIDEO`, `AUDIO` and `JOYSTICK` imply `EVENTS`; the same for quitting.
 - Each has a count. `SDL_Init` and `SDL_InitSubSystem` (the same function) add 1 to each named or implied subsystem;
   `SDL_QuitSubSystem` takes 1 off each, unless it is 0. A subsystem starts at 0 to 1 and ends at 1 to 0. Also, when
-  `VIDEO` or `JOYSTICK` starts it adds 1 more to `EVENTS`, and when it ends it takes that 1 off again. `SDL_Quit` ends
-  all, whatever the counts.
+  `VIDEO`, `JOYSTICK` or `SENSOR` starts it adds 1 more to `EVENTS`, and when it ends it takes that 1 off again.
+  `SDL_Quit` ends all, whatever the counts.
 - Ending `VIDEO` destroys the window, its renderer and its textures. Ending `JOYSTICK` closes every joystick,
   `GAMECONTROLLER` every controller, whatever their counts; ending `JOYSTICK` while a controller is open and
   `GAMECONTROLLER` goes on running stops. Ending `EVENTS` empties the queue and forgets `SDL_EventState`'s changes.
@@ -1703,7 +1726,7 @@ from devkitPro's `libSDL2.a` (2.28.5), whose Switch drivers it follows. The 37 f
   next one start again. `SDL_GetTicks` is its low 32 bits.
 - `SDL_GetPerformanceCounter` is the clock at 19,200,000 Hz (`ns * 12 / 625`, without overflow), and
   `SDL_GetPerformanceFrequency` 19200000, as on a Switch.
-- `SDL_Delay(ms)` calls the second hook.
+- `SDL_Delay(ms)` calls the second hook; with an audio device open, in pieces of at most 10 ms (038).
 
 **Events.** An `SDL_Event` is 56 little-endian guest bytes: `type` 0, `timestamp` 4 and `which` 8, 32 bits each; an
 axis or a button at 12 and a button's `state` at 13, one byte each; an axis's `value` at 16, 16 bits. Every other byte
@@ -1787,14 +1810,18 @@ Guide and every other button or axis read 0.
   no controller event either.
 - The update inside `SDL_GameControllerOpen` comes before the controller counts as open.
 
-**Host hooks.** Two more pairs of 025's kind, declared in `guest.h`, each with its own define, so that programs written
-before still link:
+**Host hooks.** Two more groups of 025's kind (038 added the third), declared in `guest.h`, each with its own define, so
+that programs written before still link:
 
 | Define | Hook | Default (the lanes) |
 |---|---|---|
 | `RT_SDL_HOST_PAD` | `int rt_sdl_host_pad(int index, rt_sdl_pad *pad)`: whether pad 0 to 7 is plugged in, its buttons 0 to 15 (bits) and four axes | no pads |
 | `RT_SDL_HOST_CLOCK` | `uint64_t rt_sdl_host_ns(void)`: the clock in nanoseconds | a virtual clock from 0: a read returns it, then adds 1,000 ns |
 | `RT_SDL_HOST_CLOCK` | `void rt_sdl_host_delay(uint32_t ms)`: `SDL_Delay` | adds `ms` milliseconds to the virtual clock |
+| `RT_SDL_HOST_AUDIO` | `int rt_sdl_host_audio_open(void)`: opens the sound device, 48,000 Hz stereo; 1, or 0 when there is no sound | 1: a simulated device |
+| `RT_SDL_HOST_AUDIO` | `uint32_t rt_sdl_host_audio_wanted(void)`: how many frames to write now; the runtime writes them all before it asks again | what keeps the simulated device 3,584 frames ahead |
+| `RT_SDL_HOST_AUDIO` | `void rt_sdl_host_audio_write(const int16_t *lr, uint32_t frames)`: left, right, in the host's byte order, at most 256 frames a call | throws them away |
+| `RT_SDL_HOST_AUDIO` | `void rt_sdl_host_audio_close(void)` | nothing |
 
 - The runtime makes buttons 16 to 23 from the axes (at least 16384 from the centre: this project's choice), masks other
   bits, and limits axes to -32767.
@@ -1808,12 +1835,12 @@ before still link:
 - An unplugged pad reads as nothing pressed and sticks at 0, so releases arrive. SDL keeps the last state.
 - A stop where SDL returns an error or goes on: an index out of range (NULL in SDL), a NULL or closed handle, a call
   without its subsystem, a joystick closed or ended under its controller (SDL then reads freed memory), the event types
-  above, and an init with the unsupported flags, which SDL accepts.
+  above, and an init with a flag that names no subsystem.
 - Enabling `SDL_TEXTINPUT` with `SDL_EventState` changes nothing else. On a Switch it stops the joysticks' updates.
 - Buttons 16 to 23 go down at this project's threshold, not at the Switch's.
 - Bytes of an event that SDL leaves unset are 0.
 
-**Not supported:** `SDL_INIT_AUDIO`, `_HAPTIC` and `_SENSOR`, rumble, `SDL_AddTimer`, `SDL_JoystickGetHat`, mappings and
+**Not supported:** rumble, `SDL_AddTimer`, `SDL_JoystickGetHat`, mappings and
 GUIDs, event filters and watches, `SDL_PeepEvents`. Touch, keyboard, mouse, text input, window and hot-plug events are
 never made; SDL's Switch driver makes no hot-plug events either. SDL calls from two threads are not locked.
 
@@ -1824,6 +1851,152 @@ it polls, read through SDL's own headers. `tests/switch-host/xlat_sdlinput` and
 checkpoints. `tests/host/sdl_input_test.c` checks values worked out by hand from the rules above, and each stop, with
 its message, in a child process; `tests/big-endian/sdl_input_test.c` includes it. `tests/host/sdl_padmap_test.c` checks
 the PS3's pad conversion (see [sdlrender.md](sdlrender.md), "Pads and time").
+
+## SDL2 audio (038)
+
+Ticket 038 lets SDL2 programs play sound, from an audio callback or from `SDL_QueueAudio`. The wrappers are in the same
+`translator/runtime/sdl.c`, and the rules of 034 to 037 stay. The behaviour was read from devkitPro's `libSDL2.a`
+(2.28.5), whose Switch driver it follows. The 22 functions:
+- devices: `SDL_GetNumAudioDrivers`, `SDL_GetAudioDriver`, `SDL_GetCurrentAudioDriver`, `SDL_GetNumAudioDevices`,
+  `SDL_GetAudioDeviceName`;
+- open and close: `SDL_OpenAudio`, `SDL_OpenAudioDevice`, `SDL_CloseAudio`, `SDL_CloseAudioDevice`;
+- state: `SDL_GetAudioStatus`, `SDL_GetAudioDeviceStatus`, `SDL_PauseAudio`, `SDL_PauseAudioDevice`, `SDL_LockAudio`,
+  `SDL_LockAudioDevice`, `SDL_UnlockAudio`, `SDL_UnlockAudioDevice`;
+- the queue: `SDL_QueueAudio`, `SDL_GetQueuedAudioSize`, `SDL_ClearQueuedAudio`;
+- mixing: `SDL_MixAudio`, `SDL_MixAudioFormat`.
+
+**No second thread** (decision D25). The audio callback runs on the program's own thread, inside some SDL calls (the
+service points below), not on a thread of its own. The runtime runs libnx programs on one thread, and this keeps every
+lane's samples the same. SDL lets a callback run at any moment outside a lock, so a correct program cannot tell, with
+these exceptions:
+- a program that makes no serving call for more than about 75 ms hears its last 85 ms repeated on the PS3 until its next
+  one (silence would need a second thread);
+- one that waits for its callback without a serving call waits forever;
+- one that guards data with a lock of its own, not SDL's, may hang if it makes a serving call while holding it.
+
+**Errors.** Where a rule below says so, a call fails as SDL's does, with its return value: programs run without sound after
+a failed open, and close twice. Unsupported requests stop with a message, as before. `SDL_GetError` stays empty.
+
+**Subsystems.**
+- `SDL_INIT_AUDIO` has a count, and implies `EVENTS` in init and quit; it holds no extra count of it. Starting it makes one
+  `SDL_AUDIODEVICEADDED` (`0x1100`; `which`, at 8, and `iscapture`, one byte at 12, are 0) if that type is enabled. Ending
+  it closes the open device.
+- `SDL_INIT_HAPTIC` and `SDL_INIT_SENSOR` have counts and nothing behind them: the Switch library's drivers are empty. So
+  `SDL_INIT_EVERYTHING` works. `SENSOR` does not imply `EVENTS`, but while it runs it holds one extra count of it, as
+  `VIDEO` does.
+- Start order: events, timer, video, audio, joystick, controller, haptic, sensor. Quit order: sensor, controller, joystick,
+  haptic, audio, video, timer, events.
+
+**Devices.** One driver, `switch`: `SDL_GetNumAudioDrivers` is 1, and `SDL_GetAudioDriver` of any index but 0 is NULL.
+`SDL_GetCurrentAudioDriver` is NULL unless `AUDIO` runs. `SDL_GetNumAudioDevices(0)` is 1, of any other argument 0, and -1
+unless `AUDIO` runs. `SDL_GetAudioDeviceName(0, 0)` is `System audio output device`; NULL for anything else, or unless
+`AUDIO` runs.
+
+**Opening.** `SDL_OpenAudio(desired, obtained)` makes device 1, `SDL_OpenAudioDevice(name, iscapture, desired, obtained,
+allowed)` device 2; only one device of either kind can be open.
+- `SDL_OpenAudio` starts `AUDIO` (count 1) if it is not running. It returns 0, or -1 if a device is open.
+- `SDL_OpenAudioDevice` returns 2; or 0 if `AUDIO` is not running, `iscapture` is not 0, `name` is neither NULL nor the
+  device's name, or a device is open.
+- An `SDL_AudioSpec` is 32 little-endian bytes: freq 0, format 4, channels 6, silence 7, samples 8, size 12, callback 16,
+  userdata 24. `desired` is copied to `obtained` first; then 0 means a default: freq 22050, format `AUDIO_S16LSB`, 2
+  channels, samples the power of two at or above `freq / 1000 * 46`. `desired` is read whole before anything is written:
+  both pointers may be the same.
+- `obtained` is written once `AUDIO` runs, `iscapture` is 0 and, for `SDL_OpenAudio`, device 1 is closed. The copy with its
+  defaults, `silence` and `size` stays there when the open then fails on the name, an open device or the host (over 8
+  channels: without the samples default, `silence` and `size`). A failed `SDL_OpenAudio` with `obtained` NULL leaves
+  `desired` alone.
+- Over 8 channels fails (0 or -1); 3 to 8 stop, and so do a freq outside 4,000 to 192,000, samples over 32,768, and a
+  format that is not one of SDL's ten. A stop comes before the name or an open device is looked at.
+- The device itself is always `AUDIO_S16LSB`, at the program's freq and channels, with samples rounded up to a power of
+  two. `obtained` shows the device's format only with `SDL_AUDIO_ALLOW_FORMAT_CHANGE` (2), and its samples only with
+  `SDL_AUDIO_ALLOW_SAMPLES_CHANGE` (8). `SDL_OpenAudio` allows both when `obtained` is not NULL, none otherwise. What
+  `obtained` says, or would say if it is NULL, is the callback's spec.
+- `silence` is 0x80 for `AUDIO_U8`, `AUDIO_U16LSB` and `AUDIO_U16MSB`, else 0. `size` is bytes per sample * channels *
+  samples. With `obtained` NULL, `SDL_OpenAudio` writes `silence` and `size` into `desired`; `SDL_OpenAudioDevice` writes
+  nothing.
+- If the host has no sound, the open fails like SDL's (0 or -1).
+- A device starts paused. The buffer for the callback is one guest heap block of `size` bytes, which the program cannot
+  free, given back at the close. A full guest heap stops the program.
+
+**Making sound.** At each *service point* the runtime asks the host how many frames it wants, at 48,000 Hz stereo, and
+writes exactly those. The service points: `SDL_RenderPresent` (at its end), each pump (`SDL_PumpEvents`, `SDL_PollEvent`
+and both waits), `SDL_Delay`, `SDL_GetTicks`, `SDL_GetTicks64`, `SDL_GetPerformanceCounter`, `SDL_GetQueuedAudioSize`,
+`SDL_GetAudioStatus`, `SDL_GetAudioDeviceStatus`, and an unlock that brings the count to 0. A call's result is taken after
+its service. Nothing happens at one if no device is open, the device is locked, or a callback is running; with no device
+open every one of these calls is exactly what it was.
+- Frames come from blocks of the callback's `samples`. When the last block is used up, the next one is made:
+  - paused: `silence` bytes;
+  - a queue device (`callback` NULL): bytes from the queue, then `silence` bytes;
+  - otherwise the buffer is filled with `silence` bytes and the callback is called: x0 `userdata`, x1 the buffer, w2 `size`.
+    It is a nested run like `qsort`'s comparator (x30 `RT_RET_NESTED`, the caller's sp); every guest register is restored
+    after.
+- Each sample becomes a 16-bit one, as SDL's converters do: S16, itself; U8 and S8, `v * 32767 / 128` (toward 0) with v
+  centred on 0; U16, `(v - 32768) * 32767 / 32768`, toward 0; F32, limited to -1..1, then `x * 32767.0f` as one float
+  product, cut toward 0, NaN 0; S32, `(float)(v >> 8) * (1.0f / 8388607.0f)`, then as F32. Mono goes to both sides.
+- Rate conversion is linear interpolation in integers: `a` starts as silence and `b` as the first frame. Each output is
+  `a + (b - a) * r / 48000` (64-bit product, toward 0), with r starting at 0; then r grows by freq, and while r is at
+  least 48000 it drops by 48000, `a` takes `b`, and `b` the next frame. So a block is made as soon as `b` needs it.
+- `SDL_Delay(ms)` with a device open: pieces of at most 10 ms, each `rt_sdl_host_delay(piece)` and then a service (which
+  does nothing while locked or in a callback); `ms` 0 is one piece of 0.
+
+**State.** Calls with an id that is not the open device's do nothing: status 0 (`SDL_AUDIO_STOPPED`), queued size 0,
+`SDL_QueueAudio` -1. `SDL_CloseAudio`, `SDL_PauseAudio`, `SDL_LockAudio`, `SDL_UnlockAudio` and `SDL_GetAudioStatus` are for
+device 1.
+- Status: 2 paused, 1 playing. Pause: any value but 0 pauses, from the next block on.
+- Lock adds 1 to a count, unlock takes 1 off, not below 0. While it is over 0 no callback runs and the queue does not
+  drain. Inside a callback both do nothing.
+- Close, and ending `AUDIO`: the device takes no new block. In a loop: ask the host how many frames it wants; write exactly
+  that many, from the frames of the last block still unused (through the converter, until it needs an input frame that does
+  not exist), then zeros; `rt_sdl_host_delay(10)`. The loop ends 80 ms (8 pieces) after the first ask that wrote such a
+  zero, so the host is still fed silence while it plays what it holds. Then the host's device closes. It also
+  closes after 100 asks in a row that wanted nothing (1 s): the host's device has stopped. The lock count is
+  ignored here. This replaces the real library's own wait of two blocks. What is left in the queue is not played.
+- Inside a callback, a close of the open device, `SDL_Quit`, and an `SDL_QuitSubSystem` that ends `AUDIO` stop: SDL waits
+  forever there.
+- `SDL_QueueAudio(dev, data, len)`: -1 if the device has a callback; else 0 for a `len` of 0, without reading `data`; else
+  copies `len` bytes and returns 0. `SDL_GetQueuedAudioSize` is the bytes not yet taken into a block, 0 for a callback
+  device. `SDL_ClearQueuedAudio` empties the queue. The queue is host memory; if there is none left, the program stops.
+
+**Mixing.** `SDL_MixAudioFormat(dst, src, format, len, volume)`: volume 0 does nothing. For each whole sample of `len`:
+- U8: `s = (uint8_t)((src - 128) * volume / 128 + 128)`, `dst` = `dst + s - 128` limited to 0..255.
+- S8, S16, S32: `src * volume / 128` cut to the sample's type (S32 in 64 bits, not cut), plus `dst`, limited to the type.
+- U16: as S16 after taking 32768 off both, and back.
+- F32: `(double)dst + (double)((src * (float)volume) * 0.0078125f)`, limited to plus and minus `FLT_MAX`, as a float. A
+  result that is not a number is stored as `0x7fc00000`: its sign would differ between the lanes.
+- `volume` is a signed 32-bit number, not limited. Division is toward 0; products wrap at 32 bits. Both byte orders of
+  each format; any other format stops.
+- `SDL_MixAudio` uses the format of device 1's callback spec, and does nothing if device 1 is not open.
+
+**The simulated device** (`rt_sdl_sim_audio` in `guest.h`), the default of `RT_SDL_HOST_AUDIO`'s hooks (037's table,
+"Host hooks"), plays 48,000 frames a second (`ns * 3 / 62500`) from what it holds, never below 0, and wants whole blocks of
+256 until it holds 3,584. It reads the clock once in `open` and once in each `wanted`, never in `write` or `close`. On the
+PS3 a real audio port is behind the hooks (see [sdlrender.md](sdlrender.md), "Sound").
+
+**Deviations from SDL** that a program could see:
+- D25's, above.
+- The Switch keeps one block ahead of the callback, this runtime as many frames as the host wants (about 75 ms). So several
+  callbacks can follow each other at once, and sound comes about 75 ms after it was made.
+- The callback's buffer is silent at its start. SDL gives it with an old block in it.
+- SDL's converters give -32768 or -32767 for a sample of exactly -1.0, depending on its place in the buffer; here it is
+  always -32767. Rate conversion differs in quality from SDL's.
+- A close waits until the host has played what it holds, at least 80 ms, not two blocks. The last input frame is not
+  heard: the converter has no next one to go to.
+- `SDL_Delay` with a device open lasts longer than asked by the time its services take: that time is not taken off the
+  pieces.
+- A stop where SDL goes on: 3 to 8 channels, a freq or a block size outside the limits, a full guest heap or no memory for
+  the queue (errors in SDL), and a close inside the callback.
+
+**Not supported:** `SDL_LoadWAV_RW` and `SDL_FreeWAV`, `SDL_AudioCVT`, `SDL_AudioStream`, recording and
+`SDL_DequeueAudio`, `SDL_GetAudioDeviceSpec`, `SDL_GetDefaultAudioInfo`, `SDL_AudioInit`, `SDL_AudioQuit`, `SDL_mixer`. Audio
+calls from two threads are not locked.
+
+**Tests.** `tests/switch/sdlaudio` is an SDL2 program written for this project that calls all 22 and plays three tones,
+made in integers. `tests/switch-host/xlat_sdlaudio` and `tests/switch-ps3-emulator/sdlaudio_frames` run it for 120 frames
+with `tests/switch-host/xlat_sdlaudio/audio.h`, a sound device with the simulated one's timing that hashes the samples:
+both print the same lines, an `audio` line at each close, and the hashes at 034's checkpoints.
+`tests/host/sdl_audio_test.c` checks values worked out by hand from the rules above, with a device of its own, and each
+stop in a child process; `tests/host/sdl_input_test.c` checks the default device. `tests/host/sdl_audioblocks_test.c` checks
+the PS3 port's block arithmetic with a simulated reader. `tests/big-endian` runs all three too.
 
 ## System calls
 

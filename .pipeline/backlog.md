@@ -233,7 +233,16 @@ Findings deferred at ticket close, and questions for later tickets. Add the tick
 - Window events (shown, focus gained), which SDL queues at `SDL_CreateWindow`: a program that waits for one waits forever.
 - `SDL_AddTimer`, rumble, `SDL_JoystickGetHat`, controller mappings and GUIDs, `SDL_PeepEvents` and event filters, when a
   game needs them.
-- With audio: `SDL_QuitSubSystem` ignores `SDL_INIT_AUDIO` today; give it a real count.
+- Done in 038: `SDL_QuitSubSystem` gives `SDL_INIT_AUDIO` a real count.
+
+## From 038
+- Next for SDL2: files and images (`SDL_RWops`, `SDL_LoadBMP`, `SDL_LoadWAV_RW` and `SDL_FreeWAV`), then a first SDL2 game.
+- Listen to `sdlaudio.pkg` in RPCS3 with the firmware, or on a PS3: three tones in turn, no crackle, and `audio closed after
+  0 gaps` three times on the TTY. The real port has only been compiled, linked and tested with a simulated reader.
+- A second host thread that feeds the port, so that a stall is silent instead of repeating the last 85 ms (D25).
+- `SDL_Delay` with a device open lasts longer than asked by the time its services take. Measure on a PS3; take it off then.
+- Measure mixing, conversion and the services in `SDL_GetTicks` loops on a PS3.
+- `SDL_AudioCVT`, `SDL_AudioStream`, more than 2 channels, `SDL_GetAudioDeviceSpec` and `SDL_mixer`, when a game needs them.
 
 ## Decided
 - 001 (decided at 003's close): the owner gives check results in the chat; the main session writes them into the

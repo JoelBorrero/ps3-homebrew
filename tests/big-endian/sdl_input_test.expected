@@ -176,7 +176,8 @@ ok   event and joystick calls without their subsystem stop
 ok   controller calls with only JOYSTICK stop
 ok   SDL_IsGameController needs only JOYSTICK: 1 for 0 to 7, 0 for -1 and 8
 ok   a close and a GetAttached of NULL need no subsystem
-ok   an init of AUDIO, HAPTIC or SENSOR stops
+ok   an init of AUDIO, HAPTIC and SENSOR runs them, and EVENTS
+ok   AUDIO on the default device: 48 frames a ms, 3584 held
 ok   an index out of range stops
 ok   a NULL handle and one of the other kind stop
 ok   and so does a close of one

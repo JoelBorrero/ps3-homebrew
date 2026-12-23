@@ -301,6 +301,29 @@ void rt_sdl_SDL_GameControllerGetJoystick(guest_cpu *cpu, uint64_t at);
 void rt_sdl_SDL_GameControllerGetAxis(guest_cpu *cpu, uint64_t at);
 void rt_sdl_SDL_GameControllerGetButton(guest_cpu *cpu, uint64_t at);
 void rt_sdl_SDL_GameControllerFromInstanceID(guest_cpu *cpu, uint64_t at);
+/* Audio (ticket 038; docs/translator.md, "SDL2 audio (038)"). */
+void rt_sdl_SDL_GetNumAudioDrivers(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_GetAudioDriver(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_GetCurrentAudioDriver(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_GetNumAudioDevices(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_GetAudioDeviceName(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_OpenAudio(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_OpenAudioDevice(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_CloseAudio(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_CloseAudioDevice(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_GetAudioStatus(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_GetAudioDeviceStatus(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_PauseAudio(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_PauseAudioDevice(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_LockAudio(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_LockAudioDevice(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_UnlockAudio(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_UnlockAudioDevice(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_QueueAudio(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_GetQueuedAudioSize(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_ClearQueuedAudio(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_MixAudio(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_MixAudioFormat(guest_cpu *cpu, uint64_t at);
 
 /* The host hooks (ticket 025; docs/translator.md, "Host hooks (025)"): what the platform does for the libnx
  * wrappers. nx.c defines them as the lanes' behaviour (the scripted pad, always running, no output) unless
@@ -316,9 +339,9 @@ void rt_nx_host_exit(void);        /* consoleExit */
  * the four hooks above, still links. */
 void rt_nx_host_framebuffer(const uint8_t *rgba, uint32_t stride);
 
-/* The SDL2 wrappers' hooks (ticket 037), each pair with its own define, so that the programs above still link. The
- * defaults in sdl.c: no pads; and a virtual clock from 0, which a read moves on by 1,000 ns after returning it, a delay
- * by its length and SDL_RenderPresent by 16,666,667 ns. */
+/* The SDL2 wrappers' hooks (tickets 037 and 038), each group with its own define, so that the programs above still
+ * link. The defaults in sdl.c: no pads; a virtual clock from 0, which a read moves on by 1,000 ns after returning it, a
+ * delay by its length and SDL_RenderPresent by 16,666,667 ns; and a simulated sound device. */
 typedef struct {
   /* Bits 0 to 15: A, B, X, Y, stick clicks left and right, L, R, ZL, ZR, +, -, left, up, right, down. */
   uint32_t buttons;
@@ -329,6 +352,37 @@ int rt_sdl_host_pad(int index, rt_sdl_pad *pad);
 /* RT_SDL_HOST_CLOCK: nanoseconds from any start, never going back; and SDL_Delay. */
 uint64_t rt_sdl_host_ns(void);
 void rt_sdl_host_delay(uint32_t ms);
+/* RT_SDL_HOST_AUDIO (038): the sound device, 48,000 Hz stereo.
+ * - open: 1, or 0 when there is no sound;
+ * - wanted: how many frames to write now. The runtime writes them all before it asks again;
+ * - write: frames of left then right, in the host's byte order, at most 256 a call;
+ * - close: after an open that gave 1. */
+int rt_sdl_host_audio_open(void);
+uint32_t rt_sdl_host_audio_wanted(void);
+void rt_sdl_host_audio_write(const int16_t *lr, uint32_t frames);
+void rt_sdl_host_audio_close(void);
+
+/* The simulated sound device's timing: sdl.c's default, and the lanes' device that hashes the samples
+ * (tests/switch-host/xlat_sdlaudio/audio.h). It plays 48,000 frames a second from what it holds, never below 0, and
+ * wants whole blocks of 256 until it holds 3,584. A write adds its frames to held. */
+typedef struct {
+  uint64_t played; /* the clock at the last look, in frames */
+  uint32_t held;   /* the frames written and not played yet */
+} rt_sdl_sim_audio;
+
+static inline void rt_sdl_sim_audio_open(rt_sdl_sim_audio *d, uint64_t ns)
+{
+  d->played = ns * 3 / 62500;
+  d->held = 0;
+}
+
+static inline uint32_t rt_sdl_sim_audio_wanted(rt_sdl_sim_audio *d, uint64_t ns)
+{
+  const uint64_t now = ns * 3 / 62500, gone = now - d->played;
+  d->played = now;
+  d->held = gone < d->held ? d->held - (uint32_t)gone : 0;
+  return d->held < 3584 ? (3584 - d->held + 255) / 256 * 256 : 0;
+}
 
 /* The output hook (ticket 025): NULL by default. When set, every byte the runtime writes for the guest's stdout
  * (the write system call on fd 1, and the C library wrappers when they write to stdout) is also passed to it, in

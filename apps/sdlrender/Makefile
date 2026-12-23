@@ -5,8 +5,8 @@
 # Another Makefile can include this one (tests/switch-ps3-emulator/sdlrender_frames does): sources are found from
 # this file's own folder, and the target is named after the folder make runs in.
 # SDLRENDER_PROGRAM=<name> (environment or make argument) picks the Switch program: sdlrender (034, the default),
-# sdlview (035), sdlsurface (036) or sdlinput (037). Each has its own title, APPID and CONTENTID, so all the
-# packages can be installed.
+# sdlview (035), sdlsurface (036), sdlinput (037) or sdlaudio (038). Each has its own title, APPID and CONTENTID, so all
+# the packages can be installed.
 # First runs tests/switch-host/xlat_<name>/generate.sh, which builds tests/switch/<name> with devkitA64 and devkitPro's
 # SDL2 portlib in the build folder and translates it into $(CURDIR)/build/gen/<name>.c: always in the folder make
 # runs in, never next to the sources, and never committed (it carries library data and build paths). Then builds
@@ -16,7 +16,7 @@
 # translator/runtime/guest.h needs. Needs devkitPro at $(DEVKITPRO) (default /opt/devkitpro: the devkitpro-opt volume
 # mounted there, next to ps3dev-opt at /opt) and stops with a message naming the volume when it is missing.
 # SDLRENDER_TEST_FRAMES=<n> (environment or make argument; 120, the frames the program draws) builds the test
-# program: it prints the frame hashes and the "frames <n>" line the switch-host test prints.
+# program: it prints the frame hashes, the sound hashes (sdlaudio) and the "frames <n>" line the switch-host test prints.
 # Neither SDLRENDER_PROGRAM nor SDLRENDER_TEST_FRAMES is a dependency of the objects: run make clean before switching
 # the program, or between a normal and a test build, in the same folder.
 #---------------------------------------------------------------------------------
@@ -53,8 +53,11 @@ APPID		:=	HSDL00036
 else ifeq ($(strip $(SDLRENDER_PROGRAM)),sdlinput)
 TITLE		:=	SDL2 input test
 APPID		:=	HSDL00037
+else ifeq ($(strip $(SDLRENDER_PROGRAM)),sdlaudio)
+TITLE		:=	SDL2 audio test
+APPID		:=	HSDL00038
 else
-$(error "SDLRENDER_PROGRAM must be sdlrender, sdlview, sdlsurface or sdlinput, not '$(SDLRENDER_PROGRAM)'")
+$(error "SDLRENDER_PROGRAM must be sdlrender, sdlview, sdlsurface, sdlinput or sdlaudio, not '$(SDLRENDER_PROGRAM)'")
 endif
 CONTENTID	:=	UP0001-$(APPID)_00-0000000000000000
 PROGRAM		:=	$(strip $(SDLRENDER_PROGRAM))
@@ -70,13 +73,15 @@ TARGET		:=	$(notdir $(CURDIR))
 BUILD		:=	build
 # GEN is where generate.sh writes $(PROGRAM).c (and its build of the Switch program): under the folder make runs in.
 # translator/runtime, GEN, apps/breakout/source (frame.h, rgba.h) and, for the test build, tests/switch-host's
-# xlat_sdlrender (frames.h) and xlat_sdlinput (input.h) are on the include path only; they are never in SOURCES.
+# xlat_sdlrender (frames.h), xlat_sdlinput (input.h) and xlat_sdlaudio (audio.h) are on the include path only; they are
+# never in SOURCES.
 GEN		:=	$(CURDIR)/$(BUILD)/gen
 SOURCES		:=	$(SDLRENDER_DIR)/source $(SDLRENDER_REPO)/engine/src $(SDLRENDER_REPO)/engine/ps3
 SHADERS		:=	$(SDLRENDER_REPO)/apps/sprites/shaders
 INCLUDES	:=	$(SDLRENDER_DIR)/source $(SDLRENDER_REPO)/engine/include $(SDLRENDER_REPO)/engine/ps3 \
 			$(BREAKOUT_SRC) $(SDLRENDER_REPO)/translator/runtime $(GEN) \
-			$(SDLRENDER_REPO)/tests/switch-host/xlat_sdlrender $(SDLRENDER_REPO)/tests/switch-host/xlat_sdlinput
+			$(SDLRENDER_REPO)/tests/switch-host/xlat_sdlrender $(SDLRENDER_REPO)/tests/switch-host/xlat_sdlinput \
+			$(SDLRENDER_REPO)/tests/switch-host/xlat_sdlaudio
 
 SDLRENDER_TEST_FRAMES ?=
 ifneq ($(strip $(SDLRENDER_TEST_FRAMES)),)
@@ -97,7 +102,7 @@ LDFLAGS		=	$(MACHDEP) -Wl,-Map,$(notdir $@).map
 #---------------------------------------------------------------------------------
 # any extra libraries we wish to link with the project
 #---------------------------------------------------------------------------------
-LIBS	:=	-lrsx -lgcm_sys -lio -lsysutil -lrt -llv2 -lm
+LIBS	:=	-lrsx -lgcm_sys -laudio -lio -lsysutil -lrt -llv2 -lm
 
 #---------------------------------------------------------------------------------
 # list of directories containing libraries, this must be the top level containing

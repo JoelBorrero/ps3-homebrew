@@ -1,15 +1,16 @@
 # SDL2 render test
 
 Written by ticket 034; ticket 035 added a second program, `sdlview` (see "The view test program"), ticket 036 a third,
-`sdlsurface` (see "The surface test program"), and ticket 037 a fourth, `sdlinput` (see "The input test program"), with
-the PS3's pads and clock (see "Pads and time").
+`sdlsurface` (see "The surface test program"), ticket 037 a fourth, `sdlinput` (see "The input test program"), with
+the PS3's pads and clock (see "Pads and time"), and ticket 038 a fifth, `sdlaudio` (see "The audio test program"), with
+its sound (see "Sound").
 `tests/switch/sdlrender` is an SDL2 program written for this project. It is built with devkitA64 and devkitPro's SDL2
 portlib, translated to C by `translator/recomp.py`, and runs on the PS3 as a PSL1GHT program, "SDL2 render test"
 (`HSDL00034`). SDL2's own code is never translated: the program's SDL calls go to the runtime's wrappers
 (`translator/runtime/sdl.c`), whose software renderer draws each frame into a 1280x720 RGBA buffer. The PS3 side
 converts each frame and shows it with the RSX, as Switch Breakout does ([breakout.md](breakout.md)). The wrappers and
 the renderer's rules are in [translator.md](translator.md), "SDL2 video and render (034)", "SDL2 render part 2
-(035)", "SDL2 surfaces (036)" and "SDL2 events, controllers and timers (037)".
+(035)", "SDL2 surfaces (036)", "SDL2 events, controllers and timers (037)" and "SDL2 audio (038)".
 
 ## The test program
 
@@ -81,9 +82,28 @@ pad, both its sticks slowly and in jumps, a second pad plugged in late and pulle
 after 120 frames. It is built with `-fno-tree-vectorize`, as `sdlsurface` is. The same app builds it, as "SDL2 input
 test" (`HSDL00037`), with `SDLRENDER_PROGRAM=sdlinput`.
 
+## The audio test program
+
+`tests/switch/sdlaudio/source/main.c` (ticket 038) calls the 22 functions of "SDL2 audio (038)". It checks the offsets of
+`SDL_AudioSpec` when it is compiled, starts with `SDL_INIT_EVERYTHING`, and plays three tones of its own, triangle waves
+made in integers, 40 frames each:
+- a callback device, 44,100 Hz, mono, `AUDIO_S16SYS`, 1,024 samples: a low tone with a higher one mixed over it, louder
+  and louder; paused from frame 14 to 19;
+- a queue device, 48,000 Hz, stereo, `AUDIO_F32SYS`: a tone a side, topped up to 100 ms;
+- `SDL_OpenAudio`, 22,050 Hz, mono, `AUDIO_U8`: a tone that fades, paused twice.
+
+It prints what the calls give, some states and queued sizes, and how often its callbacks ran, and draws the level of
+every frame so far as a bar, a colour for each part. It ends after 120 frames, or when it is asked to quit. It is built
+with `-fno-tree-vectorize`, as `sdlsurface` is. The same app builds it, as "SDL2 audio test" (`HSDL00038`), with
+`SDLRENDER_PROGRAM=sdlaudio`.
+
+In the lanes the sound device is `tests/switch-host/xlat_sdlaudio/audio.h`: it takes samples at the virtual clock's speed
+and prints, at each close, `audio <n> frames <f> loud <k> hash <16 digits>`: the frames written, those with a side beyond
+1,000, and the FNV-1a 64 of all samples as little-endian bytes. x86-64 and the PS3 must give the same three lines.
+
 ## Pads and time
 
-`source/main.c` defines the runtime's other host hooks too (`guest.c` has the defines), for all four programs. In the
+`source/main.c` defines the runtime's other host hooks too (`guest.c` has the defines), for all five programs. In the
 normal build:
 - `rt_nx_host_running`, which SDL's pump asks, polls the sysutil callback itself and gives 0 once the XMB asked the
   program to quit. So a program that waits for events without drawing can be closed.
@@ -91,8 +111,8 @@ normal build:
   `ioPadGetData` gives a `len` of 0 (nothing new), and forgets it when the pad is unplugged. The 8th pad is never
   plugged in.
 - `rt_sdl_host_ns`: the time base, `t / f * 10^9 + t % f * 10^9 / f`, which does not overflow.
-- `rt_sdl_host_delay`: `sysUsleep`, in pieces of at most 100 ms, with `sysUtilCheckCallback` between pieces, so that the system
-  is answered during a long delay.
+- `rt_sdl_host_delay`: `sysUsleep`, with `sysUtilCheckCallback` after each 100 ms slept in total, across calls, so that
+  the system is answered during a long delay, also when the runtime makes it of 10 ms pieces (038).
 
 `source/padmap.h` converts a pad, without PS3 calls (`tests/host/sdl_padmap_test.c` tests it on the host):
 
@@ -108,6 +128,26 @@ A stick goes through the engine's dead zone (`input_stick`: raw 104 to 152 is 0,
 32767 / 1000.
 
 The test build takes the pads and the quit request from the script instead, and keeps the runtime's virtual clock.
+
+## Sound
+
+`source/audioport.c` defines the four `rt_sdl_host_audio_*` hooks in the normal build: one audio port of 2 channels and 16
+blocks of 256 frames (5.3 ms each) at 48,000 Hz, opened as Input and Sound's is ([input.md](input.md), "Sound").
+- If a call fails, the port is not opened, one line `sdlrender: error audio <call> <code>` goes to the TTY, and the
+  program's open fails: it goes on without sound. RPCS3 without the firmware does that.
+- The runtime asks at each service point how many frames to write. The answer is every block from the next unwritten one
+  up to 14 ahead of the reader's (74.7 ms), never the one being read, as `audio_ring` (`engine/src/mixer.c`) says.
+- The port's read index is only known modulo 16 blocks (85.3 ms). So if more than 74 ms passed since the last ask, the
+  ring starts again just after the reader, whatever the index says, and so it does if the reader is found past the last
+  block written. Until then the port has played its old blocks again: a program that makes no SDL call that serves the
+  sound for that long is heard repeating itself (decision D25). `sdlrender: audio closed after <n> gaps` tells how often.
+- A program that ends without closing its device leaves the port playing; an `atexit` stops and closes it.
+
+`source/audioblocks.h` has the arithmetic, without PS3 calls (`tests/host/sdl_audioblocks_test.c` tests it with a
+simulated reader, also on a big-endian CPU): the due blocks, a cursor in them, for writes may end anywhere, and each sample
+as a float, `v / 32768`.
+
+The test build compiles none of it and uses the lanes' simulated device: headless RPCS3 has no audio port.
 
 ## Build
 
@@ -127,14 +167,14 @@ docker run --rm --pull=never --platform linux/amd64 -v ps3dev-opt:/opt \
 ```
 
 `make -C <folder> pkg SDLRENDER_PROGRAM=sdlview` builds the view test program instead, `=sdlsurface` the surface
-test program and `=sdlinput` the input test program. The default is `sdlrender`, and any other name stops the build. The
+test program, `=sdlinput` the input test program and `=sdlaudio` the audio test program. The default is `sdlrender`, and any other name stops the build. The
 objects are not rebuilt when it changes: use another folder, or run `make clean` first. Each program has its own title,
-`APPID` and `CONTENTID`, so all four packages can be installed.
+`APPID` and `CONTENTID`, so all five packages can be installed.
 
 The package is named after the folder make runs in. `make` alone gives the SELF; `make clean` removes `build/` and
 every output. Without devkitA64 at `DEVKITPRO` the build stops with `sdlrender: no devkitA64 at <path>: ...`.
 
-What the build does (`apps/sdlrender/Makefile`), with `sdlrender` as the program (the other three have the same steps
+What the build does (`apps/sdlrender/Makefile`), with `sdlrender` as the program (the other four have the same steps
 under their own names):
 1. Runs `tests/switch-host/xlat_sdlrender/generate.sh` into `$(CURDIR)/build/gen`: it copies `tests/switch/sdlrender`
    to `build/gen/src`, builds it with devkitA64, copies the ELF and map to `build/gen/sdlrender.elf` and
@@ -145,7 +185,7 @@ under their own names):
    files of Switch Breakout's frame upload, `apps/breakout/source/frame.c` and `rgba.c`, named one by one with
    `vpath` (`apps/breakout` is not changed, and its `main.c` and `guest.c` are not built), with
    `ppu-gcc -std=c11 -O2 -Wall -Wextra -Werror`, and Sprites and Text's shaders (`apps/sprites/shaders`).
-   `source/guest.c` is the only file that sees the runtime: it defines the host hooks' macros, includes
+   `source/guest.c` is the only file that compiles the runtime: it defines the host hooks' macros, includes
    `runtime.c`, then `sdlrender.c` with its `main` renamed `sdlrender_guest_main`.
 
 `source/main.c` sets up video and the frame upload, then runs the program. Its framebuffer hook converts each
@@ -158,8 +198,8 @@ at `tests/switch-host/xlat_sdlrender/frames.h`'s checkpoints (frames 1, 2, 30, 6
 before conversion) and `frames <n>` at exit, as the switch-host test does. The `switch-ps3-emulator` lane builds it
 from `tests/switch-ps3-emulator/sdlrender_frames/Makefile`; its expected file is the same file as
 `tests/switch-host/xlat_sdlrender.expected`. `tests/switch-ps3-emulator/sdlview_frames` does the same for `sdlview`,
-against the same file as `tests/switch-host/xlat_sdlview.expected`, `sdlsurface_frames` for `sdlsurface` and
-`sdlinput_frames` for `sdlinput`.
+against the same file as `tests/switch-host/xlat_sdlview.expected`, `sdlsurface_frames` for `sdlsurface`,
+`sdlinput_frames` for `sdlinput` and `sdlaudio_frames` for `sdlaudio`.
 
 ## Looking at it
 
@@ -170,4 +210,6 @@ program shows turning textures, thin lines and outlines, and a white frame aroun
 bar at each side. The surface test program shows a large green canvas with coloured pillars, gradient discs, orange and
 light blue balls (the blue ones with magenta corners, where the X byte is not the key's) and a scrolling strip, and
 beside it the disc and the balls again, with no magenta. The input test program shows two dark panels with grey buttons,
-which react to the first two pads, and a purple bar sliding below. Close it from the XMB (the PS button).
+which react to the first two pads, and a purple bar sliding below. Close it from the XMB (the PS button). The audio test
+program plays three tones in turn, for two seconds in all, and shows their levels as blue, green and orange bars; the sound
+needs the firmware installed in RPCS3, or a PS3.

@@ -1,5 +1,5 @@
-/* SDL2 render test (tickets 034 to 037; docs/sdlrender.md): tests/switch/sdlrender, or with SDLRENDER_PROGRAM
- * tests/switch/sdlview, sdlsurface or sdlinput, is an SDL2 program built with devkitA64 and devkitPro's SDL2
+/* SDL2 render test (tickets 034 to 038; docs/sdlrender.md): tests/switch/sdlrender, or with SDLRENDER_PROGRAM
+ * tests/switch/sdlview, sdlsurface, sdlinput or sdlaudio, is an SDL2 program built with devkitA64 and devkitPro's SDL2
  * portlib. Translated to C by translator/recomp.py while the program is built (guest.c), it runs as a PSL1GHT program.
  * Its SDL calls go to the runtime's wrappers (translator/runtime/sdl.c), whose software renderer hands each
  * SDL_RenderPresent's 1280x720 picture to the framebuffer hook here. The hook converts it to A8R8G8B8 and draws it
@@ -11,13 +11,15 @@
  * - rt_nx_host_running, at every pump: polls the sysutil callback; 0 once the XMB asks the program to quit;
  * - rt_sdl_host_pad: pads 0 to 6, converted by padmap.h; the 8th is never plugged in;
  * - rt_sdl_host_ns and rt_sdl_host_delay: the time base in nanoseconds, and sysUsleep;
+ * - rt_sdl_host_audio_*, the sound device (038): in audioport.c;
  * - rt_nx_host_buttons, _present and _exit, which no program here needs: nothing.
  *
  * SDLRENDER_TEST_FRAMES=<n> (the emulator lane's test build, n = 120) also prints "frame <n> hash <FNV-1a 64>" at
  * tests/switch-host/xlat_sdlrender/frames.h's checkpoints, over the picture's bytes before conversion, and
  * "frames <n>" at exit, exactly as the switch-host test does, so the two lanes' expected outputs are the same file.
- * It takes the pads and the quit request from tests/switch-host/xlat_sdlinput/input.h's script and the time from
- * sdl.c's virtual clock, so its events are the switch-host test's too. The normal build prints "sdlrender: done after
+ * It takes the pads and the quit request from tests/switch-host/xlat_sdlinput/input.h's script, the time from sdl.c's
+ * virtual clock and the sound device from tests/switch-host/xlat_sdlaudio/audio.h, which hashes the samples, so its
+ * events and its sound are the switch-host tests' too. The normal build prints "sdlrender: done after
  * <n> frames" at exit instead. The guest's own output (what the program prints) goes to stdout, the TTY, in both.
  *
  * Byte order: the picture's bytes go to frame.c as they are (R, G, B, A); texels are the PPU's own big-endian values,
@@ -40,6 +42,7 @@
 #include "guest.h" /* translator/runtime/guest.h: the host hooks (the runtime is in guest.c) */
 #include "video.h" /* engine/ps3/video.h */
 #ifdef SDLRENDER_TEST_FRAMES
+#include "audio.h"  /* tests/switch-host/xlat_sdlaudio/audio.h: the simulated sound device */
 #include "frames.h" /* tests/switch-host/xlat_sdlrender/frames.h */
 #include "input.h"  /* tests/switch-host/xlat_sdlinput/input.h */
 #else
@@ -113,14 +116,19 @@ uint64_t rt_sdl_host_ns(void) {
   return ticks / freq * 1000000000u + ticks % freq * 1000000000u / freq;
 }
 
-/* In pieces of 100 ms, so that the system gets its callback during a long delay. A piece also fits sysUsleep's 32 bits
- * of microseconds. */
+/* The system gets its callback after each 100 ms slept, across calls: with a sound device open SDL_Delay comes in
+ * pieces of 10 ms (038). A piece also fits sysUsleep's 32 bits of microseconds. */
 void rt_sdl_host_delay(uint32_t ms) {
+  static uint32_t slept; /* since the last callback */
   while (ms) {
-    const uint32_t piece = ms < 100 ? ms : 100;
+    const uint32_t left = 100 - slept, piece = ms < left ? ms : left;
     sysUsleep(piece * 1000);
     ms -= piece;
-    if (ms) sysUtilCheckCallback();
+    slept += piece;
+    if (slept == 100) {
+      slept = 0;
+      sysUtilCheckCallback();
+    }
   }
 }
 #endif
