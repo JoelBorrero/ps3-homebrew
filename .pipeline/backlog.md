@@ -245,13 +245,23 @@ Findings deferred at ticket close, and questions for later tickets. Add the tick
 - `SDL_AudioCVT`, `SDL_AudioStream`, more than 2 channels, `SDL_GetAudioDeviceSpec` and `SDL_mixer`, when a game needs them.
 
 ## From 039
-- Next for SDL2: a first SDL2 game.
+- Done in 040: a first SDL2 game.
 - Install `sdlfiles.pkg` in RPCS3 with the firmware, or on a PS3: the pictures show, one sound plays, and the TTY names the
   package's own `romfs` folder. Agents have only tested the folder next to a `.self`.
 - A larger guest heap, for sounds and files of 16 MiB or more.
 - Saving files, and `sdmc:/` paths; the C library's own `fopen` family.
 - `SDL_image` and PNG; RLE and 16-bit BMP; ADPCM WAV; `SDL_AudioCVT`; streams a program builds with `SDL_AllocRW`.
 - `translator/runtime/sdl.c` grew by over 1,000 lines; move files and images to a file of their own.
+
+## From 040
+- Owner's check still open: play Starfall (`starfall.pkg`) in RPCS3 with the firmware or on a PS3, with sound and a controller,
+  and copy the TTY's time lines.
+- If the time lines show work above 16.7 ms: clear only the bars, and let the RSX scale the 160x120 picture itself.
+- Save the high score, once translated programs can save files.
+- `recomp.py`: say so when a program reads library tables that the translation zeroes (only newlib's `_ctype_` is kept).
+- `make -j pkg` fails in a clean folder for the PS3 apps (older than 040): the package step does not wait for the program.
+- `xlat_starfall_boss/generate.sh` can pass the lane's 120 s limit when other compilers use the same processors.
+- Integer-to-float conversions are tested only in round to nearest: the translator supports only the default FPCR.
 
 ## Decided
 - 001 (decided at 003's close): the owner gives check results in the chat; the main session writes them into the
