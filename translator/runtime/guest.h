@@ -156,6 +156,12 @@ void rt_c_strtol(guest_cpu *cpu, uint64_t at);
 void rt_c_strtoul(guest_cpu *cpu, uint64_t at);
 void rt_c_qsort(guest_cpu *cpu, uint64_t at);
 void rt_c_itoa(guest_cpu *cpu, uint64_t at); /* ticket 026 */
+/* Ticket 040, for libnx programs: newlib's rand, and this project's sin, sinf and cosf (rt_math.h), whose result is in
+ * v0 (they change no other register). */
+void rt_c_rand(guest_cpu *cpu, uint64_t at);
+void rt_c_sin(guest_cpu *cpu, uint64_t at);
+void rt_c_sinf(guest_cpu *cpu, uint64_t at);
+void rt_c_cosf(guest_cpu *cpu, uint64_t at);
 _Noreturn void rt_c_exit(guest_cpu *cpu, uint64_t at);
 void rt_c_errno_location(guest_cpu *cpu, uint64_t at);
 
@@ -359,6 +365,10 @@ void rt_sdl_SDL_GetRGB(guest_cpu *cpu, uint64_t at);
 void rt_sdl_SDL_GetRGBA(guest_cpu *cpu, uint64_t at);
 void rt_sdl_SDL_LoadWAV_RW(guest_cpu *cpu, uint64_t at);
 void rt_sdl_SDL_FreeWAV(guest_cpu *cpu, uint64_t at);
+/* The two more that Starfall calls (ticket 040; docs/translator.md, "SDL2 render part 2 (035)" and "SDL2 files and
+ * images (039)"). */
+void rt_sdl_SDL_GetRenderDrawBlendMode(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_memset(guest_cpu *cpu, uint64_t at);
 
 /* The host hooks (ticket 025; docs/translator.md, "Host hooks (025)"): what the platform does for the libnx
  * wrappers. nx.c defines them as the lanes' behaviour (the scripted pad, always running, no output) unless
@@ -853,6 +863,7 @@ void rt_v_mul_4s(uint64_t *d, const uint64_t *n, const uint64_t *m);
 void rt_v_cmgt_4s(uint64_t *d, const uint64_t *n, const uint64_t *m);
 void rt_v_umax_16b(uint64_t *d, const uint64_t *n, const uint64_t *m);
 void rt_v_shl_4s(uint64_t *d, const uint64_t *n, unsigned shift);
+void rt_v_sshr_2s(uint64_t *d, const uint64_t *n, unsigned shift);
 void rt_v_sshr_4s(uint64_t *d, const uint64_t *n, unsigned shift);
 void rt_v_addv_4s(uint64_t *d, const uint64_t *n);
 void rt_v_fadd_4s(uint64_t *d, const uint64_t *n, const uint64_t *m);

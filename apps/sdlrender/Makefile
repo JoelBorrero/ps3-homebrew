@@ -7,7 +7,8 @@
 # SDLRENDER_PROGRAM=<name> (environment or make argument) picks the Switch program: sdlrender (034, the default),
 # sdlview (035), sdlsurface (036), sdlinput (037), sdlaudio (038) or sdlfiles (039). Each has its own title, APPID and
 # CONTENTID, so all the packages can be installed. sdlfiles also has files, made by its assets.py: they go to romfs/ next
-# to the .self and to USRDIR/romfs in the package.
+# to the .self and to USRDIR/romfs in the package. starfall (040) is a game, third_party/starfall with ports/starfall's
+# patch and Makefile, and has its own folder, apps/starfall, which includes this file (docs/starfall.md).
 # First runs tests/switch-host/xlat_<name>/generate.sh, which builds tests/switch/<name> with devkitA64 and devkitPro's
 # SDL2 portlib in the build folder and translates it into $(CURDIR)/build/gen/<name>.c: always in the folder make
 # runs in, never next to the sources, and never committed (it carries library data and build paths). Then builds
@@ -18,6 +19,7 @@
 # mounted there, next to ps3dev-opt at /opt) and stops with a message naming the volume when it is missing.
 # SDLRENDER_TEST_FRAMES=<n> (environment or make argument; 120, the frames the program draws) builds the test
 # program: it prints the frame hashes, the sound hashes (sdlaudio) and the "frames <n>" line the switch-host test prints.
+# For starfall it is 780, what its script plays.
 # Neither SDLRENDER_PROGRAM nor SDLRENDER_TEST_FRAMES is a dependency of the objects: run make clean before switching
 # the program, or between a normal and a test build, in the same folder.
 #---------------------------------------------------------------------------------
@@ -60,11 +62,25 @@ APPID		:=	HSDL00038
 else ifeq ($(strip $(SDLRENDER_PROGRAM)),sdlfiles)
 TITLE		:=	SDL2 files test
 APPID		:=	HSDL00039
+else ifeq ($(strip $(SDLRENDER_PROGRAM)),starfall)
+TITLE		:=	Starfall
+APPID		:=	HSTF00040
+STARFALLFLAGS	:=	-DSDLRENDER_STARFALL
 else
-$(error "SDLRENDER_PROGRAM must be sdlrender, sdlview, sdlsurface, sdlinput, sdlaudio or sdlfiles, not '$(SDLRENDER_PROGRAM)'")
+$(error "SDLRENDER_PROGRAM must be sdlrender, sdlview, sdlsurface, sdlinput, sdlaudio, sdlfiles or starfall, not '$(SDLRENDER_PROGRAM)'")
 endif
 CONTENTID	:=	UP0001-$(APPID)_00-0000000000000000
 PROGRAM		:=	$(strip $(SDLRENDER_PROGRAM))
+
+# What the translated program is made from, besides the translator and its generate.sh.
+ifeq ($(PROGRAM),starfall)
+STARFALL_SRC	:=	$(SDLRENDER_REPO)/third_party/starfall
+PROGRAM_SRC	:=	$(wildcard $(STARFALL_SRC)/*.c $(STARFALL_SRC)/src/* $(STARFALL_SRC)/include/*) \
+			$(SDLRENDER_REPO)/ports/starfall/starfall.patch $(SDLRENDER_REPO)/ports/starfall/Makefile
+else
+PROGRAM_SRC	:=	$(wildcard $(SDLRENDER_REPO)/tests/switch/$(PROGRAM)/source/*) \
+			$(SDLRENDER_REPO)/tests/switch/$(PROGRAM)/Makefile
+endif
 
 #---------------------------------------------------------------------------------
 # TARGET is the name of the output
@@ -77,15 +93,15 @@ TARGET		:=	$(notdir $(CURDIR))
 BUILD		:=	build
 # GEN is where generate.sh writes $(PROGRAM).c (and its build of the Switch program): under the folder make runs in.
 # translator/runtime, GEN, apps/breakout/source (frame.h, rgba.h) and, for the test build, tests/switch-host's
-# xlat_sdlrender (frames.h), xlat_sdlinput (input.h) and xlat_sdlaudio (audio.h) are on the include path only; they are
-# never in SOURCES.
+# xlat_sdlrender (frames.h), xlat_sdlinput (input.h), xlat_sdlaudio (audio.h) and xlat_starfall (script.h, picture.h)
+# are on the include path only; they are never in SOURCES.
 GEN		:=	$(CURDIR)/$(BUILD)/gen
 SOURCES		:=	$(SDLRENDER_DIR)/source $(SDLRENDER_REPO)/engine/src $(SDLRENDER_REPO)/engine/ps3
 SHADERS		:=	$(SDLRENDER_REPO)/apps/sprites/shaders
 INCLUDES	:=	$(SDLRENDER_DIR)/source $(SDLRENDER_REPO)/engine/include $(SDLRENDER_REPO)/engine/ps3 \
 			$(BREAKOUT_SRC) $(SDLRENDER_REPO)/translator/runtime $(GEN) \
 			$(SDLRENDER_REPO)/tests/switch-host/xlat_sdlrender $(SDLRENDER_REPO)/tests/switch-host/xlat_sdlinput \
-			$(SDLRENDER_REPO)/tests/switch-host/xlat_sdlaudio
+			$(SDLRENDER_REPO)/tests/switch-host/xlat_sdlaudio $(SDLRENDER_REPO)/tests/switch-host/xlat_starfall
 
 SDLRENDER_TEST_FRAMES ?=
 ifneq ($(strip $(SDLRENDER_TEST_FRAMES)),)
@@ -93,7 +109,7 @@ TESTFLAGS	:=	-DSDLRENDER_TEST_FRAMES=$(strip $(SDLRENDER_TEST_FRAMES))
 endif
 
 # The generated file guest.c includes, and the id main.c finds the package's files by.
-PROGRAMFLAGS	:=	-DSDLRENDER_GUEST_C='"$(PROGRAM).c"' -DSDLRENDER_APPID='"$(APPID)"'
+PROGRAMFLAGS	:=	-DSDLRENDER_GUEST_C='"$(PROGRAM).c"' -DSDLRENDER_APPID='"$(APPID)"' $(STARFALLFLAGS)
 
 # The program's files: what makes them, or nothing. ppu_rules copies PKGFILES's contents into the package, beside
 # USRDIR. BUILDDIR is this build folder in both of make's runs.
@@ -186,8 +202,7 @@ endif
 
 #---------------------------------------------------------------------------------
 # The translated program, made again when its source, its Makefile or the translator changes.
-$(GEN)/$(PROGRAM).c: $(wildcard $(SDLRENDER_REPO)/tests/switch/$(PROGRAM)/source/*) \
-		$(SDLRENDER_REPO)/tests/switch/$(PROGRAM)/Makefile $(SDLRENDER_REPO)/translator/recomp.py \
+$(GEN)/$(PROGRAM).c: $(PROGRAM_SRC) $(SDLRENDER_REPO)/translator/recomp.py \
 		$(SDLRENDER_REPO)/tests/switch-host/xlat_$(PROGRAM)/generate.sh $(ASSETS)
 	@test -x "$(DEVKITPRO)/devkitA64/bin/aarch64-none-elf-gcc" || { \
 		echo "sdlrender: no devkitA64 at $(DEVKITPRO): mount the devkitpro-opt volume at /opt/devkitpro (see docs/sdlrender.md)" >&2; \

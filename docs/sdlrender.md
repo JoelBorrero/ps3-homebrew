@@ -201,15 +201,18 @@ docker run --rm --pull=never --platform linux/amd64 -v ps3dev-opt:/opt \
 ```
 
 `make -C <folder> pkg SDLRENDER_PROGRAM=sdlview` builds the view test program instead, `=sdlsurface` the surface
-test program, `=sdlinput` the input test program, `=sdlaudio` the audio test program and `=sdlfiles` the files test program. The default is `sdlrender`, and any other name stops the build. The
+test program, `=sdlinput` the input test program, `=sdlaudio` the audio test program and `=sdlfiles` the files test
+program. `=starfall` builds a game, Starfall (040): use `apps/starfall/Makefile`, which includes this one, and see
+[starfall.md](starfall.md). The default is `sdlrender`, and any other name stops the build. The
 objects are not rebuilt when it changes: use another folder, or run `make clean` first. Each program has its own title,
-`APPID` and `CONTENTID`, so all six packages can be installed.
+`APPID` and `CONTENTID`, so all the packages can be installed.
 
 The package is named after the folder make runs in. `make` alone gives the SELF; `make clean` removes `build/`, `romfs/` and
 every output. Without devkitA64 at `DEVKITPRO` the build stops with `sdlrender: no devkitA64 at <path>: ...`.
 
-What the build does (`apps/sdlrender/Makefile`), with `sdlrender` as the program (the other five have the same steps
-under their own names, and `sdlfiles` those of "Files"):
+What the build does (`apps/sdlrender/Makefile`), with `sdlrender` as the program (the others have the same steps
+under their own names, `sdlfiles` also those of "Files"; Starfall is made from `third_party/starfall`, its patch and its
+port's Makefile instead of a folder of `tests/switch`):
 1. Runs `tests/switch-host/xlat_sdlrender/generate.sh` into `$(CURDIR)/build/gen`: it copies `tests/switch/sdlrender`
    to `build/gen/src`, builds it with devkitA64, copies the ELF and map to `build/gen/sdlrender.elf` and
    `build/gen/sdlrender.map`, checks that `recomp.py --stats` reports `unsupported: 0` and translates it with
@@ -225,7 +228,8 @@ under their own names, and `sdlfiles` those of "Files"):
 `source/main.c` sets up video and the frame upload, then runs the program. Its framebuffer hook converts each
 presented frame to A8R8G8B8 and draws it over the screen; `video_flip` waits for the previous flip, so the program
 shows one frame per display frame and quits after its 120 frames, printing
-`sdlrender: done after 120 frames` on the TTY. `sdlinput` goes on until the XMB asks it to quit.
+`sdlrender: done after 120 frames` on the TTY. `sdlinput` and Starfall go on until the XMB asks them to quit. Starfall's
+build alone also prints how long its frames take ([starfall.md](starfall.md), "The time lines").
 
 The **test build** is the same source with `SDLRENDER_TEST_FRAMES=120`: it also prints `frame <n> hash <FNV-1a 64>`
 at `tests/switch-host/xlat_sdlrender/frames.h`'s checkpoints (frames 1, 2, 30, 60 and 120, over the picture's bytes
@@ -234,6 +238,8 @@ from `tests/switch-ps3-emulator/sdlrender_frames/Makefile`; its expected file is
 `tests/switch-host/xlat_sdlrender.expected`. `tests/switch-ps3-emulator/sdlview_frames` does the same for `sdlview`,
 against the same file as `tests/switch-host/xlat_sdlview.expected`, `sdlsurface_frames` for `sdlsurface`,
 `sdlinput_frames` for `sdlinput`, `sdlaudio_frames` for `sdlaudio` and `sdlfiles_frames` for `sdlfiles`.
+`starfall_frames` (`SDLRENDER_TEST_FRAMES=780`) does it for Starfall, with the pads, the checkpoints and the end of
+`tests/switch-host/xlat_starfall/script.h` in place of `input.h`'s and `frames.h`'s.
 
 ## Looking at it
 

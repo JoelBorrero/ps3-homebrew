@@ -1,4 +1,4 @@
-/* The translated SDL2 test program (apps/sdlrender, tickets 034 to 039): the only file of the program that compiles
+/* The translated SDL2 test program (apps/sdlrender, tickets 034 to 040; apps/starfall): the only file of the program that compiles
  * the runtime. It includes translator/runtime/runtime.c (with libc.c, nx.c and sdl.c) with the host hooks' defines, so
  * the hooks come from main.c: the framebuffer, libnx's other four (SDL's events ask rt_nx_host_running), the pads and
  * the files (039); the sound device (038), from audioport.c, or in the test build from the lanes' audio.h, which main.c includes; and in

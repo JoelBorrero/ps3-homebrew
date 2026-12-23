@@ -828,16 +828,19 @@ void rt_v_shl_4s(uint64_t *d, const uint64_t *n, unsigned shift)
   d[1] = r[1];
 }
 
-/* SSHR: shift 1 to 32; 32 gives the sign in every bit. */
-void rt_v_sshr_4s(uint64_t *d, const uint64_t *n, unsigned shift)
+/* SSHR: shift 1 to 32; 32 gives the sign in every bit. The 2S form zeroes the upper half (040). */
+static void v_sshr_s(uint64_t *d, const uint64_t *n, unsigned shift, unsigned elements)
 {
   uint64_t r[2] = {0, 0};
   unsigned i;
-  for (i = 0; i < 4; i++)
+  for (i = 0; i < elements; i++)
     v_set(r, i, 32, g_asr32((uint32_t)v_get(n, i, 32), shift > 31 ? 31 : shift));
   d[0] = r[0];
   d[1] = r[1];
 }
+
+void rt_v_sshr_2s(uint64_t *d, const uint64_t *n, unsigned shift) { v_sshr_s(d, n, shift, 2); }
+void rt_v_sshr_4s(uint64_t *d, const uint64_t *n, unsigned shift) { v_sshr_s(d, n, shift, 4); }
 
 /* ADDV: the sum of the four elements, written to the S register (the rest zeroed). */
 void rt_v_addv_4s(uint64_t *d, const uint64_t *n)

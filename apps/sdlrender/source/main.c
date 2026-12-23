@@ -1,11 +1,13 @@
-/* SDL2 render test (tickets 034 to 039; docs/sdlrender.md): tests/switch/sdlrender, or with SDLRENDER_PROGRAM
- * tests/switch/sdlview, sdlsurface, sdlinput, sdlaudio or sdlfiles, is an SDL2 program built with devkitA64 and
- * devkitPro's SDL2 portlib. Translated to C by translator/recomp.py while the program is built (guest.c), it runs as a PSL1GHT program.
+/* SDL2 render test (tickets 034 to 040; docs/sdlrender.md): tests/switch/sdlrender, or with SDLRENDER_PROGRAM
+ * tests/switch/sdlview, sdlsurface, sdlinput, sdlaudio or sdlfiles, or the game Starfall (040; docs/starfall.md), is an
+ * SDL2 program built with devkitA64 and devkitPro's SDL2 portlib. Translated to C by translator/recomp.py while the
+ * program is built (guest.c), it runs as a PSL1GHT program.
  * Its SDL calls go to the runtime's wrappers (translator/runtime/sdl.c), whose software renderer hands each
  * SDL_RenderPresent's 1280x720 picture to the framebuffer hook here. The hook converts it to A8R8G8B8 and draws it
  * over the whole screen with the RSX, with Switch Breakout's frame upload (apps/breakout/source/frame.c and rgba.c,
  * shared by file name in the Makefile). video_flip waits for the previous flip, so the program shows one picture per
- * display frame. The program draws 120 frames and quits; sdlinput runs until the XMB asks it to quit.
+ * display frame. The program draws 120 frames and quits; sdlinput and Starfall run until the XMB asks them to quit
+ * (or SELECT on Starfall's title).
  *
  * The other hooks (037; guest.h) serve SDL's events, pads and time:
  * - rt_nx_host_running, at every pump: polls the sysutil callback; 0 once the XMB asks the program to quit;
@@ -22,7 +24,10 @@
  * virtual clock and the sound device from tests/switch-host/xlat_sdlaudio/audio.h, which hashes the samples, so its
  * events and its sound are the switch-host tests' too. Its files come from the disk, as the normal build's do. The normal
  * build prints where they are when the first is asked for, and "sdlrender: done after
- * <n> frames" at exit instead. The guest's own output (what the program prints) goes to stdout, the TTY, in both.
+ * <n> frames" at exit instead. Starfall's test build (n = 780) takes the pads, the checkpoints and the end from
+ * tests/switch-host/xlat_starfall/script.h, and prints picture.h's check after each hash. Starfall's normal build also
+ * prints, every 600 frames, how long a frame's work took (work_time below). The guest's own output (what the program
+ * prints) goes to stdout, the TTY, in both.
  *
  * Byte order: the picture's bytes go to frame.c as they are (R, G, B, A); texels are the PPU's own big-endian values,
  * which the RSX reads. */
@@ -48,9 +53,23 @@
 #ifdef SDLRENDER_TEST_FRAMES
 #include "audio.h"  /* tests/switch-host/xlat_sdlaudio/audio.h: the simulated sound device */
 #include "frames.h" /* tests/switch-host/xlat_sdlrender/frames.h */
-#include "input.h"  /* tests/switch-host/xlat_sdlinput/input.h */
+#ifdef SDLRENDER_STARFALL
+#include "picture.h" /* tests/switch-host/xlat_starfall/picture.h */
+#include "script.h"  /* tests/switch-host/xlat_starfall/script.h */
+#define checkpoint starfall_checkpoint
+#define script_pad starfall_script_pad
+#define script_running starfall_script_running
+#else
+#include "input.h" /* tests/switch-host/xlat_sdlinput/input.h */
+#define checkpoint sdlrender_checkpoint
+#define script_pad sdlinput_script_pad
+#define script_running sdlinput_script_running
+#endif
 #else
 #include "padmap.h"
+#ifdef SDLRENDER_STARFALL
+#define WORK_TIMES
+#endif
 #endif
 
 #define PADS 7
@@ -94,7 +113,7 @@ static void sysutil_callback(u64 status, u64 param, void *usrdata) {
 int rt_nx_host_running(void) {
   sysUtilCheckCallback();
 #ifdef SDLRENDER_TEST_FRAMES
-  if (!sdlinput_script_running(frames)) return 0;
+  if (!script_running(frames)) return 0;
 #endif
   return running;
 }
@@ -111,7 +130,7 @@ void rt_nx_host_exit(void) {
 
 #ifdef SDLRENDER_TEST_FRAMES
 int rt_sdl_host_pad(int index, rt_sdl_pad *pad) {
-  return sdlinput_script_pad(frames, index, pad);
+  return script_pad(frames, index, pad);
 }
 #else
 /* Each pad's last data: PSL1GHT reports length 0 when nothing changed since the last read. */
@@ -141,10 +160,43 @@ uint64_t rt_sdl_host_ns(void) {
   return ticks / freq * 1000000000u + ticks % freq * 1000000000u / freq;
 }
 
+#ifdef WORK_TIMES
+#define WORK_FRAMES 600
+#define WORK_LIMIT_NS 16700000u
+
+static uint64_t idle_ns; /* slept in rt_sdl_host_delay and spent in video_flip since the last present's end */
+
+/* At each present's end, now: a frame's work is the time since the last one's end less idle_ns, so without the wait
+ * for the display and the game's own sleep. Every WORK_FRAMES frames, one line with the mean, the largest and how many
+ * took more than one display frame at 60 Hz. */
+static void work_time(uint64_t now) {
+  static uint64_t last, sum, largest;
+  static unsigned count, over;
+  if (last) {
+    const uint64_t work = now - last - idle_ns;
+    sum += work;
+    if (work > largest) largest = work;
+    over += work > WORK_LIMIT_NS;
+    if (++count == WORK_FRAMES) {
+      printf("starfall: %u frames, work mean %u us, largest %u us, %u over 16.7 ms\n", count,
+             (unsigned)(sum / count / 1000), (unsigned)(largest / 1000), over);
+      fflush(stdout);
+      sum = largest = 0;
+      count = over = 0;
+    }
+  }
+  last = now;
+  idle_ns = 0;
+}
+#endif
+
 /* The system gets its callback after each 100 ms slept, across calls: with a sound device open SDL_Delay comes in
  * pieces of 10 ms (038). A piece also fits sysUsleep's 32 bits of microseconds. */
 void rt_sdl_host_delay(uint32_t ms) {
   static uint32_t slept; /* since the last callback */
+#ifdef WORK_TIMES
+  const uint64_t start = rt_sdl_host_ns();
+#endif
   while (ms) {
     const uint32_t left = 100 - slept, piece = ms < left ? ms : left;
     sysUsleep(piece * 1000);
@@ -155,6 +207,9 @@ void rt_sdl_host_delay(uint32_t ms) {
       sysUtilCheckCallback();
     }
   }
+#ifdef WORK_TIMES
+  idle_ns += rt_sdl_host_ns() - start;
+#endif
 }
 #endif
 
@@ -162,9 +217,13 @@ void rt_nx_host_framebuffer(const uint8_t *rgba, uint32_t stride) {
   sysUtilCheckCallback();
   frames++;
 #ifdef SDLRENDER_TEST_FRAMES
-  if (sdlrender_checkpoint(frames)) {
-    printf("frame %u hash %016llx\n", (unsigned)frames,
+  if (checkpoint(frames)) {
+    printf("frame %u hash %016llx", (unsigned)frames,
            (unsigned long long)sdlrender_fnv1a64(rgba, (size_t)stride * FRAME_H));
+#ifdef SDLRENDER_STARFALL
+    printf(", %s", starfall_picture(rgba, stride));
+#endif
+    printf("\n");
     fflush(stdout);
   }
 #endif
@@ -172,7 +231,15 @@ void rt_nx_host_framebuffer(const uint8_t *rgba, uint32_t stride) {
   const int texture = (int)(frames % FRAME_TEXTURES);
   frame_convert(rgba, stride, texture);
   frame_draw(texture);
+#ifdef WORK_TIMES
+  const uint64_t start = rt_sdl_host_ns();
   video_flip();
+  const uint64_t end = rt_sdl_host_ns();
+  idle_ns += end - start;
+  work_time(end);
+#else
+  video_flip();
+#endif
 }
 
 /* At exit (the guest's main returned, or it called exit): no frame is drawn after this. */
