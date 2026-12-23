@@ -1,0 +1,459 @@
+# starfall.patch: the port of Starfall (third_party/starfall, MIT, commit f4f8f10) for ticket 040 (docs/starfall.md).
+# Apply it to a copy of that folder, never to third_party/ itself:
+#   cp -R third_party/starfall/. <copy>/ && cd <copy> && git apply -p1 <repo>/ports/starfall/starfall.patch
+# The context lines and the lines taken away are upstream's code, under its MIT licence (third_party/starfall/LICENSE).
+# Build the patched copy with ports/starfall/Makefile (README.md there).
+#
+# What each file's hunks do, and why:
+# include/port_input.h, src/port_input.c (new)
+#   Controller input: opens all 8 controllers SDL reports, turns their presses into the key events that
+#   process_input_events() handles, and gives a key table of its own in place of SDL_GetKeyboardState. With
+#   STARFALL_DEV_TOOLS only, two more buttons for the boss test: L1 (key 5, the boss wave) and L2 (invulnerable).
+# main.c
+#   1. Includes port_input.h.
+#   2. process_input_events() passes each event through port_input_event() first.
+#   3. SDL_Init starts the controllers too.
+#   4. The window is 1280x720, the only size the runtime's SDL_CreateWindow takes.
+#   5. A 160x120 target texture takes the logical size's place. Upstream's screen shake sets the viewport every
+#      frame, which drops a logical size's side bars: on its 640x480 window there are none, on 1280x720 the picture
+#      would move to the left edge.
+#   6. The keys come from port_input_keyboard(). With STARFALL_DEV_TOOLS only, L2 turns the player's
+#      dev_invulnerable on and off.
+#   7. Each frame is drawn into the texture, which is then copied between two black bars and presented.
+#   8. The texture is destroyed at the end.
+# src/game_render.c
+#   1. The texts on the title and game over screens name the controller's buttons.
+#   2. SDL_RenderPresent is gone from here: main.c shows the picture.
+# src/highscore.c
+#   The high score lasts until the program ends (the owner's choice): no file is read or written.
+diff --git a/include/port_input.h b/include/port_input.h
+new file mode 100644
+--- /dev/null
++++ b/include/port_input.h
+@@ -0,0 +1,26 @@
++#ifndef PORT_INPUT_H
++#define PORT_INPUT_H
++
++#include <SDL.h>
++
++#include "game_render.h"
++
++// The port's controller input (ps3-homebrew, ticket 040): turns
++// controller events into the key events process_input_events() handles,
++// and stands in for SDL_GetKeyboardState(). Every controller plays the
++// same ship.
++
++// Call with each polled event before looking at it. Opens a controller
++// when it is added, and rewrites a button press as the key press (or the
++// quit) it means in this state. Leaves every other event as it is.
++void port_input_event(SDL_Event *event, GameState state);
++
++// The keys held now, by SDL_Scancode: once per frame, after the events.
++const Uint8 *port_input_keyboard(void);
++
++#ifdef STARFALL_DEV_TOOLS
++// Whether L2 (ZL) went down since the last call.
++int port_input_take_invulnerable(void);
++#endif
++
++#endif
+--- a/main.c
++++ b/main.c
+@@ -22,6 +22,7 @@
+ #include "soundtrack.h"
+ #include "game_render.h"
+ #include "dev_tools.h"
++#include "port_input.h"
+ 
+ // Target frame rate for the main loop.
+ #define TARGET_FPS 60
+@@ -360,6 +361,9 @@
+ 
+     while (SDL_PollEvent(&event))
+     {
++        // The port plays with controllers: their presses become keys.
++        port_input_event(&event, runtime->game_state);
++
+         if (event.type == SDL_QUIT)
+         {
+             *running = 0;
+@@ -1238,7 +1242,7 @@
+     // alongside frame_time at the bottom of the main loop, below.
+     Uint32 last_frame_duration_ms = 0;
+ 
+-    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO) != 0)
++    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMECONTROLLER) != 0)
+     {
+         printf("SDL_Init failed: %s\n", SDL_GetError());
+         return 1;
+@@ -1272,8 +1276,8 @@
+                              "Starfall",
+                              SDL_WINDOWPOS_CENTERED,
+                              SDL_WINDOWPOS_CENTERED,
+-                             640,
+-                             480,
++                             1280,
++                             720,
+                              SDL_WINDOW_SHOWN
+                          );
+ 
+@@ -1303,11 +1307,22 @@
+         return 1;
+     }
+ 
+-    // Render at the original game's 160x120 resolution; SDL scales
+-    // this up to fill our 640x480 window.
+-    if (SDL_RenderSetLogicalSize(renderer, 160, 120) != 0)
++    // Render at the original game's 160x120 resolution, into a texture
++    // that is then copied to the middle of the 1280x720 window, 6 times
++    // larger. A logical size would not keep the picture centered: the
++    // screen shake sets the viewport every frame, which drops the
++    // logical size's side bars.
++    SDL_Texture *picture = SDL_CreateTexture(
++                               renderer,
++                               SDL_PIXELFORMAT_ABGR8888,
++                               SDL_TEXTUREACCESS_TARGET,
++                               SCREEN_WIDTH,
++                               SCREEN_HEIGHT
++                           );
++
++    if (picture == NULL)
+     {
+-        printf("Failed to set logical resolution: %s\n", SDL_GetError());
++        printf("Texture creation failed: %s\n", SDL_GetError());
+ 
+         SDL_DestroyRenderer(renderer);
+         SDL_DestroyWindow(window);
+@@ -1428,7 +1443,14 @@
+             &dev_action_requested
+         );
+ 
+-        const Uint8 *keyboard = SDL_GetKeyboardState(NULL);
++        const Uint8 *keyboard = port_input_keyboard();
++
++#ifdef STARFALL_DEV_TOOLS
++        if (port_input_take_invulnerable())
++        {
++            player.dev_invulnerable = !player.dev_invulnerable;
++        }
++#endif // STARFALL_DEV_TOOLS
+ 
+         if (runtime.game_state == GAME_PLAYING)
+         {
+@@ -1798,8 +1820,19 @@
+             .now = now
+         };
+ 
++        SDL_SetRenderTarget(renderer, picture);
++
+         game_render_frame(renderer, &render_ctx);
+ 
++        // Show the picture between two black bars.
++        SDL_Rect place = { 160, 0, 960, 720 };
++
++        SDL_SetRenderTarget(renderer, NULL);
++        SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
++        SDL_RenderClear(renderer);
++        SDL_RenderCopy(renderer, picture, NULL, &place);
++        SDL_RenderPresent(renderer);
++
+         Uint32 frame_time = SDL_GetTicks() - frame_start;
+ 
+         // Remember this frame's processing time for next frame's stats
+@@ -1820,6 +1853,7 @@
+     // -------------------------
+ 
+     // Destroy resources in reverse order of their creation.
++    SDL_DestroyTexture(picture);
+     SDL_DestroyRenderer(renderer);
+     SDL_DestroyWindow(window);
+     audio_shutdown();
+--- a/src/game_render.c
++++ b/src/game_render.c
+@@ -381,9 +381,9 @@
+         );
+         draw_centered_text(renderer, high_score_text, 46, 1);
+ 
+-        draw_centered_text(renderer, "PRESS SPACE", 62, 1);
+-        draw_centered_text(renderer, "ARROWS MOVE", 92, 1);
+-        draw_centered_text(renderer, "SPACE FIRE", 102, 1);
++        draw_centered_text(renderer, "PRESS START", 62, 1);
++        draw_centered_text(renderer, "DPAD MOVE", 92, 1);
++        draw_centered_text(renderer, "CROSS FIRE", 102, 1);
+     }
+ 
+     // Everything below is gameplay presentation - the ship, HUD,
+@@ -628,7 +628,7 @@
+         }
+ 
+         draw_centered_text(renderer, high_score_line_text, 62, 1);
+-        draw_centered_text(renderer, "PRESS ENTER", 82, 1);
++        draw_centered_text(renderer, "PRESS START", 82, 1);
+     }
+ 
+     // Developer diagnostics overlays (v0.9.0 Phase 6) - persistent
+@@ -667,6 +667,5 @@
+     // open (see dev_tools.h/dev_tools.c).
+     dev_tools_render(renderer, ctx->dev_tools);
+ 
+-    // Display the completed frame in the window.
+-    SDL_RenderPresent(renderer);
++    // The port's main() copies the picture to the window and shows it.
+ }
+--- a/src/highscore.c
++++ b/src/highscore.c
+@@ -1,97 +1,17 @@
+ #include "highscore.h"
+ 
+-#include <limits.h>
+-#include <stdio.h>
+-#include <stdlib.h>
++// The port keeps the high score for the session only, in main()'s own
++// high_score: there is no file (ps3-homebrew, ticket 040).
+ 
+-// A small human-readable save file - just the high score as plain
+-// text (e.g. "12450"), nothing more. Stored relative to the working
+-// directory the game is launched from; that's fine for a first
+-// implementation, but means the file lives wherever the executable
+-// happens to be run from rather than a proper per-user save location
+-// - worth revisiting if this game is ever packaged for distribution.
+-#define HIGHSCORE_FILE "highscore.dat"
+-
+-// Load the persisted high score, tolerating every way the file could
+-// be missing or wrong without treating any of them as a real error.
+ int highscore_load(void)
+ {
+-    FILE *file = fopen(HIGHSCORE_FILE, "r");
+-
+-    if (file == NULL)
+-    {
+-        // Most likely the first time the game has ever been run here
+-        // - not an error, just nothing saved yet.
+-        return 0;
+-    }
+-
+-    // A high score easily fits in a handful of digits; this is
+-    // generous enough to still safely read (and reject) a much longer
+-    // line of garbage without overflowing the buffer.
+-    char line[64];
+-
+-    if (fgets(line, sizeof(line), file) == NULL)
+-    {
+-        // Empty file.
+-        fclose(file);
+-        return 0;
+-    }
+-
+-    fclose(file);
+-
+-    // strtol() writes back how far it actually got into *endptr. If
+-    // that's still pointing at the very start of the buffer, it found
+-    // no digits at all (e.g. the file contained
+-    // "grandpa_gg_was_here") - anything parsed after that point, like
+-    // a trailing newline, doesn't need to be checked separately.
+-    char *endptr;
+-    long value = strtol(line, &endptr, 10);
+-
+-    if (endptr == line)
+-    {
+-        return 0;
+-    }
+-
+-    // Reject a negative score outright, and clamp an absurdly large
+-    // one (a hand-edited or corrupted file) down to something score,
+-    // an int everywhere else in the game, can hold safely.
+-    if (value < 0)
+-    {
+-        return 0;
+-    }
+-
+-    if (value > INT_MAX)
+-    {
+-        value = INT_MAX;
+-    }
+-
+-    return (int)value;
++    return 0;
+ }
+ 
+-// Save a new high score, overwriting the file entirely - this only
+-// ever gets called with the new full value, never an increment.
++// Success, so nothing warns that the score was not kept.
+ int highscore_save(int score)
+ {
+-    FILE *file = fopen(HIGHSCORE_FILE, "w");
++    (void)score;
+ 
+-    if (file == NULL)
+-    {
+-        fprintf(stderr, "Warning: could not save high score.\n");
+-        return 0;
+-    }
+-
+-    fprintf(file, "%d\n", score);
+-
+-    // fclose() can still fail here (e.g. a full disk) even though
+-    // fopen() and fprintf() above succeeded - buffered data isn't
+-    // guaranteed to have actually reached the file until the close
+-    // succeeds. Without this check, a failed save would be silently
+-    // reported as successful.
+-    if (fclose(file) != 0)
+-    {
+-        fprintf(stderr, "Warning: could not save high score.\n");
+-        return 0;
+-    }
+-
+     return 1;
+ }
+diff --git a/src/port_input.c b/src/port_input.c
+new file mode 100644
+--- /dev/null
++++ b/src/port_input.c
+@@ -0,0 +1,147 @@
++#include "port_input.h"
++
++// The Switch's SDL always reports 8 joysticks, plugged in or not, and
++// never removes one. A pad that is pulled out reads as let go.
++#define PORT_PADS 8
++
++#define PORT_STICK_THRESHOLD 12000
++
++static SDL_GameController *pads[PORT_PADS];
++static int pad_count;
++
++static Uint8 keys[SDL_NUM_SCANCODES];
++
++#ifdef STARFALL_DEV_TOOLS
++#define PORT_TRIGGER_THRESHOLD 16000
++
++static int boss_wave_requested;
++static int invulnerable_requested;
++
++int port_input_take_invulnerable(void)
++{
++    int requested = invulnerable_requested;
++
++    invulnerable_requested = 0;
++
++    return requested;
++}
++#endif
++
++static void press_key(SDL_Event *event, SDL_Scancode scancode)
++{
++    SDL_zerop(event);
++
++    event->type = SDL_KEYDOWN;
++    event->key.state = SDL_PRESSED;
++    event->key.keysym.scancode = scancode;
++}
++
++void port_input_event(SDL_Event *event, GameState state)
++{
++    if (event->type == SDL_CONTROLLERDEVICEADDED)
++    {
++        if (pad_count < PORT_PADS)
++        {
++            SDL_GameController *pad = SDL_GameControllerOpen(event->cdevice.which);
++
++            if (pad != NULL)
++            {
++                pads[pad_count++] = pad;
++            }
++        }
++
++        return;
++    }
++
++#ifdef STARFALL_DEV_TOOLS
++    // L2 is a trigger: SDL gives it as an axis that jumps to its end.
++    if (event->type == SDL_CONTROLLERAXISMOTION &&
++            event->caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERLEFT &&
++            event->caxis.value > PORT_TRIGGER_THRESHOLD)
++    {
++        invulnerable_requested = 1;
++    }
++#endif
++
++    if (event->type != SDL_CONTROLLERBUTTONDOWN)
++    {
++        return;
++    }
++
++    switch (event->cbutton.button)
++    {
++    // The PS3's Cross and Circle. Only the title listens for this key
++    // press: firing reads the held key.
++    case SDL_CONTROLLER_BUTTON_A:
++    case SDL_CONTROLLER_BUTTON_B:
++        press_key(event, SDL_SCANCODE_SPACE);
++        break;
++
++    case SDL_CONTROLLER_BUTTON_START:
++        press_key(
++            event,
++            state == GAME_TITLE ? SDL_SCANCODE_SPACE :
++            state == GAME_OVER ? SDL_SCANCODE_RETURN :
++            SDL_SCANCODE_P
++        );
++        break;
++
++    case SDL_CONTROLLER_BUTTON_BACK:
++        if (state == GAME_TITLE)
++        {
++            SDL_zerop(event);
++            event->type = SDL_QUIT;
++        }
++        break;
++
++#ifdef STARFALL_DEV_TOOLS
++    case SDL_CONTROLLER_BUTTON_LEFTSHOULDER:
++        boss_wave_requested = 1;
++        break;
++#endif
++
++    default:
++        break;
++    }
++}
++
++static int held(SDL_GameController *pad, SDL_GameControllerButton button)
++{
++    return SDL_GameControllerGetButton(pad, button) != 0;
++}
++
++const Uint8 *port_input_keyboard(void)
++{
++    int up = 0;
++    int down = 0;
++    int left = 0;
++    int right = 0;
++    int fire = 0;
++
++    for (int i = 0; i < pad_count; i++)
++    {
++        int x = SDL_GameControllerGetAxis(pads[i], SDL_CONTROLLER_AXIS_LEFTX);
++        int y = SDL_GameControllerGetAxis(pads[i], SDL_CONTROLLER_AXIS_LEFTY);
++
++        up |= held(pads[i], SDL_CONTROLLER_BUTTON_DPAD_UP) || y < -PORT_STICK_THRESHOLD;
++        down |= held(pads[i], SDL_CONTROLLER_BUTTON_DPAD_DOWN) || y > PORT_STICK_THRESHOLD;
++        left |= held(pads[i], SDL_CONTROLLER_BUTTON_DPAD_LEFT) || x < -PORT_STICK_THRESHOLD;
++        right |= held(pads[i], SDL_CONTROLLER_BUTTON_DPAD_RIGHT) || x > PORT_STICK_THRESHOLD;
++        fire |= held(pads[i], SDL_CONTROLLER_BUTTON_A) || held(pads[i], SDL_CONTROLLER_BUTTON_B);
++    }
++
++    keys[SDL_SCANCODE_UP] = (Uint8)up;
++    keys[SDL_SCANCODE_DOWN] = (Uint8)down;
++    keys[SDL_SCANCODE_LEFT] = (Uint8)left;
++    keys[SDL_SCANCODE_RIGHT] = (Uint8)right;
++    keys[SDL_SCANCODE_SPACE] = (Uint8)fire;
++
++#ifdef STARFALL_DEV_TOOLS
++    // Key 5 jumps to the boss wave on every frame it is held: hold it
++    // for one.
++    keys[SDL_SCANCODE_5] = (Uint8)boss_wave_requested;
++    boss_wave_requested = 0;
++#endif
++
++    return keys;
++}

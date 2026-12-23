@@ -634,6 +634,9 @@ def decode(w, pc):
         return decode_fp(w, pc)
     if w & 0x9e000000 == 0x0e000000:
         return decode_simd(w, pc)
+    # Advanced SIMD scalar (bits 31 and 30 01): four conversions only (040)
+    if w & 0xde000000 == 0x5e000000:
+        return decode_fp_cvt(w)
 
     # Loads and stores (bit 26 set: the FP and SIMD registers)
     if w & 0x0a000000 == 0x08000000:
@@ -892,7 +895,9 @@ VECTOR_LIST = ['ADD 16B vec', 'ADD 4S vec', 'ADDV 4S across', 'AND 16B vec', 'BI
                'CMGT 4S vec', 'EOR 16B vec', 'FADD 4S vec', 'FMUL 4S elem', 'FMUL 4S vec',
                'INS S from-w',  # 030
                'LD1 S lane',  # 030
-               'MOVI 1D imm', 'MOVI 2S imm', 'MOVI 4S imm', 'MUL 4S vec', 'ORN 16B vec', 'SHL 4S imm', 'SSHR 4S imm',
+               'MOVI 1D imm', 'MOVI 2S imm', 'MOVI 4S imm', 'MUL 4S vec', 'ORN 16B vec', 'SHL 4S imm',
+               'SSHR 2S imm',  # 040
+               'SSHR 4S imm',
                'SUB 4S vec', 'UMAX 16B vec',
                'UMOV D to-x', 'ZIP1 4S vec']  # 030: the forms GCC's vectoriser makes in switch-breakout
 VECTOR_SET = frozenset(VECTOR_LIST)
@@ -1079,6 +1084,23 @@ def decode_fp(w, pc):
         return Insn(name, sz, 'reg', text, vwr(sz, rd, e))
     text = 'fcsel %s, %s, %s, %s' % (vname(sz, rd), vname(sz, rn), vname(sz, rm), COND_NAMES[cond])
     return Insn('FCSEL', sz, 'reg', text, vwr(sz, rd, '%s ? %s : %s' % (COND_C[cond], n, vrd(sz, rm))))
+
+
+def decode_fp_cvt(w):
+    """(040) Conversion between FP and integer with both in SIMD&FP registers (Advanced SIMD scalar two-register
+    miscellaneous): SCVTF, UCVTF, FCVTZS and FCVTZU in S and D, where the integer has the FP value's size. Half
+    precision (0x5e79d800 and the like) has other opcode bits. Returns an Insn or None."""
+    rd, rn, size, u = w & 0x1f, (w >> 5) & 0x1f, (w >> 22) & 3, (w >> 29) & 1
+    to_fp = w & 0xdf3ffc00 == 0x5e21d800
+    if to_fp == bool(size & 2) or not (to_fp or w & 0xdf3ffc00 == 0x5e21b800):
+        return None
+    sz = 'SD'[size & 1]
+    sfx, flags = sz.lower(), u | (2 if sz == 'D' else 0)
+    if to_fp:
+        name, e = 'SU'[u] + 'CVTF', 'rt_icvtf_%s(%s, 0u, %du)' % (sfx, vrd(sz, rn), flags)
+    else:
+        name, e = 'FCVTZ' + 'SU'[u], 'rt_fcvti_%s(%s, 0u, 3u, %du)' % (sfx, vrd(sz, rn), flags)
+    return Insn(name, sz, 'reg', '%s %s, %s' % (name.lower(), vname(sz, rd), vname(sz, rn)), vwr(sz, rd, e))
 
 
 def int_arr(size, q):
@@ -1374,6 +1396,9 @@ LIB_COMMON = ['printf', 'fprintf', 'snprintf', 'sprintf', 'puts', 'putchar', 'fp
               'strcat', 'strchr', 'strrchr', 'strstr',
               'atoi', 'strtol', 'strtoul', 'qsort', 'exit',
               'itoa']  # ticket 026: newlib's itoa, which switch-breakout calls
+# With --nx-map only (ticket 040): newlib's rand sequence and this project's sin, sinf and cosf, which would not be
+# glibc's rand and need not be glibc's last bit. The other names here also serve the glibc programs of --map.
+LIB_NEWLIB = ['rand', 'sin', 'sinf', 'cosf']
 # The names that belong to one C library: the stream objects whose addresses are the guest's stdout and stderr, and
 # the function that returns errno's address. Ticket 024 adds newlib's here.
 LIBC = {'glibc': {'stdout': '_IO_2_1_stdout_', 'stderr': '_IO_2_1_stderr_', 'errno': '__errno_location'}}
@@ -1388,14 +1413,16 @@ LIB_THREADS = ['pthread_create', 'pthread_join', 'pthread_exit', 'pthread_self',
                'pthread_cond_destroy',
                'pthread_key_create', 'pthread_key_delete', 'pthread_getspecific', 'pthread_setspecific',
                'sem_init', 'sem_wait', 'sem_post', 'sem_getvalue', 'sem_destroy', 'sched_yield']
-LIB_LIST = LIB_COMMON + [LIBC[LIBC_NAME]['errno']] + LIB_THREADS
+LIB_LIST = LIB_COMMON + LIB_NEWLIB + [LIBC[LIBC_NAME]['errno']] + LIB_THREADS
 LIB_SET = frozenset(LIB_LIST)
+LIB_NEWLIB_SET = frozenset(LIB_NEWLIB)
 LIB_THREADS_SET = frozenset(LIB_THREADS)
 # Input sections of library objects whose bytes the program cannot need (left out of the generated C). Merged
 # constant and string sections (.rodata.cst*, .rodata.str*) are kept whoever the map credits them to, because the
-# linker merges the program's own constants into them.
+# linker merges the program's own constants into them. newlib's character table (_ctype_) is kept too (040): toupper,
+# isdigit and the others of <ctype.h> read it inline, from the program's own code.
 LIB_DROP = ('.rodata', '.eh_frame', '.gcc_except_table')
-LIB_KEEP = ('.rodata.cst', '.rodata.str')
+LIB_KEEP = ('.rodata.cst', '.rodata.str', '.rodata._ctype_')
 CRT_OBJECTS = ('crt1.o', 'crti.o', 'crtn.o')
 DATA_GAP = 8  # zero bytes inside one run of data before a new run starts
 
@@ -1512,7 +1539,7 @@ class LibProgram:
 
     def __init__(self, data, maptext, nx=False):
         # (031) the thread wrappers take glibc's layouts: not for libnx programs, whose thread calls are newlib's
-        self.lib_set = (LIB_SET - LIB_THREADS_SET) | NX_SET | SDL_SET if nx else LIB_SET
+        self.lib_set = (LIB_SET - LIB_THREADS_SET) | NX_SET | SDL_SET if nx else LIB_SET - LIB_NEWLIB_SET
         self.nx_entry = None
         if nx:
             img = NxImage(data)
@@ -1815,8 +1842,9 @@ NX_LIB = ['consoleInit', 'consoleUpdate', 'consoleExit', 'padConfigureInput', 'p
 NX_SET = frozenset(NX_LIB)
 # The SDL2 wrapper list: the SDL2 video and render functions 034's test program calls (tests/switch/sdlrender), then
 # 035's render part 2 (tests/switch/sdlview), 036's surfaces (tests/switch/sdlsurface), 037's subsystems, time,
-# events, joysticks and controllers (tests/switch/sdlinput), 038's audio (tests/switch/sdlaudio) and 039's files, images
-# and sounds (tests/switch/sdlfiles). With --nx-map, each name goes to rt_sdl_<name> (translator/runtime/sdl.c); SDL2's
+# events, joysticks and controllers (tests/switch/sdlinput), 038's audio (tests/switch/sdlaudio), 039's files, images
+# and sounds (tests/switch/sdlfiles) and the two more that 040's Starfall calls.
+# With --nx-map, each name goes to rt_sdl_<name> (translator/runtime/sdl.c); SDL2's
 # own code is never translated.
 SDL_LIB = ['SDL_Init', 'SDL_Quit', 'SDL_GetError',
            'SDL_CreateWindow', 'SDL_DestroyWindow',
@@ -1860,7 +1888,8 @@ SDL_LIB = ['SDL_Init', 'SDL_Quit', 'SDL_GetError',
            'SDL_malloc', 'SDL_calloc', 'SDL_realloc', 'SDL_free',
            'SDL_GetBasePath', 'SDL_GetPrefPath',
            'SDL_LoadBMP_RW', 'SDL_ConvertSurface', 'SDL_ConvertSurfaceFormat', 'SDL_GetRGB', 'SDL_GetRGBA',
-           'SDL_LoadWAV_RW', 'SDL_FreeWAV']
+           'SDL_LoadWAV_RW', 'SDL_FreeWAV',
+           'SDL_GetRenderDrawBlendMode', 'SDL_memset']
 SDL_SET = frozenset(SDL_LIB)
 
 

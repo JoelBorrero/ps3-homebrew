@@ -332,7 +332,9 @@ from H are unsupported):
 - `FCMP`, `FCMPE` (register and zero forms), `FCCMP`, `FCCMPE`, `FCSEL`;
 - `FCVT` between single and double precision (a NaN is quieted and its payload moved);
 - `FCVTNS`, `FCVTNU`, `FCVTAS`, `FCVTAU`, `FCVTPS`, `FCVTPU`, `FCVTMS`, `FCVTMU`, `FCVTZS`, `FCVTZU` to W and X, and
-  `SCVTF`, `UCVTF` from W and X; `FCVTZS`, `FCVTZU`, `SCVTF` and `UCVTF` also with a fixed-point scale.
+  `SCVTF`, `UCVTF` from W and X; `FCVTZS`, `FCVTZU`, `SCVTF` and `UCVTF` also with a fixed-point scale;
+- `SCVTF`, `UCVTF`, `FCVTZS` and `FCVTZU` from one SIMD&FP register to another, S to S and D to D (040; see "SIMD forms
+  (040)").
 
 **Loads and stores** of B, H, S, D and Q registers: `LDR` and `STR` with an unsigned offset, pre- and post-index, a
 register offset (with its extends and scaling) and unscaled; `LDR` literal of S, D and Q; `LDP`, `STP` (offset,
@@ -343,7 +345,8 @@ loads and stores (`LD1` to `LD4`, `ST1` to `ST4`, the replicate forms) are unsup
 **`--stats` names.** For scalar FP the width is the register size, `S` or `D` (also `B`, `H`, `Q` for loads and
 stores); `FCVT` uses its source size as the width and the destination, `s` or `d`, as the form. Forms: `reg` for
 arithmetic, selects, rounding and register moves; `zero` for a compare with zero; `imm` for `FMOV` immediate; `w`,
-`x`, `w-fix`, `x-fix` for the conversions (the general register's size, and the fixed-point forms); `to-w`, `to-x`,
+`x`, `w-fix`, `x-fix` for the conversions (the general register's size, and the fixed-point forms; `reg` when both
+registers are SIMD&FP ones); `to-w`, `to-x`,
 `from-w`, `from-x` for `FMOV` to or from a general register, with width `D1` for the upper half; loads and stores use
 the integer form names. A vector entry's width is its arrangement (`8B`, `16B`, `4H`, `8H`, `2S`, `4S`, `1D`, `2D`;
 scalar Advanced SIMD forms `1B`, `1H`, `1S`, `1D`) and its form one of `vec` (three registers of the same
@@ -382,6 +385,7 @@ MOVI 4S imm
 MUL 4S vec
 ORN 16B vec
 SHL 4S imm
+SSHR 2S imm
 SSHR 4S imm
 SUB 4S vec
 UMAX 16B vec
@@ -430,6 +434,19 @@ comments in the generated C give the same words). The same for `tests/switch/hel
 already supported); nxhello `unsupported: 0` and no vector instruction. After 030 both report `unsupported: 0`.
 The C library test programs (`clib`, `cheap`, `cstr`) keep `-fno-tree-vectorize` (023's choice; not surveyed).
 
+### SIMD forms (040)
+
+Starfall (see [starfall.md](starfall.md)), built without GCC's vectoriser, needs five forms that no program had before:
+- **Conversions inside the SIMD&FP registers.** GCC loads an `int` straight into an S register and converts it there:
+  `SCVTF`, `UCVTF`, `FCVTZS` and `FCVTZU`, `Sd, Sn` and `Dd, Dn` (`0x5e21d800` and its neighbours in `U` and `sz`). The
+  integer has the FP value's size. They are the same helpers as the conversions from and to W and X (round to nearest
+  even, since FPCR is 0; saturation; a NaN gives 0), and the rest of the V register is zeroed. They are in the scalar
+  set, not on the vector list.
+- **`SSHR` by immediate, `.2S`**, next to 022's `.4S`: shifts 1 to 32, and the upper half is zeroed.
+
+Their neighbours stay unsupported: half precision, the vector conversions (`.2S`, `.4S`, `.2D`), `USHR`, the scalar
+`SSHR Dd`, and `SSHR` with other element sizes. The test is `simd3` (see "Tests").
+
 ## C library
 
 Ticket 023 translates statically linked ARM64 Linux programs that use the C library (`printf`, `malloc`, the string
@@ -476,7 +493,9 @@ thread-local storage is, since ticket 031 (see "Threads (031)").
 **Data.** The segments go into the generated C as runs of non-zero bytes over a zeroed arena (`rt_bytes`; runs closer
 than 8 zero bytes are joined). Bytes the program cannot need are left out (zero): every executable section's bytes
 other than the program's own code, and the library objects' (and `crt` objects') `.rodata*`, `.eh_frame*` and
-`.gcc_except_table`. The merged sections `.rodata.str*` and `.rodata.cst*` stay whoever the map credits them to,
+`.gcc_except_table`. One library table stays (040): newlib's `.rodata._ctype_`, which `toupper`, `isdigit` and the other
+functions of `<ctype.h>` read inline from the program's own code. Without it they see zeros, and Starfall's title,
+written in lower case, was not drawn. The merged sections `.rodata.str*` and `.rodata.cst*` stay whoever the map credits them to,
 because the linker merges the program's own strings and constants into them and credits the result to the first
 object that had one. Library `.data`, `.got` and `.bss` stay: the program reads `stdout` and `stderr` there. A test
 program's generated file is about 0.45 MB.
@@ -548,6 +567,10 @@ strtoul
 qsort
 exit
 itoa
+rand
+sin
+sinf
+cosf
 __errno_location
 pthread_create
 pthread_join
@@ -579,7 +602,9 @@ sched_yield
 ```
 <!-- /lib-list -->
 
-The names from `pthread_create` on are the thread wrappers (ticket 031): see "Threads (031)".
+The names from `pthread_create` on are the thread wrappers (ticket 031): see "Threads (031)". `rand`, `sin`, `sinf` and
+`cosf` (040) are replaced in a libnx program only (`--nx-map`): the others here are glibc's, whose `rand` is another
+sequence. In a glibc program (`--map`) they stop the translation, as any other name does.
 
 **Arguments and results.** A wrapper follows AAPCS64: arguments in x0 to x7 (and v0 to v7 for FP), the rest on the
 stack in 8-byte slots from SP; the result in x0. It returns to x30, like a `RET`, and changes no guest register but x0
@@ -632,6 +657,61 @@ returns <= 0, the merged run copied back through a temporary heap block. So equa
 comparator is called with the same pairs in the same order (newlib's quicksort would differ). Each comparison is a
 nested run of the dispatch loop from the guest's state with x0 and x1 the elements' addresses and x30 =
 `RT_RET_NESTED`; the comparator may call wrappers itself. Elements move as bytes.
+
+**`rand` (040).** newlib's: a 64-bit state that starts at 1, `state = state * 6364136223846793005 + 1`, and the result is
+its bits 32 to 62. The constant, the shift and the start value were read in the disassembly of devkitPro's `libc.a`
+(`rand` and the initial `_impure_data`). There is no `srand`: no program here calls it.
+
+### Sine and cosine (040)
+
+`sin`, `sinf` and `cosf` are this project's own code (`translator/runtime/rt_math.h`), not newlib's and not the host's
+`libm` (see "No maths library"): only double `+`, `-`, `*`, compares and integer operations, never fused, so every lane
+gives the same bits.
+
+- **Method.** `n` is the whole number nearest `x * 2/pi`. `r = x - n * pi/2`, with `pi/2` in three pieces of at most 26
+  bits and a rounded rest: for `|n|` up to 2^27 the products with the pieces are exact, and what the subtractions round off
+  is kept in a second double. Then the Taylor series of sine (to `r^17`) or cosine (to `r^18`) for `|r|` up to about
+  `pi/4`, chosen by the low two bits of `n`. `sinf` and `cosf` do the same in double and round once more.
+- **Range.** `|x|` up to `2^27 * pi/2` (about 2.1e8). A larger finite one stops with
+  `recomp: <name> of a number beyond 2^27 * pi/2 at 0x<call address> is not supported` and exit 3.
+- **Accuracy.** `sin` is within 1 unit in the last place, or within 2^-60 where a sine is that close to 0; `sinf` and `cosf`
+  are within 1 unit of `float`. Measured against a 113-bit sine at 24 million points in 040: at most 0.79 units for `sin`,
+  0.50001 for `sinf` and `cosf`. newlib's own last bit can differ.
+- **Special values.** A NaN gives itself, quieted; an infinity the default NaN (`0x7ff8000000000000`, `0x7fc00000`); -0
+  gives -0.
+- **The constants** come from this script (Python 3, no input): pi by Machin's formula in 120 digits, and the reciprocals
+  of the factorials.
+
+```python
+from decimal import Decimal as D, getcontext
+import struct, math
+getcontext().prec = 120
+def atan_inv(n):
+    x = D(1) / n; s = t = x; k = 1
+    while abs(t) > D(10) ** -118:
+        t = -t / (n * n); k += 2; s += t / k
+    return s
+PI = 4 * (4 * atan_inv(5) - atan_inv(239))
+h = PI / 2
+def near(v): return float(v).hex()
+def cut(v, bits):
+    k = int(v * 2 ** bits)          # floor: v > 0
+    return D(k) / 2 ** bits
+p1 = cut(h, 25); p2 = cut(h - p1, 51); p3 = cut(h - p1 - p2, 77); p4 = h - p1 - p2 - p3
+print('2/pi', near(2 / PI))
+for p in (p1, p2, p3): assert D(float(p)) == p
+print([near(p) for p in (p1, p2, p3, p4)])
+m = h * 2 ** 27; f = float(m)
+if D(f) > m: f = math.nextafter(f, 0)
+print('max', f.hex(), f)
+print('pi/4', near(PI / 4))
+for n in range(3, 20): print(n, near(D(1) / math.factorial(n) * (-1) ** (n // 2)))
+```
+
+`tests/{host,big-endian}/libm_test` checks them: its inputs and references are bit patterns made with Python's `decimal`
+(the script is in the test, after `#if 0`), with inputs next to multiples of `pi/2` and up to the range's end. The test
+works out each error itself, prints the worst, and a hash of the raw results, which both lanes must share; the
+out-of-range stop runs in a child process.
 
 ## libnx programs (024)
 
@@ -1404,6 +1484,8 @@ SDL_GetRGB
 SDL_GetRGBA
 SDL_LoadWAV_RW
 SDL_FreeWAV
+SDL_GetRenderDrawBlendMode
+SDL_memset
 ```
 <!-- /sdl-list -->
 
@@ -1413,7 +1495,9 @@ renderers `SDL_CreateRenderer` and `SDL_DestroyRenderer`; textures `SDL_CreateTe
 drawing `SDL_SetRenderDrawColor`, `SDL_SetRenderDrawBlendMode`, `SDL_RenderClear`, `SDL_RenderFillRect`,
 `SDL_RenderFillRects`, `SDL_RenderCopy` and `SDL_RenderPresent`. The 15 after them are in "SDL2 render part 2 (035)",
 the next 14 in "SDL2 surfaces (036)", the next 37 in "SDL2 events, controllers and timers (037)", the next 22 in
-"SDL2 audio (038)" and the last 31 in "SDL2 files and images (039)", which also extend some of the rules below.
+"SDL2 audio (038)" and the next 31 in "SDL2 files and images (039)", which also extend some of the rules below. The last
+two came with Starfall (040): `SDL_GetRenderDrawBlendMode` writes the draw blend mode as a little-endian 32-bit value and
+returns 0; `SDL_memset` is the C library's `memset`, which `SDL_zero` and `SDL_zerop` call.
 
 **Arguments.** The caller leaves the register bits above a parameter's C type undefined (GCC passes
 `SDL_SetRenderDrawColor(r, f, 2 * f, 3 * f, 255)` with 357 in `w3` and `0xffffffff` in `w4`), so each argument is
@@ -1481,7 +1565,10 @@ matched bit for bit):
   destination rect (NULL: the whole target) unchanged, and an empty source draws nothing. It then scales with
   nearest-neighbour sampling: the source pixel for destination x is
   `src.x + (int)(((int64_t)(x - dst.x) * src.w) / dst.w)`, and the same for y, in 64 bits. The destination is clipped
-  to the screen after that, so a clipped copy samples the same pixels as an unclipped one.
+  to the screen after that, so a clipped copy samples the same pixels as an unclipped one. The code finds the source
+  columns by steps, without a division per pixel, and copies the row above when the same source row comes again and
+  nothing blends or changes it (040): the pixels are the same. `SDL_RenderClear` and fills without blending write one row
+  and copy it to the others.
 - The texture alpha mod multiplies the source alpha: `a * mod / 255`, under `NONE` too (the written alpha). The
   texture's own blend mode applies to copies; the draw blend mode to fills.
 - Texture formats are converted to R, G, B, A when a texture is updated or unlocked: `ABGR8888` is R, G, B, A in
@@ -1494,8 +1581,8 @@ render part 2 (035)" and "SDL2 surfaces (036)" list.
 Events, game controllers and time are in "SDL2 events, controllers and timers (037)" and audio in "SDL2 audio (038)";
 files, pictures and sounds in "SDL2 files and images (039)".
 
-**Library data.** `--nx-map` keeps every library input section except code (023's rule), so SDL's, Mesa's, newlib's
-and libstdc++'s data sections (tables, strings) are copied into the generated C: about 3.1 MB of C for a `main` of a
+**Library data.** `--nx-map` keeps the library input sections that 023's rule keeps (see "C library", "Data"), so SDL's,
+Mesa's, newlib's and libstdc++'s `.data` sections and merged strings are copied into the generated C: about 3.1 MB of C for a `main` of a
 few hundred words. That C, and `apps/sdlrender`'s package, are built locally and never committed or published (see
 `docs/third-party.md`). Dropping library data the program never references is a backlog item.
 
@@ -2269,6 +2356,9 @@ rules above, on files it makes byte by byte, and each stop, with its message, in
     source or both sources the same); `LD1` into every lane from aligned and unaligned addresses, two lanes of one
     register, and with SP as the base (no writeback). The old destination's elements all differ, so a lost element
     shows.
+  - `simd3` (040): the forms of "SIMD forms (040)", each with a destination that was all ones: the conversions on zeros
+    of both signs, infinities, NaNs, halves, values at and past each integer limit, and integers that round to even, up
+    and down in both signs; every shift from 1 to 32, `.2S` and `.4S`, also in place.
   - `err_syscall`, `err_insn`, `err_dispatch`, `err_addr`, `err_edge` and `err_vec`: a `read` system call; a
     half-precision `FADD`; a `BR` to a code address + 2; a load from 0x10; an 8-byte load at the stack top minus 4
     (SP at entry is the top of the arena); a four-register `TBX`, which is not on the vector list. Each must stop
@@ -2326,7 +2416,7 @@ rules above, on files it makes byte by byte, and each stop, with its message, in
   - `cexit` (checks only): stdout, `fflush`, two lines on `stderr` (one through `fwrite`), `exit(3)` from a nested
     function; its stdout, stderr and status must match `qemu-aarch64`'s. `err_lib` calls `fopen` (translation stops
     with exit 2), `err_fmt` prints with `%a` and `err_free` frees a pointer into a block (both stop with exit 3).
-  - Together the three lane programs call every name on the wrapper list before the thread wrappers.
+  - Together the three lane programs call every name on the wrapper list before `rand` and the thread wrappers.
   - `cthreads` (ticket 031; built as `cthreads` with exclusives and `cthreads_lse` with `-march=armv8.1-a`, see
     "Threads (031)"): 4 threads × 100,000 atomic increments of 64- and 16-bit counters, a 32-bit compare-and-swap
     loop and an 8-bit one, exchange, OR, AND NOT and XOR; a sum under a mutex with heap blocks in each thread; a
@@ -2341,6 +2431,7 @@ rules above, on files it makes byte by byte, and each stop, with its message, in
     printed. `regenerate.sh` also writes `generated/cfbench_count.c` with `--count`, which
     `tests/host/xlat_cfbench_count` includes; that test's `main.c` and expected file (the program's output, then the
     counts by object and by helper) are written by hand, since the counts are not QEMU's output.
+- `tests/{host,big-endian}/libm_test.c` (ticket 040): `rand`, `sin`, `sinf` and `cosf`; see "Sine and cosine (040)".
 - `tests/host/xlat_entry` (ticket 028) checks the entry points with a program `gen.py` writes in Python; see "Entry
   points (028)". It is not made by `regenerate.sh` and needs no cross tools.
 - The host and big-endian lanes build and run the `xlat_*` tests, so the translation runs on a little-endian and a

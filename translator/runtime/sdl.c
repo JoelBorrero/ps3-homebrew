@@ -586,6 +586,10 @@ static void sdl_fill(sdl_renderer *r, const sdl_box *c, int blend)
 {
   for (int64_t y = c->y0; y < c->y1; y++) {
     uint8_t *d = sdl_at(r, c->x0, y);
+    if (blend == SDL_BLEND_NONE && y > c->y0 && c->x1 > c->x0) { /* the row above again (040) */
+      memcpy(d, sdl_at(r, c->x0, y - 1), (size_t)(c->x1 - c->x0) * 4);
+      continue;
+    }
     for (int64_t x = c->x0; x < c->x1; x++, d += 4)
       sdl_put(d, r->color[0], r->color[1], r->color[2], r->color[3], blend);
   }
@@ -2699,6 +2703,15 @@ void rt_sdl_SDL_SetRenderDrawBlendMode(guest_cpu *cpu, uint64_t at)
   cpu->x[0] = 0;
 }
 
+/* int SDL_GetRenderDrawBlendMode(SDL_Renderer *renderer, SDL_BlendMode *blendMode) (040): the mode as a little-endian
+ * int through blendMode, which may not be NULL; returns 0. */
+void rt_sdl_SDL_GetRenderDrawBlendMode(guest_cpu *cpu, uint64_t at)
+{
+  const sdl_renderer *r = sdl_get(cpu->x[0], SDL_K_RENDERER, "SDL_GetRenderDrawBlendMode", at);
+  g_st32(cpu->x[1], (uint32_t)r->blend, at);
+  cpu->x[0] = 0;
+}
+
 /* int SDL_RenderClear(SDL_Renderer *renderer): the whole target gets the draw colour, whatever the blend mode, the
  * viewport and the clip rect; returns 0. */
 void rt_sdl_SDL_RenderClear(guest_cpu *cpu, uint64_t at)
@@ -2930,13 +2943,35 @@ void rt_sdl_SDL_RenderCopy(guest_cpu *cpu, uint64_t at)
   if (!any || !sdl_view_clip(r, &c))
     return;
   const int64_t w = d.x1 - d.x0, h = d.y1 - d.y0;
+  /* The source column by steps, quotient and remainder apart: the same columns with no division per pixel (040). */
+  const int64_t step = s.w / w, step_rest = s.w % w;
+  const int64_t first = s.x + (c.x0 - d.x0) * s.w / w, first_rest = (c.x0 - d.x0) * s.w % w;
+  /* Nothing changes a texel: no blending, no mods, and an alpha of its own. */
+  const int plain = t->blend == SDL_BLEND_NONE && !t->opaque && t->mod == 255 && t->cmod[0] == 255 &&
+                    t->cmod[1] == 255 && t->cmod[2] == 255;
+  int64_t last = 0; /* the source row of the row above */
   for (int64_t y = c.y0; y < c.y1; y++) {
     const int64_t sy = s.y + (y - d.y0) * s.h / h;
     const uint8_t *srow = t->rgba + (size_t)sy * (size_t)t->w * 4;
     uint8_t *o = sdl_at(r, c.x0, y);
+    if (plain && y > c.y0 && sy == last) { /* the row above again */
+      memcpy(o, sdl_at(r, c.x0, y - 1), (size_t)(c.x1 - c.x0) * 4);
+      continue;
+    }
+    last = sy;
+    int64_t sx = first, rest = first_rest;
     for (int64_t x = c.x0; x < c.x1; x++, o += 4) {
-      const int64_t sx = s.x + (x - d.x0) * s.w / w;
-      sdl_put_texel(o, srow + (size_t)sx * 4, t);
+      const uint8_t *p = srow + (size_t)sx * 4;
+      if (plain)
+        memcpy(o, p, 4);
+      else
+        sdl_put_texel(o, p, t);
+      sx += step;
+      rest += step_rest;
+      if (rest >= w) {
+        rest -= w;
+        sx++;
+      }
     }
   }
 }
@@ -4070,6 +4105,12 @@ void rt_sdl_SDL_realloc(guest_cpu *cpu, uint64_t at)
 void rt_sdl_SDL_free(guest_cpu *cpu, uint64_t at)
 {
   rt_c_free(cpu, at);
+}
+
+/* void *SDL_memset(void *dst, int c, size_t len) (040): the C library's; the header's SDL_zero calls it. */
+void rt_sdl_SDL_memset(guest_cpu *cpu, uint64_t at)
+{
+  rt_c_memset(cpu, at);
 }
 
 /* char *SDL_GetBasePath(void) and char *SDL_GetPrefPath(const char *org, const char *app): NULL, as on a Switch. */

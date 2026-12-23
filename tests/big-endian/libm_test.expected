@@ -1,0 +1,11 @@
+sin: 146 inputs, worst error 0.784 units, 3 more within 2^-60 near a zero, results 67f9229989b56afd
+ok   sin is within 1 unit in the last place, or 2^-60 near a zero, and odd
+sinf: 143 inputs, worst error 0.493 units, results b4281620a32cd9ed
+ok   sinf is within 1 unit in the last place, and odd
+cosf: 143 inputs, worst error 0.491 units, results 8a64555918f8b491
+ok   cosf is within 1 unit in the last place, and even
+ok   a NaN gives itself, quiet; an infinity gives the default NaN
+ok   sin beyond the range stops
+ok   sinf beyond the range stops
+ok   cosf beyond the range stops
+ok   rand gives newlib's first 8 values and its 1000th

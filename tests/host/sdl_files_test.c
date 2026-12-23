@@ -611,6 +611,18 @@ static void blocks(guest_cpu *cpu)
   expect(1, "SDL_free and SDL_FreeWAV of NULL");
   expect_stop(cpu, free_surface, "bad free of 0x");
   expect_stop(cpu, free_stream, "bad free of 0x");
+
+  /* SDL_memset (040): only the low 8 bits of c, only len bytes, and dst back. It speaks only when it fails, so that
+   * 039's expected output stays. */
+  a = call(cpu, rt_sdl_SDL_malloc, 32, 0, 0, 0, 0);
+  memset(rt_ptr(a, 32), 9, 32);
+  ok = call(cpu, rt_sdl_SDL_memset, a + 1, 0xffffff40, 30, 0, 0) == a + 1 &&
+       call(cpu, rt_sdl_SDL_memset, a + 2, 5, 0, 0, 0) == a + 2;
+  for (unsigned i = 0; i < 32; i++)
+    ok = ok && g_ld8(a + i, 0) == (i == 0 || i == 31 ? 9u : 0x40u);
+  if (!ok)
+    expect(0, "SDL_memset");
+  call(cpu, rt_sdl_SDL_free, a, 0, 0, 0, 0);
 }
 
 /* ---- BMP files */

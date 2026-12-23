@@ -703,6 +703,53 @@ static void targets(guest_cpu *cpu)
   shows(cpu, 9, 9, ".../.#./.#./...", "destroying the current target restores the screen's view");
 }
 
+/* SDL_GetRenderDrawBlendMode (040): 4 bytes, little-endian. It speaks only when it fails, so that 035's expected
+ * output stays. */
+static void draw_blend_mode(guest_cpu *cpu)
+{
+  int ok = 1;
+  for (uint32_t mode = 0; mode < 2; mode++) {
+    call(cpu, rt_sdl_SDL_SetRenderDrawBlendMode, ren, GARBAGE | mode, 0, 0, 0, 0);
+    memset(rt_ptr(OUT, 16), 0xee, 16);
+    call(cpu, rt_sdl_SDL_GetRenderDrawBlendMode, ren, OUT + 4, 0, 0, 0, 0);
+    ok = ok && cpu->x[0] == 0 && g_ld32(OUT, 0) == 0xeeeeeeee && g_ld8(OUT + 4, 0) == mode &&
+         g_ld32(OUT + 4, 0) == mode && g_ld32(OUT + 8, 0) == 0xeeeeeeee;
+  }
+  if (!ok)
+    expect(0, "SDL_GetRenderDrawBlendMode");
+}
+
+/* SDL_RenderCopy's shortcut for a copy that changes no texel (040): a colour mod of blue alone is no such copy, and an
+ * enlarged copy whose left column is clipped away repeats its rows from the right column. As above, silent when right. */
+static void plain_copies(guest_cpu *cpu)
+{
+  fresh(cpu);
+  rect(RECT_S, 0, 0, 1, 1); /* A: 16, 100, 200, 255 */
+  for (unsigned c = 0; c < 3; c++) {
+    call(cpu, rt_sdl_SDL_SetTextureColorMod, tex, c == 0 ? 51 : 255, c == 1 ? 51 : 255, c == 2 ? 51 : 255, 0, 0);
+    rect(RECT_D, (int32_t)c, 0, 1, 1);
+    call(cpu, rt_sdl_SDL_RenderCopy, ren, tex, RECT_S, RECT_D, 0, 0);
+  }
+  call(cpu, rt_sdl_SDL_SetTextureColorMod, tex, 255, 255, 255, 0, 0);
+  call(cpu, rt_sdl_SDL_RenderPresent, ren, 0, 0, 0, 0, 0);
+  if (!px(0, 0, 3, 100, 200, 255) || !px(1, 0, 16, 20, 200, 255) || !px(2, 0, 16, 100, 40, 255))
+    expect(0, "RenderCopy with one channel modded");
+
+  static const char want[4][8] = {".ABBCC.", ".ABBCC.", ".DEEFF.", ".DEEFF."};
+  int ok = 1;
+  fresh(cpu);
+  clip(cpu, 1, 0, 20, 20);
+  rect(RECT_D, 0, 0, 6, 4);
+  call(cpu, rt_sdl_SDL_RenderCopy, ren, tex, 0, RECT_D, 0, 0);
+  call(cpu, rt_sdl_SDL_RenderPresent, ren, 0, 0, 0, 0, 0);
+  for (int y = 0; y < 4; y++)
+    for (int x = 0; x < 7; x++)
+      ok = ok && is(x, y, want[y][x]);
+  if (!ok)
+    expect(0, "an enlarged RenderCopy with its left column clipped away");
+  fresh(cpu);
+}
+
 static void mods_and_queries(guest_cpu *cpu)
 {
   fresh(cpu);
@@ -885,6 +932,8 @@ static void guest_main(guest_cpu *cpu)
   views(cpu);
   targets(cpu);
   mods_and_queries(cpu);
+  draw_blend_mode(cpu);
+  plain_copies(cpu);
   stop_cases(cpu);
   teardown(cpu);
   cpu->x[0] = (uint64_t)failures;

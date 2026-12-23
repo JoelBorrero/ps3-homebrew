@@ -1,5 +1,5 @@
 /* libc.c: the C library by symbol (ticket 023; docs/translator.md, "C library"). Included at the end of runtime.c,
- * so it shares runtime.c's includes and static helpers; it has no includes of its own.
+ * so it shares runtime.c's includes and static helpers; its only include is rt_math.h (040).
  *
  * A program translated with --map starts at main through rt_start. Each call it makes into the C library goes to an
  * rt_c_ wrapper here. A wrapper takes its arguments as AAPCS64 passes them (x0 to x7, v0 to v7 for FP, then 8-byte
@@ -670,6 +670,67 @@ void rt_c_itoa(guest_cpu *cpu, uint64_t at)
   buf[n++] = 0;
   memcpy(c_ptr(str, n, at), buf, n);
   cpu->x[0] = str;
+}
+
+/* int rand(void) (ticket 040): newlib's: a 64-bit state, 1 at the start, times 6364136223846793005 plus 1; the result
+ * is its bits 32 to 62. The program on the lists here never calls srand, so there is none. One state for the program: a
+ * libnx program has no guest threads here. */
+void rt_c_rand(guest_cpu *cpu, uint64_t at)
+{
+  static uint64_t state = 1;
+  (void)at;
+  state = state * UINT64_C(6364136223846793005) + 1;
+  cpu->x[0] = state >> 32 & 0x7fffffffu;
+}
+
+#include "rt_math.h"
+
+_Noreturn static void c_math_range(const char *name, uint64_t at)
+{
+  fprintf(stderr, "recomp: %s of a number beyond 2^27 * pi/2 at 0x%llx is not supported\n", name,
+          (unsigned long long)at);
+  rt_fatal();
+}
+
+/* sin(x + quadrant * pi/2) as double bits, for x's double bits. A NaN gives itself quieted, an infinity the default
+ * NaN; a finite x out of rt_math.h's range stops (exit 3). */
+static uint64_t c_sincos(uint64_t x, unsigned quadrant, const char *name, uint64_t at)
+{
+  if ((x & UINT64_C(0x7fffffffffffffff)) >= UINT64_C(0x7ff0000000000000))
+    return x & UINT64_C(0xfffffffffffff) ? x | UINT64_C(0x8000000000000) : UINT64_C(0x7ff8000000000000);
+  if (!rt_m_in_range(g_hd(x)))
+    c_math_range(name, at);
+  return g_bd(rt_m_sincos(g_hd(x), quadrant));
+}
+
+/* The same in single precision: worked out in double and rounded once more. */
+static uint32_t c_sincosf(uint32_t x, unsigned quadrant, const char *name, uint64_t at)
+{
+  if ((x & 0x7fffffffu) >= 0x7f800000u)
+    return x & 0x7fffffu ? x | 0x400000u : 0x7fc00000u;
+  if (!rt_m_in_range((double)g_hf(x)))
+    c_math_range(name, at);
+  return g_bf((float)rt_m_sincos((double)g_hf(x), quadrant));
+}
+
+/* double sin(double), float sinf(float), float cosf(float) (ticket 040): v0 in, v0 out, the rest of the register
+ * zeroed; x0 is not changed. */
+void rt_c_sin(guest_cpu *cpu, uint64_t at)
+{
+  cpu->v[0][0] = c_sincos(cpu->v[0][0], RT_M_SIN, "sin", at);
+  cpu->v[0][1] = 0;
+}
+
+void rt_c_sinf(guest_cpu *cpu, uint64_t at)
+{
+  cpu->v[0][0] = c_sincosf((uint32_t)cpu->v[0][0], RT_M_SIN, "sinf", at);
+  cpu->v[0][1] = 0;
+}
+
+void rt_c_cosf(guest_cpu *cpu, uint64_t at)
+{
+  cpu->v[0][0] = c_sincosf((uint32_t)cpu->v[0][0], RT_M_COS, "cosf", at);
+  cpu->v[0][1] = 0;
 }
 
 void rt_c_errno_location(guest_cpu *cpu, uint64_t at)
