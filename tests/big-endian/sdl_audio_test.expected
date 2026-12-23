@@ -1,0 +1,123 @@
+the guest program:
+ok   AUDIO implies EVENTS and holds no count of its own
+ok   starting it queues one SDL_AUDIODEVICEADDED
+ok   a second init: counts 2 and 2, and no event
+ok   one quit: it still runs
+ok   two quits: it ended, and EVENTS with it
+ok   with its type disabled no added event is made
+ok   AUDIO ended under VIDEO: EVENTS counts 2
+ok   SENSOR twice: a count of 2, and one of EVENTS, which it holds but does not imply
+ok   one quit: both still run
+ok   two: both ended
+ok   HAPTIC runs alone
+ok   and ends
+ok   SDL_INIT_EVERYTHING: all eight run, EVENTS with a count of 4
+ok   the audio device is announced before the controllers
+ok   SDL_Quit ends all; the open device closes after JOYSTICK's end and before VIDEO's
+ok   a device closes when AUDIO's count reaches 0, not before
+ok   one driver, "switch"; NULL for any index but 0
+ok   without AUDIO: no current driver, -1 devices, no name
+ok   with it: "switch", one output device and none to record from
+ok   its name; NULL for any other index or a recording device
+ok   a spec of zeros gives 22050 Hz, S16LSB, 2 channels, 1024 samples, as 32 little-endian bytes
+ok   SDL_OpenAudioDevice writes nothing to desired
+ok   a device starts paused
+ok   the default samples of 4000, 8000, 44100, 48000 and 192000 Hz: 256, 512, 2048, 4096, 16384
+ok   obtained shows S16LSB only with ALLOW_FORMAT (2) and 1024 samples only with ALLOW_SAMPLES (8)
+ok   the callback's buffer has the size obtained says, or would say if it is NULL
+ok   U8 changed to S16LSB: silence is 0 again
+ok   silence is 0x80 for U8 and both U16s
+ok   SDL_OpenAudio with obtained allows both changes, and leaves desired
+ok   it started AUDIO, with a count of 1
+ok   without obtained only desired's silence and size are written, and nothing changes
+ok   desired and obtained may be the same
+ok   SDL_OpenAudioDevice without AUDIO: 0
+ok   a recording device: 0, and obtained is not written
+ok   another name: 0, and obtained is the copy with its defaults, silence and size, not the device's
+ok   the start of the name is another name
+ok   no sound on the host: 0 and -1; a failed SDL_OpenAudio leaves desired
+ok   9 channels: 0 and -1; obtained has no default samples, silence or size
+ok   the device's own name opens device 2
+ok   a second device: 0, with obtained written
+ok   SDL_OpenAudio with device 2 open: -1, with obtained written
+ok   after a close SDL_OpenAudio opens device 1
+ok   again: -1, and obtained is not written
+ok   SDL_OpenAudioDevice with device 1 open: 0
+ok   a device that wants nothing: no callback
+ok   its arguments: userdata, the buffer, 4 * 2 * 2 bytes; on the caller's stack
+ok   blocks of 4: 3, 4, 7, 8 and 600 frames written in all take 1, 2, 2, 3 and 151 callbacks
+ok   a frame of silence, then its frames in order; at most 256 in a write
+ok   the buffer holds silence at every call
+ok   0x80 for U8, also after a call that wrote something else
+ok   every guest register is as it was afterwards
+ok   without a callback nothing is called: an empty queue is silent
+ok   no open device: nothing asks the host, and the virtual clock moves as before
+ok   with one, paused too, each of these serves once: SDL_RenderPresent, two pumps, the ticks, the counter, the queued size and both statuses
+ok   SDL_Delay of 0, 5 and 25 ms: 1, 1 and 3 services
+ok   none while the device is locked
+ok   the unlock that ends the lock serves; one too many does nothing
+ok   and does not count against the next lock
+ok   none inside a callback
+ok   a callback's own lock and unlock do nothing
+ok   SDL_WaitEvent serves at its pumps: a callback's event ends it
+ok   U8 and S8, mono and stereo
+ok   U16, both byte orders
+ok   S16, both: itself, -32768 included
+ok   S32, both
+ok   F32, both: limited to -1..1, a NaN is 0
+ok   44100 Hz: every step of the interpolation, cut toward 0
+ok   22050 Hz
+ok   48000 Hz: the input, one frame late
+ok   96000 Hz: every other frame
+ok   a step over the whole range
+ok   status: 1 playing; 0 for any id but the open device's
+ok   any value but 0 pauses
+ok   a pause in mid-block: the block goes on, then silence, no callback
+ok   back on: after the silent block it was in, the callback's
+ok   SDL_PauseAudio, SDL_LockAudio and SDL_GetAudioStatus are for device 1
+ok   a callback can pause its device
+ok   a paused U8 device is silent: bytes of 0x80
+ok   device 1 with its calls; a second close does nothing
+ok   SDL_QueueAudio on a device with a callback: -1, for a len of 0 too
+ok   a len of 0: 0, without reading data; a wrong id: -1
+ok   20 bytes are queued
+ok   a paused device takes none
+ok   a block takes 16 of them
+ok   a short queue: the last frame, then silence
+ok   a clear empties it; one of a wrong id does not
+ok   a short U8 queue is filled up with 0x80
+ok   30000 frames queued and played in turn come out in order
+ok   a close plays what is left, then zeros: 8 asks, each answered in full
+ok   in 80 ms, with no callback; then the host's device closes
+ok   a long block is played to its end first
+ok   a device never started, and locked: 8 asks of zeros
+ok   the next one is not locked
+ok   the simulated device gets at least 3,000 zeros at the end
+ok   300 opens and closes use one buffer
+ok   a host's device that has stopped closes after 1 s
+ok   it plays 48 frames a ms and wants whole blocks of 256 until it holds 3,584
+ok   after an hour it holds nothing, not less
+ok   SDL_Delay(25) moves the clock by 25 ms and 1 us for each of its 3 services
+ok   a loop of SDL_Delay(0) reaches a second callback
+ok   U8: volumes 128, 64, 1, 255, -1 and 0, and both limits
+ok   S8
+ok   S16, both byte orders
+ok   a product wraps at 32 bits
+ok   U16, both
+ok   S32, both: 64 bits, not cut
+ok   F32, both: infinities, one NaN
+ok   a part of a sample at the end is left alone
+ok   volume 0, or less than a sample, reads nothing
+ok   SDL_MixAudio does nothing without device 1
+ok   and mixes in its callback's format, here U8
+ok   3 to 8 channels stop
+ok   a freq outside 4000 to 192000 stops
+ok   over 32768 samples and a format that is not SDL's stop
+ok   4000 Hz and 32768 samples do not
+ok   a NULL desired stops
+ok   a full guest heap stops the program
+ok   mixing in another format stops
+ok   a flag that is no subsystem stops
+ok   the program cannot free the callback's buffer
+ok   a close, SDL_Quit and AUDIO's end inside the callback stop
+ok   a close of another id, and a quit that leaves AUDIO running, do not

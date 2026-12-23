@@ -1813,9 +1813,9 @@ NX_LIB = ['consoleInit', 'consoleUpdate', 'consoleExit', 'padConfigureInput', 'p
           'framebufferClose']
 NX_SET = frozenset(NX_LIB)
 # The SDL2 wrapper list: the SDL2 video and render functions 034's test program calls (tests/switch/sdlrender), then
-# 035's render part 2 (tests/switch/sdlview), 036's surfaces (tests/switch/sdlsurface) and 037's subsystems, time,
-# events, joysticks and controllers (tests/switch/sdlinput). With --nx-map, each name goes to rt_sdl_<name>
-# (translator/runtime/sdl.c); SDL2's own code is never translated.
+# 035's render part 2 (tests/switch/sdlview), 036's surfaces (tests/switch/sdlsurface), 037's subsystems, time,
+# events, joysticks and controllers (tests/switch/sdlinput) and 038's audio (tests/switch/sdlaudio). With --nx-map, each
+# name goes to rt_sdl_<name> (translator/runtime/sdl.c); SDL2's own code is never translated.
 SDL_LIB = ['SDL_Init', 'SDL_Quit', 'SDL_GetError',
            'SDL_CreateWindow', 'SDL_DestroyWindow',
            'SDL_CreateRenderer', 'SDL_DestroyRenderer',
@@ -1842,7 +1842,14 @@ SDL_LIB = ['SDL_Init', 'SDL_Quit', 'SDL_GetError',
            'SDL_JoystickEventState',
            'SDL_IsGameController', 'SDL_GameControllerOpen', 'SDL_GameControllerClose',
            'SDL_GameControllerGetAttached', 'SDL_GameControllerName', 'SDL_GameControllerGetJoystick',
-           'SDL_GameControllerGetAxis', 'SDL_GameControllerGetButton', 'SDL_GameControllerFromInstanceID']
+           'SDL_GameControllerGetAxis', 'SDL_GameControllerGetButton', 'SDL_GameControllerFromInstanceID',
+           'SDL_GetNumAudioDrivers', 'SDL_GetAudioDriver', 'SDL_GetCurrentAudioDriver', 'SDL_GetNumAudioDevices',
+           'SDL_GetAudioDeviceName',
+           'SDL_OpenAudio', 'SDL_OpenAudioDevice', 'SDL_CloseAudio', 'SDL_CloseAudioDevice',
+           'SDL_GetAudioStatus', 'SDL_GetAudioDeviceStatus', 'SDL_PauseAudio', 'SDL_PauseAudioDevice',
+           'SDL_LockAudio', 'SDL_LockAudioDevice', 'SDL_UnlockAudio', 'SDL_UnlockAudioDevice',
+           'SDL_QueueAudio', 'SDL_GetQueuedAudioSize', 'SDL_ClearQueuedAudio',
+           'SDL_MixAudio', 'SDL_MixAudioFormat']
 SDL_SET = frozenset(SDL_LIB)
 
 

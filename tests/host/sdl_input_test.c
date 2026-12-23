@@ -1010,13 +1010,41 @@ static void no_init(guest_cpu *cpu)
          "a close and a GetAttached of NULL need no subsystem");
 }
 
+/* 038: the three subsystems 037 did not have, and the runtime's default sound device, which this test uses
+ * (sdl_audio_test.c has its own). */
+static void sound(guest_cpu *cpu)
+{
+  fresh(cpu);
+  init(cpu, AUDIO | HAPTIC | SENSOR);
+  expect(was(cpu, 0) == (AUDIO | HAPTIC | SENSOR | EVENTS), "an init of AUDIO, HAPTIC and SENSOR runs them, and EVENTS");
+
+  /* S16LSB stereo, 256 frames (1024 bytes) a block. The first service makes 3584 frames, so it reads 3585: 15 blocks,
+   * the queue's 3 first. 3072 bytes more stay until 6 ms later: 288 frames are gone, 512 wanted, 255 left in the block:
+   * 2 more blocks. */
+  const uint64_t spec = MAIN_ADDR + 0x300, data = MAIN_ADDR + 0x400;
+  memset(rt_ptr(spec, 32), 0, 32);
+  g_st32(spec, 48000, 0);
+  g_st16(spec + 8, 256, 0);
+  cpu->x[2] = spec;
+  cpu->x[3] = cpu->x[4] = 0;
+  uint64_t t = sdl_clock;
+  int ok = result(call(cpu, rt_sdl_SDL_OpenAudioDevice, 0, 0)) == 2 && sdl_clock == t + 1000;
+  call(cpu, rt_sdl_SDL_PauseAudioDevice, 2, 0);
+  for (int i = 0; i < 2; i++) {
+    cpu->x[2] = 3072;
+    call(cpu, rt_sdl_SDL_QueueAudio, 2, data);
+    ok &= call(cpu, rt_sdl_SDL_GetQueuedAudioSize, 2, 0) == (i ? 3072 : 0) && sdl_sim_audio.held == 3584;
+  }
+  call(cpu, rt_sdl_SDL_Delay, 6, 0);
+  ok &= sdl_audio.queued == 1024 && sdl_sim_audio.held == 3584 - 288 + 512;
+  t = sdl_clock;
+  quit(cpu);
+  expect(ok && !sdl_audio.id && sdl_clock - t >= 80 * MS, "AUDIO on the default device: 48 frames a ms, 3584 held");
+}
+
 static void other_stops(guest_cpu *cpu)
 {
   fresh(cpu);
-  expect(stops(cpu, rt_sdl_SDL_Init, VIDEO | AUDIO, 0, "SDL_Init: subsystem flags 0x30") &&
-             stops(cpu, rt_sdl_SDL_InitSubSystem, HAPTIC, 0, "SDL_InitSubSystem: subsystem flags 0x1000") &&
-             stops(cpu, rt_sdl_SDL_Init, SENSOR, 0, "SDL_Init: subsystem flags 0x8000"),
-         "an init of AUDIO, HAPTIC or SENSOR stops");
   init(cpu, CONTROLLER);
   const uint64_t j = jopen(cpu, 0), c = copen(cpu, 1);
   expect(stops(cpu, rt_sdl_SDL_JoystickOpen, 8, 0, "SDL_JoystickOpen: joystick index 8") &&
@@ -1073,6 +1101,7 @@ static void guest_main(guest_cpu *cpu)
   controllers(cpu);
   unplugged(cpu);
   no_init(cpu);
+  sound(cpu);
   other_stops(cpu);
   quit(cpu);
   cpu->x[0] = (uint64_t)failures;

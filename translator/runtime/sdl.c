@@ -1,6 +1,6 @@
-/* sdl.c: SDL2 by symbol: video, render, surfaces, events, controllers and timers (tickets 034 to 037;
- * docs/translator.md, "SDL2 video and render (034)", "SDL2 render part 2 (035)", "SDL2 surfaces (036)" and "SDL2
- * events, controllers and timers (037)").
+/* sdl.c: SDL2 by symbol: video, render, surfaces, events, controllers, timers and audio (tickets 034 to 038;
+ * docs/translator.md, "SDL2 video and render (034)", "SDL2 render part 2 (035)", "SDL2 surfaces (036)", "SDL2
+ * events, controllers and timers (037)" and "SDL2 audio (038)").
  * Included at the end of runtime.c, after nx.c, so it shares their includes and static helpers (c_alloc, c_ptr,
  * c_release, rt_fatal) and the framebuffer hook; it has no includes of its own.
  *
@@ -9,9 +9,12 @@
  * wrappers draw with a small software renderer of this project's own (decision D24) into one 1280x720 RGBA buffer
  * in host memory (or, 035, into a target texture). SDL_RenderPresent hands that buffer to 026's framebuffer hook,
  * rt_nx_host_framebuffer, in the same byte order as framebufferEnd (R, G, B, A for each pixel). The rules are written
- * in docs/translator.md; the pixels are the same on every host. Pads and time come from two more pairs of host hooks
- * (guest.h, 037): rt_sdl_host_pad, and rt_sdl_host_ns with rt_sdl_host_delay. Unless RT_SDL_HOST_PAD and
- * RT_SDL_HOST_CLOCK are defined they are defined here: no pads, and a virtual clock, so every lane sees the same times.
+ * in docs/translator.md; the pixels are the same on every host. Pads, time and sound use three more groups of host
+ * hooks (guest.h): rt_sdl_host_pad, rt_sdl_host_ns with rt_sdl_host_delay (037), and the four rt_sdl_host_audio_*
+ * (038). Unless RT_SDL_HOST_PAD, RT_SDL_HOST_CLOCK and RT_SDL_HOST_AUDIO are defined they are defined here: no pads, a
+ * virtual clock and a simulated sound device, so every lane sees the same times and makes the same samples.
+ *
+ * The audio callback runs on the program's own thread, inside some SDL calls (decision D25; sdl_serve).
  *
  * Arguments: the caller leaves the bits above a parameter's C type undefined, so each one is masked to its type:
  * Uint8 is (uint8_t)x[n], int and enums (int32_t)(uint32_t)x[n], Uint32 (uint32_t)x[n]; pointers are the whole
@@ -26,7 +29,8 @@
  * its entry, block and address serve a new object (036), so making and destroying objects forever uses bounded memory.
  * The guest's free or realloc of any block made here stops (libc.c, c_own). A wrong or destroyed handle, and any
  * unsupported argument, stops the program (exit 3) with "recomp: SDL_<name>: ...": never a silent wrong picture. Real
- * SDL returns an error code there instead; this is a documented deviation. */
+ * SDL returns an error code there instead; this is a documented deviation. The audio calls (038) do return SDL's error
+ * where docs/translator.md says so: programs go on without sound. */
 
 #define SDL_W 1280
 #define SDL_H 720
@@ -37,11 +41,12 @@
 #define SDL_INIT_GAMECONTROLLER_ 0x00002000u
 #define SDL_INIT_EVENTS_ 0x00004000u
 #define SDL_INIT_NOPARACHUTE_ 0x00100000u /* accepted and ignored */
-#define SDL_INIT_AUDIO_ 0x00000010u /* these three stop an init and are ignored by SDL_QuitSubSystem */
-#define SDL_INIT_HAPTIC_ 0x00001000u
+#define SDL_INIT_AUDIO_ 0x00000010u
+#define SDL_INIT_HAPTIC_ 0x00001000u /* these two run with nothing behind them, as on a Switch */
 #define SDL_INIT_SENSOR_ 0x00008000u
-#define SDL_INIT_ALL_ \
-  (SDL_INIT_TIMER_ | SDL_INIT_VIDEO_ | SDL_INIT_JOYSTICK_ | SDL_INIT_GAMECONTROLLER_ | SDL_INIT_EVENTS_)
+#define SDL_INIT_ALL_                                                                                                 \
+  (SDL_INIT_TIMER_ | SDL_INIT_VIDEO_ | SDL_INIT_AUDIO_ | SDL_INIT_JOYSTICK_ | SDL_INIT_GAMECONTROLLER_ |              \
+   SDL_INIT_HAPTIC_ | SDL_INIT_SENSOR_ | SDL_INIT_EVENTS_)
 #define SDL_RENDERER_FLAGS_ 0xfu /* SOFTWARE | ACCELERATED | PRESENTVSYNC | TARGETTEXTURE */
 #define SDL_FORMAT_ARGB8888 0x16362004u
 #define SDL_FORMAT_ABGR8888 0x16762004u
@@ -85,16 +90,39 @@
 #define SDL_CONTROLLERBUTTONDOWN_ 0x651u
 #define SDL_CONTROLLERBUTTONUP_ 0x652u
 #define SDL_CONTROLLERDEVICEADDED_ 0x653u
+#define SDL_AUDIODEVICEADDED_ 0x1100u
 #define SDL_POLLSENTINEL_ 0x7f00u
+/* Audio (038). A format: the low byte is a sample's bits, and three flags. */
+#define SDL_AUDIO_FLOAT 0x0100u
+#define SDL_AUDIO_BIG 0x1000u
+#define SDL_AUDIO_SIGNED 0x8000u
+#define SDL_AUDIO_S16LSB 0x8010u
+#define SDL_AUDIO_RATE 48000      /* the host's frames a second */
+#define SDL_AUDIO_CHUNK 256       /* the most frames in one write */
+#define SDL_AUDIO_SAMPLES_MAX 32768
+#define SDL_AUDIO_FREQ_MIN 4000
+#define SDL_AUDIO_FREQ_MAX 192000
+#define SDL_AUDIO_ALLOW_FORMAT 2 /* SDL_AUDIO_ALLOW_FORMAT_CHANGE */
+#define SDL_AUDIO_ALLOW_SAMPLES 8 /* SDL_AUDIO_ALLOW_SAMPLES_CHANGE */
+#define SDL_AUDIO_SPEC_SIZE 32    /* sizeof(SDL_AudioSpec) */
+#define SDL_AUDIO_DELAY 10        /* ms: the longest piece of an SDL_Delay with a device open */
+#define SDL_AUDIO_DRAIN 8         /* the pieces a close waits for once the sound has ended */
+#define SDL_AUDIO_DEAD 100        /* the asks in a row for no frames after which a close gives up on the host's device */
 
 enum { SDL_K_WINDOW = 1, SDL_K_RENDERER, SDL_K_TEXTURE, SDL_K_SURFACE, SDL_K_JOYSTICK, SDL_K_CONTROLLER, SDL_KINDS };
 static const char *const sdl_kind_names[] = {"",        "window",   "renderer",  "texture",
                                              "surface", "joystick", "controller"};
 
-/* The subsystems, in the order SDL starts them; they end in the opposite order. */
-enum { SDL_SUB_EVENTS, SDL_SUB_TIMER, SDL_SUB_VIDEO, SDL_SUB_JOYSTICK, SDL_SUB_GAMECONTROLLER, SDL_SUBS };
-static const uint32_t sdl_sub_flags[SDL_SUBS] = {SDL_INIT_EVENTS_, SDL_INIT_TIMER_, SDL_INIT_VIDEO_, SDL_INIT_JOYSTICK_,
-                                                 SDL_INIT_GAMECONTROLLER_};
+/* The subsystems, in the order SDL starts them, and the order it ends them in. */
+enum {
+  SDL_SUB_EVENTS, SDL_SUB_TIMER, SDL_SUB_VIDEO, SDL_SUB_AUDIO, SDL_SUB_JOYSTICK, SDL_SUB_GAMECONTROLLER,
+  SDL_SUB_HAPTIC, SDL_SUB_SENSOR, SDL_SUBS
+};
+static const uint32_t sdl_sub_flags[SDL_SUBS] = {SDL_INIT_EVENTS_, SDL_INIT_TIMER_,    SDL_INIT_VIDEO_,
+                                                 SDL_INIT_AUDIO_,  SDL_INIT_JOYSTICK_, SDL_INIT_GAMECONTROLLER_,
+                                                 SDL_INIT_HAPTIC_, SDL_INIT_SENSOR_};
+static const uint8_t sdl_sub_ends[SDL_SUBS] = {SDL_SUB_SENSOR, SDL_SUB_GAMECONTROLLER, SDL_SUB_JOYSTICK, SDL_SUB_HAPTIC,
+                                               SDL_SUB_AUDIO,  SDL_SUB_VIDEO,          SDL_SUB_TIMER,    SDL_SUB_EVENTS};
 
 typedef struct {
   uint64_t addr; /* the guest handle */
@@ -614,6 +642,245 @@ void rt_sdl_host_delay(uint32_t ms)
 }
 #endif
 
+/* ---- Sound (038): the open device, its blocks and the converter. The host's device is a hook. */
+
+#ifndef RT_SDL_HOST_AUDIO
+/* The lanes' simulated device: it takes the samples at the clock's speed and throws them away. */
+static rt_sdl_sim_audio sdl_sim_audio;
+
+int rt_sdl_host_audio_open(void)
+{
+  rt_sdl_sim_audio_open(&sdl_sim_audio, rt_sdl_host_ns());
+  return 1;
+}
+
+uint32_t rt_sdl_host_audio_wanted(void)
+{
+  return rt_sdl_sim_audio_wanted(&sdl_sim_audio, rt_sdl_host_ns());
+}
+
+void rt_sdl_host_audio_write(const int16_t *lr, uint32_t frames)
+{
+  (void)lr;
+  sdl_sim_audio.held += frames;
+}
+
+void rt_sdl_host_audio_close(void)
+{
+}
+#endif
+
+/* An SDL_AudioSpec. */
+typedef struct {
+  int32_t freq;
+  uint16_t format;
+  uint8_t channels, silence;
+  uint32_t samples; /* 16 bits in the guest's */
+  uint32_t size;
+  uint64_t callback, userdata;
+} sdl_audio_spec;
+
+/* The open device, all 0 when there is none. */
+static struct {
+  uint32_t id;         /* 1 (SDL_OpenAudio), 2 (SDL_OpenAudioDevice), or 0 */
+  sdl_audio_spec spec; /* the callback's */
+  int paused;
+  int calling;         /* a callback is running */
+  uint32_t locks;
+  uint64_t buf;        /* the callback's buffer: spec.size bytes of guest heap */
+  int16_t *block;      /* the last block, converted: spec.samples frames, left and right */
+  uint32_t pos;        /* its next frame; spec.samples when it is used up */
+  int32_t a[2], b[2];  /* the rate converter's two input frames, and its place between them */
+  uint32_t r;
+  int started, ended;  /* b holds a frame; there is no next one (a close) */
+  uint8_t *queue;      /* SDL_QueueAudio's bytes: queued of them from first on */
+  size_t first, queued, cap;
+} sdl_audio;
+
+/* The n bytes at p, a sample's, as a number: big says whether the first is the highest. */
+static uint32_t sdl_sample_bits(const uint8_t *p, unsigned n, int big)
+{
+  uint32_t v = 0;
+  for (unsigned i = 0; i < n; i++)
+    v |= (uint32_t)p[i] << 8 * (big ? n - 1 - i : i);
+  return v;
+}
+
+/* A float sample as SDL makes it 16 bits: limited to -1..1, times 32767, cut toward 0. A NaN gives 0. */
+static int16_t sdl_float_sample(float x)
+{
+  if (x != x)
+    return 0;
+  if (x > 1.0f)
+    x = 1.0f;
+  if (x < -1.0f)
+    x = -1.0f;
+  return (int16_t)(x * 32767.0f);
+}
+
+/* The sample at p in a format (one of SDL's ten) as 16 bits. */
+static int16_t sdl_sample(const uint8_t *p, uint32_t format)
+{
+  const uint32_t bits = sdl_sample_bits(p, (format & 0xff) / 8, (format & SDL_AUDIO_BIG) != 0);
+  switch (format & ~SDL_AUDIO_BIG) {
+  case 0x0008:
+    return (int16_t)(((int32_t)bits - 128) * 32767 / 128);
+  case 0x8008:
+    return (int16_t)((int8_t)(uint8_t)bits * 32767 / 128);
+  case 0x0010:
+    return (int16_t)(((int32_t)bits - 32768) * 32767 / 32768);
+  case 0x8010:
+    return (int16_t)(uint16_t)bits;
+  case 0x8020: {
+    const int32_t high = (int32_t)(bits >> 8 ^ 0x800000u) - 0x800000; /* the sample >> 8, rounded down */
+    return sdl_float_sample((float)high * (1.0f / 8388607.0f));
+  }
+  default: { /* F32 */
+    float x;
+    memcpy(&x, &bits, 4);
+    return sdl_float_sample(x);
+  }
+  }
+}
+
+/* Takes up to n bytes out of the queue; returns how many. */
+static uint32_t sdl_queue_take(uint8_t *to, uint32_t n)
+{
+  if (n > sdl_audio.queued)
+    n = (uint32_t)sdl_audio.queued;
+  if (n)
+    memcpy(to, sdl_audio.queue + sdl_audio.first, n);
+  sdl_audio.first += n;
+  sdl_audio.queued -= n;
+  return n;
+}
+
+/* Makes the next block: silence while paused, else the queue's bytes, or what the program's callback writes. The
+ * callback is a nested run of the dispatch loop, like qsort's comparator, on the caller's stack; every guest register is
+ * as it was afterwards. */
+static void sdl_audio_block(guest_cpu *cpu, uint64_t at)
+{
+  const sdl_audio_spec *spec = &sdl_audio.spec;
+  uint8_t *buf = c_ptr(sdl_audio.buf, spec->size, at);
+  uint32_t got = 0;
+  if (!sdl_audio.paused && !spec->callback)
+    got = sdl_queue_take(buf, spec->size);
+  memset(buf + got, spec->silence, spec->size - got);
+  if (!sdl_audio.paused && spec->callback) {
+    const guest_cpu saved = *cpu;
+    cpu->x[0] = spec->userdata;
+    cpu->x[1] = sdl_audio.buf;
+    cpu->x[2] = spec->size;
+    cpu->x[30] = RT_RET_NESTED;
+    cpu->pc = spec->callback;
+    sdl_audio.calling = 1;
+    c_loop(cpu, RT_RET_NESTED);
+    sdl_audio.calling = 0;
+    *cpu = saved;
+  }
+  const uint32_t width = (spec->format & 0xffu) / 8;
+  for (uint32_t i = 0; i < spec->samples; i++) {
+    const uint8_t *p = buf + (size_t)i * spec->channels * width;
+    sdl_audio.block[2 * i] = sdl_sample(p, spec->format);
+    sdl_audio.block[2 * i + 1] = spec->channels == 1 ? sdl_audio.block[2 * i] : sdl_sample(p + width, spec->format);
+  }
+  sdl_audio.pos = 0;
+}
+
+/* Puts the next input frame in b, from a new block when the last is used up. Without a cpu (a close) no block is made:
+ * then it returns 0 at the end of the last one. */
+static int sdl_audio_next(guest_cpu *cpu, uint64_t at)
+{
+  if (sdl_audio.pos == sdl_audio.spec.samples) {
+    if (!cpu)
+      return 0;
+    sdl_audio_block(cpu, at);
+  }
+  sdl_audio.b[0] = sdl_audio.block[2 * sdl_audio.pos];
+  sdl_audio.b[1] = sdl_audio.block[2 * sdl_audio.pos + 1];
+  sdl_audio.pos++;
+  return 1;
+}
+
+/* Makes one frame at the host's rate, by linear interpolation in integers. In a close (no cpu) it returns 0, and no
+ * frame, once the input has ended. */
+static int sdl_audio_frame(guest_cpu *cpu, int16_t *lr, uint64_t at)
+{
+  if (!sdl_audio.started) {
+    if (!sdl_audio_next(cpu, at))
+      return 0;
+    sdl_audio.started = 1;
+  }
+  if (sdl_audio.ended)
+    return 0;
+  for (int i = 0; i < 2; i++) {
+    const int64_t d = sdl_audio.b[i] - sdl_audio.a[i];
+    lr[i] = (int16_t)(sdl_audio.a[i] + d * (int64_t)sdl_audio.r / SDL_AUDIO_RATE);
+  }
+  for (sdl_audio.r += (uint32_t)sdl_audio.spec.freq; sdl_audio.r >= SDL_AUDIO_RATE && !sdl_audio.ended;
+       sdl_audio.r -= SDL_AUDIO_RATE) {
+    sdl_audio.a[0] = sdl_audio.b[0];
+    sdl_audio.a[1] = sdl_audio.b[1];
+    sdl_audio.ended = !sdl_audio_next(cpu, at);
+  }
+  return 1;
+}
+
+/* Asks the host how many frames it wants and writes them all; in a close (no cpu) zeros once the input has ended.
+ * Returns 1 if it wrote such a zero, -1 if the host wanted nothing, else 0. */
+static int sdl_audio_feed(guest_cpu *cpu, uint64_t at)
+{
+  int16_t lr[2 * SDL_AUDIO_CHUNK];
+  int zeros = 0;
+  uint32_t n = rt_sdl_host_audio_wanted();
+  if (!n)
+    return -1;
+  while (n) {
+    const uint32_t k = n < SDL_AUDIO_CHUNK ? n : SDL_AUDIO_CHUNK;
+    for (uint32_t i = 0; i < k; i++)
+      if (!sdl_audio_frame(cpu, lr + 2 * i, at)) {
+        lr[2 * i] = lr[2 * i + 1] = 0;
+        zeros = 1;
+      }
+    rt_sdl_host_audio_write(lr, k);
+    n -= k;
+  }
+  return zeros;
+}
+
+/* A service point: SDL's audio thread, on the program's own (D25). Nothing, not even a look at the clock, without an
+ * open device, while it is locked, or inside its callback. The guest's registers are untouched. */
+static void sdl_serve(guest_cpu *cpu, uint64_t at)
+{
+  if (sdl_audio.id && !sdl_audio.locks && !sdl_audio.calling)
+    sdl_audio_feed(cpu, at);
+}
+
+/* Closes the open device: it plays what is left of its last block, then silence for 80 ms, so that the host has played
+ * all it holds. A host's device that has stopped wants nothing any more: then it closes after 1 s of that. SDL would wait
+ * forever for a callback that closes its own device. */
+static void sdl_audio_close(const char *name, uint64_t at)
+{
+  if (sdl_audio.calling)
+    sdl_unsupported(name, "closing the audio device inside its callback", at);
+  for (int left = 0, idle = 0; left != 1 && idle < SDL_AUDIO_DEAD;) {
+    const int zeros = sdl_audio_feed(NULL, at);
+    idle = zeros < 0 ? idle + 1 : 0;
+    if (left)
+      left--;
+    else if (zeros > 0)
+      left = SDL_AUDIO_DRAIN;
+    rt_sdl_host_delay(SDL_AUDIO_DELAY);
+  }
+  rt_sdl_host_audio_close();
+  c_release_owned(sdl_audio.buf, at);
+  free(sdl_audio.block);
+  free(sdl_audio.queue);
+  memset(&sdl_audio, 0, sizeof sdl_audio);
+}
+
+/* ---- Ticks and delays (037) */
+
 static int sdl_ticking;        /* whether the ticks have started */
 static uint64_t sdl_tick_zero; /* the clock when they did */
 
@@ -634,22 +901,22 @@ static uint64_t sdl_ticks(void)
 /* Uint32 SDL_GetTicks(void): the low 32 bits of SDL_GetTicks64. */
 void rt_sdl_SDL_GetTicks(guest_cpu *cpu, uint64_t at)
 {
-  (void)at;
+  sdl_serve(cpu, at);
   cpu->x[0] = (uint32_t)sdl_ticks();
 }
 
 /* Uint64 SDL_GetTicks64(void) */
 void rt_sdl_SDL_GetTicks64(guest_cpu *cpu, uint64_t at)
 {
-  (void)at;
+  sdl_serve(cpu, at);
   cpu->x[0] = sdl_ticks();
 }
 
 /* Uint64 SDL_GetPerformanceCounter(void): the clock at 19.2 MHz, ns * 12 / 625 in parts that cannot overflow. */
 void rt_sdl_SDL_GetPerformanceCounter(guest_cpu *cpu, uint64_t at)
 {
+  sdl_serve(cpu, at);
   const uint64_t ns = rt_sdl_host_ns();
-  (void)at;
   cpu->x[0] = ns / 625 * 12 + ns % 625 * 12 / 625;
 }
 
@@ -660,11 +927,21 @@ void rt_sdl_SDL_GetPerformanceFrequency(guest_cpu *cpu, uint64_t at)
   cpu->x[0] = 19200000;
 }
 
-/* void SDL_Delay(Uint32 ms) */
+/* void SDL_Delay(Uint32 ms): with a device open (038), in pieces of at most 10 ms, each with a service after it; 0 is
+ * one piece, so that a program can wait for its callback with SDL_Delay(0). */
 void rt_sdl_SDL_Delay(guest_cpu *cpu, uint64_t at)
 {
-  (void)at;
-  rt_sdl_host_delay((uint32_t)cpu->x[0]);
+  uint32_t ms = (uint32_t)cpu->x[0];
+  if (!sdl_audio.id) {
+    rt_sdl_host_delay(ms);
+    return;
+  }
+  do {
+    const uint32_t piece = ms < SDL_AUDIO_DELAY ? ms : SDL_AUDIO_DELAY;
+    rt_sdl_host_delay(piece);
+    sdl_serve(cpu, at);
+    ms -= piece;
+  } while (ms);
 }
 
 /* ---- Subsystem counts (037); they start and end further down */
@@ -1240,19 +1517,20 @@ static int sdl_joystick_events(void)
 }
 
 /* SDL's pump: SDL_QUIT while the platform asks the program to quit, whatever SDL_EventState says, then the
- * joysticks. */
-static void sdl_pump(const char *name, uint64_t at)
+ * joysticks. Then the sound is served (038). */
+static void sdl_pump(guest_cpu *cpu, const char *name, uint64_t at)
 {
   if (sdl_counts[SDL_SUB_VIDEO] && !rt_nx_host_running())
     sdl_queue_event(sdl_new_event(SDL_QUIT_, 0), name, at);
   if (sdl_joystick_events())
     sdl_update_joysticks(name, at);
+  sdl_serve(cpu, at);
 }
 
 /* A pump, then one sentinel, at the end of the queue. */
-static void sdl_pump_sentinel(const char *name, uint64_t at)
+static void sdl_pump_sentinel(guest_cpu *cpu, const char *name, uint64_t at)
 {
-  sdl_pump(name, at);
+  sdl_pump(cpu, name, at);
   sdl_flush(SDL_POLLSENTINEL_);
   sdl_queue_event(sdl_new_event(SDL_POLLSENTINEL_, 0), name, at);
 }
@@ -1278,11 +1556,11 @@ static int sdl_look(uint64_t event, uint64_t at)
 }
 
 /* SDL_PollEvent (ms 0) and both waits (ms negative: forever). */
-static int sdl_wait(uint64_t event, int32_t ms, const char *name, uint64_t at)
+static int sdl_wait(guest_cpu *cpu, uint64_t event, int32_t ms, const char *name, uint64_t at)
 {
   sdl_need(SDL_SUB_EVENTS, name, at);
   if (!sdl_sentinels)
-    sdl_pump_sentinel(name, at);
+    sdl_pump_sentinel(cpu, name, at);
   if (!ms) {
     if (!sdl_nevents)
       return 0;
@@ -1297,7 +1575,7 @@ static int sdl_wait(uint64_t event, int32_t ms, const char *name, uint64_t at)
     return 1;
   const uint32_t end = ms > 0 ? (uint32_t)sdl_ticks() + (uint32_t)ms : 0;
   for (;;) {
-    sdl_pump_sentinel(name, at);
+    sdl_pump_sentinel(cpu, name, at);
     if (sdl_look(event, at))
       return 1;
     if (ms > 0) {
@@ -1329,27 +1607,26 @@ static uint32_t sdl_event_state(uint32_t type, int32_t state, const char *name, 
 /* void SDL_PumpEvents(void): queues no sentinel. */
 void rt_sdl_SDL_PumpEvents(guest_cpu *cpu, uint64_t at)
 {
-  (void)cpu;
   sdl_need(SDL_SUB_EVENTS, "SDL_PumpEvents", at);
-  sdl_pump("SDL_PumpEvents", at);
+  sdl_pump(cpu, "SDL_PumpEvents", at);
 }
 
 /* int SDL_PollEvent(SDL_Event *event) */
 void rt_sdl_SDL_PollEvent(guest_cpu *cpu, uint64_t at)
 {
-  cpu->x[0] = (uint32_t)sdl_wait(cpu->x[0], 0, "SDL_PollEvent", at);
+  cpu->x[0] = (uint32_t)sdl_wait(cpu, cpu->x[0], 0, "SDL_PollEvent", at);
 }
 
 /* int SDL_WaitEvent(SDL_Event *event) */
 void rt_sdl_SDL_WaitEvent(guest_cpu *cpu, uint64_t at)
 {
-  cpu->x[0] = (uint32_t)sdl_wait(cpu->x[0], -1, "SDL_WaitEvent", at);
+  cpu->x[0] = (uint32_t)sdl_wait(cpu, cpu->x[0], -1, "SDL_WaitEvent", at);
 }
 
 /* int SDL_WaitEventTimeout(SDL_Event *event, int timeout) */
 void rt_sdl_SDL_WaitEventTimeout(guest_cpu *cpu, uint64_t at)
 {
-  cpu->x[0] = (uint32_t)sdl_wait(cpu->x[0], (int32_t)(uint32_t)cpu->x[1], "SDL_WaitEventTimeout", at);
+  cpu->x[0] = (uint32_t)sdl_wait(cpu, cpu->x[0], (int32_t)(uint32_t)cpu->x[1], "SDL_WaitEventTimeout", at);
 }
 
 /* int SDL_PushEvent(SDL_Event *event): stamps the program's event and queues a copy; 1, or -1 when the queue is full.
@@ -1399,7 +1676,7 @@ void rt_sdl_SDL_JoystickEventState(guest_cpu *cpu, uint64_t at)
     sdl_event_state(type, state, "SDL_JoystickEventState", at);
 }
 
-/* ---- Init and quit: a count for each subsystem (037) */
+/* ---- Init and quit: a count for each subsystem (037, 038) */
 
 /* The subsystems among flags and those they imply. Unsupported flags stop. */
 static uint32_t sdl_implied(uint32_t flags, const char *name, uint64_t at)
@@ -1411,18 +1688,29 @@ static uint32_t sdl_implied(uint32_t flags, const char *name, uint64_t at)
   }
   if (flags & SDL_INIT_GAMECONTROLLER_)
     flags |= SDL_INIT_JOYSTICK_;
-  if (flags & (SDL_INIT_VIDEO_ | SDL_INIT_JOYSTICK_))
+  if (flags & (SDL_INIT_VIDEO_ | SDL_INIT_AUDIO_ | SDL_INIT_JOYSTICK_))
     flags |= SDL_INIT_EVENTS_;
   return flags;
 }
 
-/* What a subsystem does when its count goes from 0 to 1. VIDEO and JOYSTICK hold a count of EVENTS of their own. */
+/* Whether a subsystem holds a count of EVENTS of its own while it runs. SENSOR does without implying EVENTS. */
+static int sdl_holds_events(int sub)
+{
+  return sub == SDL_SUB_VIDEO || sub == SDL_SUB_JOYSTICK || sub == SDL_SUB_SENSOR;
+}
+
+/* What a subsystem does when its count goes from 0 to 1. */
 static void sdl_start(int sub, const char *name, uint64_t at)
 {
   if (sub == SDL_SUB_EVENTS)
     sdl_events_reset();
-  if (sub == SDL_SUB_VIDEO || sub == SDL_SUB_JOYSTICK)
+  if (sdl_holds_events(sub)) {
+    if (!sdl_counts[SDL_SUB_EVENTS])
+      sdl_start(SDL_SUB_EVENTS, name, at);
     sdl_counts[SDL_SUB_EVENTS]++;
+  }
+  if (sub == SDL_SUB_AUDIO && sdl_enabled(SDL_AUDIODEVICEADDED_)) /* the one output device; iscapture, at 12, is 0 */
+    sdl_queue_event(sdl_new_event(SDL_AUDIODEVICEADDED_, 0), name, at);
   if (sub == SDL_SUB_JOYSTICK)
     for (int i = 0; i < SDL_JOYSTICKS; i++) /* not the axes: SDL's driver keeps them apart */
       sdl_pads[i].buttons = sdl_read_pad(i).buttons;
@@ -1463,17 +1751,19 @@ static void sdl_release(int sub, int all, const char *name, uint64_t at)
   if (sub == SDL_SUB_JOYSTICK)
     while (sdl_njoysticks)
       sdl_kill_joystick(sdl_joysticks[sdl_njoysticks - 1]);
+  if (sub == SDL_SUB_AUDIO && sdl_audio.id)
+    sdl_audio_close(name, at);
   if (sub == SDL_SUB_VIDEO)
     sdl_end_video(at);
   if (sub == SDL_SUB_EVENTS)
     sdl_events_reset();
-  if (sub == SDL_SUB_VIDEO || sub == SDL_SUB_JOYSTICK)
+  if (sdl_holds_events(sub))
     sdl_release(SDL_SUB_EVENTS, all, name, at);
 }
 
-static void sdl_init(guest_cpu *cpu, const char *name, uint64_t at)
+static void sdl_init(uint32_t flags, const char *name, uint64_t at)
 {
-  const uint32_t flags = sdl_implied((uint32_t)cpu->x[0], name, at);
+  flags = sdl_implied(flags, name, at);
   sdl_ticks_start();
   for (int sub = 0; sub < SDL_SUBS; sub++)
     if (flags & sdl_sub_flags[sub]) {
@@ -1481,33 +1771,29 @@ static void sdl_init(guest_cpu *cpu, const char *name, uint64_t at)
         sdl_start(sub, name, at);
       sdl_counts[sub]++;
     }
-  cpu->x[0] = 0;
 }
 
 /* int SDL_Init(Uint32 flags): returns 0. */
 void rt_sdl_SDL_Init(guest_cpu *cpu, uint64_t at)
 {
-  sdl_init(cpu, "SDL_Init", at);
+  sdl_init((uint32_t)cpu->x[0], "SDL_Init", at);
+  cpu->x[0] = 0;
 }
 
 /* int SDL_InitSubSystem(Uint32 flags): the same as SDL_Init. */
 void rt_sdl_SDL_InitSubSystem(guest_cpu *cpu, uint64_t at)
 {
-  sdl_init(cpu, "SDL_InitSubSystem", at);
+  sdl_init((uint32_t)cpu->x[0], "SDL_InitSubSystem", at);
+  cpu->x[0] = 0;
 }
 
-/* void SDL_QuitSubSystem(Uint32 flags): AUDIO, HAPTIC and SENSOR never run here, and SDL leaves a count of 0 alone, so
- * they are ignored; but AUDIO implies EVENTS, as in SDL. */
+/* void SDL_QuitSubSystem(Uint32 flags): takes 1 off each named or implied one that runs. */
 void rt_sdl_SDL_QuitSubSystem(guest_cpu *cpu, uint64_t at)
 {
-  uint32_t flags = (uint32_t)cpu->x[0];
-  if (flags & SDL_INIT_AUDIO_)
-    flags |= SDL_INIT_EVENTS_;
-  flags &= ~(SDL_INIT_AUDIO_ | SDL_INIT_HAPTIC_ | SDL_INIT_SENSOR_);
-  flags = sdl_implied(flags, "SDL_QuitSubSystem", at);
-  for (int sub = SDL_SUBS; sub-- > 0;)
-    if (flags & sdl_sub_flags[sub])
-      sdl_release(sub, 0, "SDL_QuitSubSystem", at);
+  const uint32_t flags = sdl_implied((uint32_t)cpu->x[0], "SDL_QuitSubSystem", at);
+  for (int i = 0; i < SDL_SUBS; i++)
+    if (flags & sdl_sub_flags[sdl_sub_ends[i]])
+      sdl_release(sdl_sub_ends[i], 0, "SDL_QuitSubSystem", at);
 }
 
 /* Uint32 SDL_WasInit(Uint32 flags): the running subsystems among flags; 0 asks for all. */
@@ -1526,17 +1812,466 @@ void rt_sdl_SDL_WasInit(guest_cpu *cpu, uint64_t at)
 void rt_sdl_SDL_Quit(guest_cpu *cpu, uint64_t at)
 {
   (void)cpu;
-  for (int sub = SDL_SUBS; sub-- > 0;)
-    sdl_release(sub, 1, "SDL_Quit", at);
+  for (int i = 0; i < SDL_SUBS; i++)
+    sdl_release(sdl_sub_ends[i], 1, "SDL_Quit", at);
   sdl_ticking = 0;
 }
 
-/* const char *SDL_GetError(void): an empty guest string (no supported call fails: the failures stop). */
+/* const char *SDL_GetError(void): an empty guest string (the failures stop, but for the audio calls', which set
+ * none). */
 void rt_sdl_SDL_GetError(guest_cpu *cpu, uint64_t at)
 {
   if (!sdl_error_str)
     sdl_error_str = sdl_guest_alloc(16, "SDL_GetError", at);
   cpu->x[0] = sdl_error_str;
+}
+
+/* ---- Audio calls (038). They fail as SDL's do; what the runtime does not support stops. */
+
+static uint64_t sdl_driver_name, sdl_device_name; /* the guest's strings, made once */
+static const char sdl_device_text[] = "System audio output device";
+
+/* The guest's copy of a string of n bytes, its 0 included, in *made; made at the first call. */
+static uint64_t sdl_text(uint64_t *made, const char *text, size_t n, const char *name, uint64_t at)
+{
+  if (!*made) {
+    *made = sdl_guest_alloc(n, name, at);
+    memcpy(c_ptr(*made, n, at), text, n);
+  }
+  return *made;
+}
+
+/* int SDL_GetNumAudioDrivers(void) */
+void rt_sdl_SDL_GetNumAudioDrivers(guest_cpu *cpu, uint64_t at)
+{
+  (void)at;
+  cpu->x[0] = 1;
+}
+
+/* const char *SDL_GetAudioDriver(int index) */
+void rt_sdl_SDL_GetAudioDriver(guest_cpu *cpu, uint64_t at)
+{
+  cpu->x[0] = (uint32_t)cpu->x[0] ? 0 : sdl_text(&sdl_driver_name, "switch", 7, "SDL_GetAudioDriver", at);
+}
+
+/* const char *SDL_GetCurrentAudioDriver(void) */
+void rt_sdl_SDL_GetCurrentAudioDriver(guest_cpu *cpu, uint64_t at)
+{
+  cpu->x[0] =
+      sdl_counts[SDL_SUB_AUDIO] ? sdl_text(&sdl_driver_name, "switch", 7, "SDL_GetCurrentAudioDriver", at) : 0;
+}
+
+/* int SDL_GetNumAudioDevices(int iscapture) */
+void rt_sdl_SDL_GetNumAudioDevices(guest_cpu *cpu, uint64_t at)
+{
+  (void)at;
+  cpu->x[0] = sdl_counts[SDL_SUB_AUDIO] ? !(uint32_t)cpu->x[0] : UINT32_MAX;
+}
+
+/* const char *SDL_GetAudioDeviceName(int index, int iscapture) */
+void rt_sdl_SDL_GetAudioDeviceName(guest_cpu *cpu, uint64_t at)
+{
+  if (!sdl_counts[SDL_SUB_AUDIO] || (uint32_t)cpu->x[0] || (uint32_t)cpu->x[1])
+    cpu->x[0] = 0;
+  else
+    cpu->x[0] = sdl_text(&sdl_device_name, sdl_device_text, sizeof sdl_device_text, "SDL_GetAudioDeviceName", at);
+}
+
+enum { /* SDL_AudioSpec's offsets */
+  SDL_A_FREQ = 0, SDL_A_FORMAT = 4, SDL_A_CHANNELS = 6, SDL_A_SILENCE = 7, SDL_A_SAMPLES = 8, SDL_A_SIZE = 12,
+  SDL_A_CALLBACK = 16, SDL_A_USERDATA = 24
+};
+
+/* silence and size, from the rest of a spec. */
+static void sdl_audio_sizes(sdl_audio_spec *s)
+{
+  s->silence = (s->format & ~SDL_AUDIO_BIG) == 0x0008 || (s->format & ~SDL_AUDIO_BIG) == 0x0010 ? 0x80 : 0;
+  s->size = (s->format & 0xffu) / 8 * s->channels * s->samples;
+}
+
+/* Writes what an open can change in a guest spec: with sizes 0, only freq and format. */
+static void sdl_audio_out(uint64_t to, const sdl_audio_spec *s, int sizes, uint64_t at)
+{
+  g_st32(to + SDL_A_FREQ, (uint32_t)s->freq, at);
+  g_st16(to + SDL_A_FORMAT, s->format, at);
+  if (!sizes)
+    return;
+  g_st8(to + SDL_A_CHANNELS, s->channels, at);
+  g_st8(to + SDL_A_SILENCE, s->silence, at);
+  g_st16(to + SDL_A_SAMPLES, s->samples, at);
+  g_st32(to + SDL_A_SIZE, s->size, at);
+}
+
+/* The power of two at or above n. */
+static uint32_t sdl_power2(uint32_t n)
+{
+  uint32_t p = 1;
+  while (p < n)
+    p *= 2;
+  return p;
+}
+
+/* Whether SDL has a sample format. */
+static int sdl_audio_format(uint32_t format)
+{
+  switch (format & ~SDL_AUDIO_BIG) {
+  case 0x0008: case 0x8008:
+    return !(format & SDL_AUDIO_BIG);
+  case 0x0010: case 0x8010: case 0x8020: case 0x8020 | SDL_AUDIO_FLOAT:
+    return 1;
+  default:
+    return 0;
+  }
+}
+
+/* Opens device id for the guest's spec at desired, with SDL's defaults for its zeros; writes the outcome to obtained
+ * unless that is NULL. device names the device (NULL: any). Returns whether it opened; obtained then keeps what was
+ * asked, with its defaults. */
+static int sdl_audio_open(uint32_t id, uint64_t device, uint64_t desired, uint64_t obtained, int32_t allowed,
+                          const char *name, uint64_t at)
+{
+  char what[64];
+  sdl_audio_spec s;
+  uint8_t copy[SDL_AUDIO_SPEC_SIZE]; /* desired and obtained may be the same */
+  memcpy(copy, c_ptr(desired, sizeof copy, at), sizeof copy);
+  s.freq = (int32_t)(uint32_t)g_ld32(desired + SDL_A_FREQ, at);
+  s.format = (uint16_t)g_ld16(desired + SDL_A_FORMAT, at);
+  s.channels = (uint8_t)g_ld8(desired + SDL_A_CHANNELS, at);
+  s.samples = (uint32_t)g_ld16(desired + SDL_A_SAMPLES, at);
+  s.callback = g_ld64(desired + SDL_A_CALLBACK, at);
+  s.userdata = g_ld64(desired + SDL_A_USERDATA, at);
+  if (!s.freq)
+    s.freq = 22050;
+  if (!s.format)
+    s.format = SDL_AUDIO_S16LSB;
+  if (!s.channels)
+    s.channels = 2;
+  if (obtained)
+    memcpy(c_ptr(obtained, sizeof copy, at), copy, sizeof copy);
+  if (s.channels > 8) {
+    if (obtained)
+      sdl_audio_out(obtained, &s, 0, at);
+    return 0;
+  }
+  if (s.channels > 2) {
+    snprintf(what, sizeof what, "%d channels (1 or 2 only)", s.channels);
+    sdl_unsupported(name, what, at);
+  }
+  if (s.freq < SDL_AUDIO_FREQ_MIN || s.freq > SDL_AUDIO_FREQ_MAX) {
+    snprintf(what, sizeof what, "a freq of %ld (4000 to 192000 only)", (long)s.freq);
+    sdl_unsupported(name, what, at);
+  }
+  if (!sdl_audio_format(s.format)) {
+    snprintf(what, sizeof what, "audio format 0x%x", (unsigned)s.format);
+    sdl_unsupported(name, what, at);
+  }
+  if (!s.samples)
+    s.samples = sdl_power2((uint32_t)s.freq / 1000 * 46);
+  if (s.samples > SDL_AUDIO_SAMPLES_MAX) {
+    snprintf(what, sizeof what, "%lu samples (32768 at most)", (unsigned long)s.samples);
+    sdl_unsupported(name, what, at);
+  }
+  sdl_audio_sizes(&s);
+  if (obtained)
+    sdl_audio_out(obtained, &s, 1, at);
+  if (device) {
+    const uint64_t n = c_strlen(device, at);
+    if (n != sizeof sdl_device_text - 1 || memcmp(c_str(device), sdl_device_text, (size_t)n))
+      return 0;
+  }
+  if (sdl_audio.id || !rt_sdl_host_audio_open())
+    return 0;
+  /* The device itself: S16LSB, its samples a power of two. SDL converts what the program may not see. */
+  if (allowed & SDL_AUDIO_ALLOW_FORMAT)
+    s.format = SDL_AUDIO_S16LSB;
+  if (allowed & SDL_AUDIO_ALLOW_SAMPLES)
+    s.samples = sdl_power2(s.samples);
+  sdl_audio_sizes(&s);
+  if (obtained)
+    sdl_audio_out(obtained, &s, 1, at);
+  sdl_audio.spec = s;
+  sdl_audio.paused = 1;
+  sdl_audio.buf = sdl_guest_alloc(s.size, name, at);
+  sdl_audio.block = sdl_host_alloc((size_t)s.samples * 2 * sizeof *sdl_audio.block, name, at);
+  sdl_audio.pos = s.samples; /* no block yet */
+  sdl_audio.id = id;
+  return 1;
+}
+
+/* int SDL_OpenAudio(SDL_AudioSpec *desired, SDL_AudioSpec *obtained): device 1; starts AUDIO if it does not run. 0, or
+ * -1. Without obtained the program gets the spec it asked for, and its silence and size in desired. */
+void rt_sdl_SDL_OpenAudio(guest_cpu *cpu, uint64_t at)
+{
+  const uint64_t desired = cpu->x[0], obtained = cpu->x[1];
+  if (!sdl_counts[SDL_SUB_AUDIO])
+    sdl_init(SDL_INIT_AUDIO_, "SDL_OpenAudio", at);
+  cpu->x[0] = UINT32_MAX;
+  if (sdl_audio.id == 1 ||
+      !sdl_audio_open(1, 0, desired, obtained, obtained ? SDL_AUDIO_ALLOW_FORMAT | SDL_AUDIO_ALLOW_SAMPLES : 0,
+                      "SDL_OpenAudio", at))
+    return;
+  if (!obtained) {
+    g_st8(desired + SDL_A_SILENCE, sdl_audio.spec.silence, at);
+    g_st32(desired + SDL_A_SIZE, sdl_audio.spec.size, at);
+  }
+  cpu->x[0] = 0;
+}
+
+/* SDL_AudioDeviceID SDL_OpenAudioDevice(const char *device, int iscapture, const SDL_AudioSpec *desired, SDL_AudioSpec
+ * *obtained, int allowed_changes): device 2, or 0. */
+void rt_sdl_SDL_OpenAudioDevice(guest_cpu *cpu, uint64_t at)
+{
+  if (!sdl_counts[SDL_SUB_AUDIO] || (uint32_t)cpu->x[1])
+    cpu->x[0] = 0;
+  else
+    cpu->x[0] = sdl_audio_open(2, cpu->x[0], cpu->x[2], cpu->x[3], (int32_t)(uint32_t)cpu->x[4], "SDL_OpenAudioDevice",
+                               at)
+                    ? 2
+                    : 0;
+}
+
+/* Whether id is the open device's. */
+static int sdl_audio_is(uint32_t id)
+{
+  return id && id == sdl_audio.id;
+}
+
+/* void SDL_CloseAudio(void) */
+void rt_sdl_SDL_CloseAudio(guest_cpu *cpu, uint64_t at)
+{
+  (void)cpu;
+  if (sdl_audio_is(1))
+    sdl_audio_close("SDL_CloseAudio", at);
+}
+
+/* void SDL_CloseAudioDevice(SDL_AudioDeviceID dev) */
+void rt_sdl_SDL_CloseAudioDevice(guest_cpu *cpu, uint64_t at)
+{
+  if (sdl_audio_is((uint32_t)cpu->x[0]))
+    sdl_audio_close("SDL_CloseAudioDevice", at);
+}
+
+/* SDL_AudioStatus: 0 stopped, 1 playing, 2 paused. */
+static uint32_t sdl_audio_status(uint32_t id)
+{
+  return !sdl_audio_is(id) ? 0 : sdl_audio.paused ? 2 : 1;
+}
+
+/* SDL_AudioStatus SDL_GetAudioStatus(void) */
+void rt_sdl_SDL_GetAudioStatus(guest_cpu *cpu, uint64_t at)
+{
+  sdl_serve(cpu, at);
+  cpu->x[0] = sdl_audio_status(1);
+}
+
+/* SDL_AudioStatus SDL_GetAudioDeviceStatus(SDL_AudioDeviceID dev) */
+void rt_sdl_SDL_GetAudioDeviceStatus(guest_cpu *cpu, uint64_t at)
+{
+  sdl_serve(cpu, at);
+  cpu->x[0] = sdl_audio_status((uint32_t)cpu->x[0]);
+}
+
+/* A pause takes effect at the next block. */
+static void sdl_audio_pause(uint32_t id, uint64_t on)
+{
+  if (sdl_audio_is(id))
+    sdl_audio.paused = (uint32_t)on != 0;
+}
+
+/* void SDL_PauseAudio(int pause_on) */
+void rt_sdl_SDL_PauseAudio(guest_cpu *cpu, uint64_t at)
+{
+  (void)at;
+  sdl_audio_pause(1, cpu->x[0]);
+}
+
+/* void SDL_PauseAudioDevice(SDL_AudioDeviceID dev, int pause_on) */
+void rt_sdl_SDL_PauseAudioDevice(guest_cpu *cpu, uint64_t at)
+{
+  (void)at;
+  sdl_audio_pause((uint32_t)cpu->x[0], cpu->x[1]);
+}
+
+/* A lock keeps the callback from running and the queue from draining. The callback runs with the device locked in SDL,
+ * so inside it both calls do nothing. */
+static void sdl_audio_lock(uint32_t id)
+{
+  if (sdl_audio_is(id) && !sdl_audio.calling)
+    sdl_audio.locks++;
+}
+
+static void sdl_audio_unlock(guest_cpu *cpu, uint32_t id, uint64_t at)
+{
+  if (sdl_audio_is(id) && !sdl_audio.calling && sdl_audio.locks && !--sdl_audio.locks)
+    sdl_serve(cpu, at);
+}
+
+/* void SDL_LockAudio(void) */
+void rt_sdl_SDL_LockAudio(guest_cpu *cpu, uint64_t at)
+{
+  (void)cpu;
+  (void)at;
+  sdl_audio_lock(1);
+}
+
+/* void SDL_LockAudioDevice(SDL_AudioDeviceID dev) */
+void rt_sdl_SDL_LockAudioDevice(guest_cpu *cpu, uint64_t at)
+{
+  (void)at;
+  sdl_audio_lock((uint32_t)cpu->x[0]);
+}
+
+/* void SDL_UnlockAudio(void) */
+void rt_sdl_SDL_UnlockAudio(guest_cpu *cpu, uint64_t at)
+{
+  sdl_audio_unlock(cpu, 1, at);
+}
+
+/* void SDL_UnlockAudioDevice(SDL_AudioDeviceID dev) */
+void rt_sdl_SDL_UnlockAudioDevice(guest_cpu *cpu, uint64_t at)
+{
+  sdl_audio_unlock(cpu, (uint32_t)cpu->x[0], at);
+}
+
+/* int SDL_QueueAudio(SDL_AudioDeviceID dev, const void *data, Uint32 len): 0, or -1 for a device with a callback. The
+ * queue is host memory. */
+void rt_sdl_SDL_QueueAudio(guest_cpu *cpu, uint64_t at)
+{
+  const uint64_t data = cpu->x[1];
+  const uint32_t len = (uint32_t)cpu->x[2];
+  if (!sdl_audio_is((uint32_t)cpu->x[0]) || sdl_audio.spec.callback) {
+    cpu->x[0] = UINT32_MAX;
+    return;
+  }
+  cpu->x[0] = 0;
+  if (!len)
+    return;
+  const uint8_t *from = c_ptr(data, len, at);
+  if (sdl_audio.cap - sdl_audio.first - sdl_audio.queued < len) {
+    const size_t need = sdl_audio.queued + len;
+    if (need <= sdl_audio.cap / 2) {
+      memmove(sdl_audio.queue, sdl_audio.queue + sdl_audio.first, sdl_audio.queued);
+    } else {
+      size_t cap = 16384;
+      while (cap / 2 < need) /* half free, so that moving the bytes down stays rare */
+        cap *= 2;
+      uint8_t *q = sdl_host_alloc(cap, "SDL_QueueAudio", at);
+      if (sdl_audio.queued)
+        memcpy(q, sdl_audio.queue + sdl_audio.first, sdl_audio.queued);
+      free(sdl_audio.queue);
+      sdl_audio.queue = q;
+      sdl_audio.cap = cap;
+    }
+    sdl_audio.first = 0;
+  }
+  memcpy(sdl_audio.queue + sdl_audio.first + sdl_audio.queued, from, len);
+  sdl_audio.queued += len;
+}
+
+/* Uint32 SDL_GetQueuedAudioSize(SDL_AudioDeviceID dev): the bytes not in a block yet. */
+void rt_sdl_SDL_GetQueuedAudioSize(guest_cpu *cpu, uint64_t at)
+{
+  sdl_serve(cpu, at);
+  cpu->x[0] = sdl_audio_is((uint32_t)cpu->x[0]) ? (uint32_t)sdl_audio.queued : 0;
+}
+
+/* void SDL_ClearQueuedAudio(SDL_AudioDeviceID dev) */
+void rt_sdl_SDL_ClearQueuedAudio(guest_cpu *cpu, uint64_t at)
+{
+  (void)at;
+  if (sdl_audio_is((uint32_t)cpu->x[0]))
+    sdl_audio.first = sdl_audio.queued = 0;
+}
+
+/* src * volume / 128: the product wraps at 32 bits, the division is toward 0. */
+static int32_t sdl_volume(int32_t src, int32_t volume)
+{
+  return (int32_t)((uint32_t)src * (uint32_t)volume) / 128;
+}
+
+static int64_t sdl_limit(int64_t v, int64_t lo, int64_t hi)
+{
+  return v < lo ? lo : v > hi ? hi : v;
+}
+
+/* The bits of one mixed sample: src's at a volume, plus dst's. */
+static uint32_t sdl_mix(uint32_t dst, uint32_t src, uint32_t format, int32_t volume)
+{
+  switch (format & ~SDL_AUDIO_BIG) {
+  case 0x0008: {
+    const uint8_t s = (uint8_t)(sdl_volume((int32_t)src - 128, volume) + 128);
+    return (uint32_t)sdl_limit((int64_t)dst + s - 128, 0, 255);
+  }
+  case 0x8008: {
+    const int8_t s = (int8_t)(uint8_t)sdl_volume((int8_t)(uint8_t)src, volume);
+    return (uint8_t)sdl_limit((int64_t)(int8_t)(uint8_t)dst + s, -128, 127);
+  }
+  case 0x0010: {
+    const int16_t s = (int16_t)(uint16_t)sdl_volume((int32_t)src - 32768, volume);
+    return (uint32_t)(sdl_limit((int64_t)dst - 32768 + s, -32768, 32767) + 32768);
+  }
+  case 0x8010: {
+    const int16_t s = (int16_t)(uint16_t)sdl_volume((int16_t)(uint16_t)src, volume);
+    return (uint16_t)sdl_limit((int64_t)(int16_t)(uint16_t)dst + s, -32768, 32767);
+  }
+  case 0x8020:
+    return (uint32_t)sdl_limit((int64_t)(int32_t)src * volume / 128 + (int32_t)dst, INT32_MIN, INT32_MAX);
+  default: { /* F32 */
+    const float most = 0x1.fffffep+127f; /* FLT_MAX */
+    float d, x;
+    memcpy(&d, &dst, 4);
+    memcpy(&x, &src, 4);
+    double sum = (double)d + (double)((x * (float)volume) * 0.0078125f);
+    if (sum != sum)
+      return 0x7fc00000u; /* its sign would be the host's */
+    if (sum > most)
+      sum = most;
+    if (sum < -most)
+      sum = -most;
+    d = (float)sum;
+    memcpy(&dst, &d, 4);
+    return dst;
+  }
+  }
+}
+
+static void sdl_mix_audio(uint64_t dst, uint64_t src, uint32_t format, uint32_t len, int32_t volume, const char *name,
+                          uint64_t at)
+{
+  if (!volume)
+    return;
+  if (!sdl_audio_format(format)) {
+    char what[40];
+    snprintf(what, sizeof what, "audio format 0x%x", (unsigned)format);
+    sdl_unsupported(name, what, at);
+  }
+  const uint32_t width = (format & 0xff) / 8, bytes = len / width * width;
+  const int big = (format & SDL_AUDIO_BIG) != 0;
+  if (!bytes)
+    return;
+  uint8_t *d = c_ptr(dst, bytes, at);
+  const uint8_t *s = c_ptr(src, bytes, at);
+  for (uint32_t i = 0; i < bytes; i += width) {
+    const uint32_t v =
+        sdl_mix(sdl_sample_bits(d + i, width, big), sdl_sample_bits(s + i, width, big), format, volume);
+    for (uint32_t k = 0; k < width; k++)
+      d[i + k] = (uint8_t)(v >> 8 * (big ? width - 1 - k : k));
+  }
+}
+
+/* void SDL_MixAudioFormat(Uint8 *dst, const Uint8 *src, SDL_AudioFormat format, Uint32 len, int volume) */
+void rt_sdl_SDL_MixAudioFormat(guest_cpu *cpu, uint64_t at)
+{
+  sdl_mix_audio(cpu->x[0], cpu->x[1], (uint16_t)cpu->x[2], (uint32_t)cpu->x[3], (int32_t)(uint32_t)cpu->x[4],
+                "SDL_MixAudioFormat", at);
+}
+
+/* void SDL_MixAudio(Uint8 *dst, const Uint8 *src, Uint32 len, int volume): in device 1's format. */
+void rt_sdl_SDL_MixAudio(guest_cpu *cpu, uint64_t at)
+{
+  if (sdl_audio_is(1))
+    sdl_mix_audio(cpu->x[0], cpu->x[1], sdl_audio.spec.format, (uint32_t)cpu->x[2], (int32_t)(uint32_t)cpu->x[3],
+                  "SDL_MixAudio", at);
 }
 
 /* ---- Windows */
@@ -2308,7 +3043,7 @@ void rt_sdl_SDL_RenderCopyEx(guest_cpu *cpu, uint64_t at)
 
 /* void SDL_RenderPresent(SDL_Renderer *renderer): the framebuffer hook (026) with the screen's bytes, R, G, B, A for
  * each pixel, stride 5120. The screen keeps its pixels. A target texture still set stops. The virtual clock moves on by
- * a frame. */
+ * a frame. Then the sound is served (038). */
 void rt_sdl_SDL_RenderPresent(guest_cpu *cpu, uint64_t at)
 {
   sdl_renderer *r = sdl_get(cpu->x[0], SDL_K_RENDERER, "SDL_RenderPresent", at);
@@ -2318,6 +3053,7 @@ void rt_sdl_SDL_RenderPresent(guest_cpu *cpu, uint64_t at)
 #ifndef RT_SDL_HOST_CLOCK
   sdl_clock += SDL_FRAME_NS;
 #endif
+  sdl_serve(cpu, at);
 }
 
 /* ---- Surfaces (036). SDL_Surface and SDL_PixelFormat are little-endian guest structs with libSDL2.a's layout. */

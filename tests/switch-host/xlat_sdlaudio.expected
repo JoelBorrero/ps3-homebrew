@@ -1,0 +1,30 @@
+before init: 1 driver, the first "switch", current none, -1 devices
+running 0xf231, driver "switch", 1 device, "System audio output device", 0 to record from
+audio device added: which 0, iscapture 0
+device 2, a second 0, status 2
+callback: 44100 Hz, format 0x8010, 1 channels, silence 0, 1024 samples, 2048 bytes
+frame 1 hash e50005c4f436d0e5
+frame 1: status 1, 1 callbacks, level 9000
+frame 2 hash 8c66593b0e52f455
+frame 14: status 2, 10 callbacks, level 12560
+frame 27: status 1, 15 callbacks, level 17262
+frame 30 hash 2a23c06e4ae5c695
+audio 1 frames 40448 loud 25091 hash 90681d145c435cdd
+closed: status 0, 25 callbacks
+queue: 48000 Hz, format 0x8120, 2 channels, silence 0, 1024 samples, 8192 bytes
+queued 8000, cleared 0
+frame 41: status 1, queued 43008
+frame 54: status 1, queued 44288
+frame 60 hash 71c6d66015d49da5
+frame 67: status 1, queued 39168
+audio 2 frames 40448 loud 31769 hash 5f08cde4352011d5
+SDL_OpenAudio 0, again -1, status 2
+SDL_OpenAudio: 22050 Hz, format 0x8, 1 channels, silence 128, 512 samples, 512 bytes
+frame 81: status 1, 1 callbacks, level 25600
+frame 94: status 2, 3 callbacks, level 23562
+frame 107: status 2, 10 callbacks, level 11088
+frame 120 hash 5de65e0d41190e25
+audio 3 frames 40448 loud 13071 hash 39ed5ae480990161
+closed: status 0, 14 callbacks
+after SDL_Quit: running 0x0
+frames 120

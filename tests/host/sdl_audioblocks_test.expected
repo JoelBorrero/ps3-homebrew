@@ -1,0 +1,14 @@
+ok   the reader at block 0: blocks 1 to 14, in order; not the one it reads, nor the one behind it
+ok   nothing more while it stays there
+ok   at block 5: 15, then 0 to 3, over the ring's end, in pieces of 7 frames; 4 to 14 stay
+ok   the index counts modulo 16; a block in pieces of 1, 200 and 55
+ok   frames nobody asked for go nowhere
+ok   no gap so far
+ok   99 blocks more, each in pieces of its own size
+ok   74 ms later, the reader in the last block written: 14 more, no gap
+ok   a reader that overtook: writing starts again just after it, and that is a gap
+ok   a long gap: all 14 blocks again, just after the reader
+ok   then on as before
+ok   74 ms is no gap, 1 ns more is
+ok   the first look, however late, is no gap: it starts just after the reader
+ok   samples as floats, v / 32768: -1 to 32767/32768
