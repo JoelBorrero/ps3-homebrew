@@ -98,7 +98,7 @@ The game's own rule stays: the press that starts a game does not fire until it i
 
 ## Files in scope
 - `third_party/starfall/`, `ports/starfall/`, `apps/starfall/Makefile`, `apps/sdlrender/{Makefile,source/main.c,source/guest.c}`
-- `translator/recomp.py`, `translator/runtime/{guest.h,libc.c,sdl.c}` and, for `sin`, a new `translator/runtime/math.h` or `rt_math.h`
+- `translator/recomp.py`, `translator/runtime/{guest.h,libc.c,sdl.c}` and, for `sin`, a new `translator/runtime/rt_math.h`
 - tests: `tests/translator/src/simd3.S`, its generated C and expected file, `tests/{host,big-endian}/xlat_simd3*`,
   `tests/{host,big-endian}/libm_test.{c,expected}`, a case for the blend-mode getter and `SDL_memset` in an existing SDL unit test,
   the three game tests above, `tests/translator/regenerate.sh`
