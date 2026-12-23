@@ -1,7 +1,7 @@
-/* SDL2 render test (tickets 034 to 040; docs/sdlrender.md): tests/switch/sdlrender, or with SDLRENDER_PROGRAM
- * tests/switch/sdlview, sdlsurface, sdlinput, sdlaudio or sdlfiles, or the game Starfall (040; docs/starfall.md), is an
- * SDL2 program built with devkitA64 and devkitPro's SDL2 portlib. Translated to C by translator/recomp.py while the
- * program is built (guest.c), it runs as a PSL1GHT program.
+/* SDL2 render test (tickets 034 to 041; docs/sdlrender.md): tests/switch/sdlrender, or with SDLRENDER_PROGRAM
+ * tests/switch/sdlview, sdlsurface, sdlinput, sdlaudio, sdlfiles or sdlsave, or the game Starfall (040;
+ * docs/starfall.md), is an SDL2 program built with devkitA64 and devkitPro's SDL2 portlib. Translated to C by
+ * translator/recomp.py while the program is built (guest.c), it runs as a PSL1GHT program.
  * Its SDL calls go to the runtime's wrappers (translator/runtime/sdl.c), whose software renderer hands each
  * SDL_RenderPresent's 1280x720 picture to the framebuffer hook here. The hook converts it to A8R8G8B8 and draws it
  * over the whole screen with the RSX, with Switch Breakout's frame upload (apps/breakout/source/frame.c and rgba.c,
@@ -15,6 +15,8 @@
  * - rt_sdl_host_ns and rt_sdl_host_delay: the time base in nanoseconds, and sysUsleep;
  * - rt_sdl_host_audio_*, the sound device (038): in audioport.c;
  * - rt_sdl_host_file (039): the program's romfs:/, a folder named romfs next to the program, read by romfs.h;
+ * - rt_host_save_load, _store and _remove (041): what the program saves, in a folder named save next to the program,
+ *   kept by saves.h;
  * - rt_nx_host_buttons, _present and _exit, which no program here needs: nothing.
  *
  * SDLRENDER_TEST_FRAMES=<n> (the emulator lane's test build, n = 120) also prints "frame <n> hash <FNV-1a 64>" at
@@ -22,12 +24,12 @@
  * "frames <n>" at exit, exactly as the switch-host test does, so the two lanes' expected outputs are the same file.
  * It takes the pads and the quit request from tests/switch-host/xlat_sdlinput/input.h's script, the time from sdl.c's
  * virtual clock and the sound device from tests/switch-host/xlat_sdlaudio/audio.h, which hashes the samples, so its
- * events and its sound are the switch-host tests' too. Its files come from the disk, as the normal build's do. The normal
- * build prints where they are when the first is asked for, and "sdlrender: done after
- * <n> frames" at exit instead. Starfall's test build (n = 780) takes the pads, the checkpoints and the end from
- * tests/switch-host/xlat_starfall/script.h, and prints picture.h's check after each hash. Starfall's normal build also
- * prints, every 600 frames, how long a frame's work took (work_time below). The guest's own output (what the program
- * prints) goes to stdout, the TTY, in both.
+ * events and its sound are the switch-host tests' too. Its files come from the disk, and its saved files go there, as
+ * the normal build's do. The normal build prints where they are when the first is asked for, every save that fails, and
+ * "sdlrender: done after <n> frames" at exit instead. Starfall's test build (n = 780) takes the pads, the checkpoints
+ * and the end from tests/switch-host/xlat_starfall/script.h, and prints picture.h's check after each hash. Starfall's
+ * normal build also prints, every 600 frames, how long a frame's work took (work_time below). The guest's own output
+ * (what the program prints) goes to stdout, the TTY, in both.
  *
  * Byte order: the picture's bytes go to frame.c as they are (R, G, B, A); texels are the PPU's own big-endian values,
  * which the RSX reads. */
@@ -49,6 +51,7 @@
 #include "frame.h" /* apps/breakout/source/frame.h */
 #include "guest.h" /* translator/runtime/guest.h: the host hooks (the runtime is in guest.c) */
 #include "romfs.h"
+#include "saves.h"
 #include "video.h" /* engine/ps3/video.h */
 #ifdef SDLRENDER_TEST_FRAMES
 #include "audio.h"  /* tests/switch-host/xlat_sdlaudio/audio.h: the simulated sound device */
@@ -83,25 +86,63 @@ static int video_ready; /* video is set up and not yet finished: frames may be d
 static uint32_t frames; /* SDL_RenderPresent calls */
 static int running = 1; /* 0 once the XMB asks the program to quit */
 
-/* The folder of the program's files: romfs next to the program, whose path is argv[0]; without one, where the package
- * installs it. */
-static char romfs_root[1024] = "/dev_hdd0/game/" SDLRENDER_APPID "/USRDIR/romfs";
-static int romfs_assumed = 1; /* whether argv[0] gave no folder */
+/* The folders of the program's files (romfs) and of those it saves (save): next to the program, whose path is argv[0];
+ * without one, where the package installs it. */
+#define PACKAGE "/dev_hdd0/game/" SDLRENDER_APPID "/USRDIR"
+static char romfs_root[1024] = PACKAGE "/romfs", save_root[1024] = PACKAGE "/save";
+static int folders_assumed = 1; /* whether argv[0] gave no folder */
 
-static void romfs_find(int argc, char **argv) {
+static void folders_find(int argc, char **argv) {
   const char *slash = argc > 0 && argv && argv[0] ? strrchr(argv[0], '/') : NULL;
   if (!slash || (size_t)(slash - argv[0]) + sizeof "/romfs" > sizeof romfs_root) return;
-  snprintf(romfs_root, sizeof romfs_root, "%.*s/romfs", (int)(slash - argv[0]), argv[0]);
-  romfs_assumed = 0;
+  const int n = (int)(slash - argv[0]);
+  snprintf(romfs_root, sizeof romfs_root, "%.*s/romfs", n, argv[0]);
+  snprintf(save_root, sizeof save_root, "%.*s/save", n, argv[0]);
+  folders_assumed = 0;
+}
+
+/* The normal build says once where each kind of file is. */
+static void say_folder(int *said, const char *what, const char *root) {
+#ifdef SDLRENDER_TEST_FRAMES
+  (void)what;
+  (void)root;
+#else
+  if (!*said) {
+    printf("sdlrender: %s in %s%s\n", what, root, folders_assumed ? " (assumed: argv[0] has no folder)" : "");
+    fflush(stdout);
+  }
+#endif
+  *said = 1;
 }
 
 int rt_sdl_host_file(const char *path, uint8_t **data, uint32_t *size) {
-#ifndef SDLRENDER_TEST_FRAMES
   static int said;
-  if (!said) printf("sdlrender: files in %s%s\n", romfs_root, romfs_assumed ? " (assumed: argv[0] has no folder)" : "");
-  said = 1;
-#endif
+  say_folder(&said, "files", romfs_root);
   return romfs_load(romfs_root, path, data, size);
+}
+
+static int said_saves;
+
+int rt_host_save_load(const char *path, uint8_t **data, uint32_t *size) {
+  say_folder(&said_saves, "saves", save_root);
+  return saves_load(save_root, path, data, size);
+}
+
+int rt_host_save_store(const char *path, const uint8_t *data, uint32_t size) {
+  say_folder(&said_saves, "saves", save_root);
+  const int rc = saves_store(save_root, path, data, size);
+#ifndef SDLRENDER_TEST_FRAMES
+  if (rc != 0) {
+    printf("sdlrender: %s was not saved (%u bytes)\n", path, (unsigned)size);
+    fflush(stdout);
+  }
+#endif
+  return rc;
+}
+
+int rt_host_save_remove(const char *path) {
+  say_folder(&said_saves, "saves", save_root);
+  return saves_remove(save_root, path);
 }
 
 static void sysutil_callback(u64 status, u64 param, void *usrdata) {
@@ -262,7 +303,7 @@ static void done(void) {
 }
 
 int main(int argc, char **argv) {
-  romfs_find(argc, argv);
+  folders_find(argc, argv);
   if (video_init("sdlrender") != 0 || frame_init() != 0) {
     fflush(stdout);
     sysProcessExit(1);

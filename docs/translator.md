@@ -15,7 +15,8 @@ SIMD forms; ticket 031 added threads, atomics and thread-local storage for C lib
 Ticket 034 added SDL2 programs' video and render calls, by symbol (see "SDL2 video and render (034)"), ticket 035 the
 rest of the ordinary 2D renderer calls (see "SDL2 render part 2 (035)"), ticket 036 surfaces (see "SDL2 surfaces
 (036)"), ticket 037 events, controllers and time (see "SDL2 events, controllers and timers (037)"), ticket 038
-audio (see "SDL2 audio (038)"), and ticket 039 files, pictures and sounds (see "SDL2 files and images (039)").
+audio (see "SDL2 audio (038)"), ticket 039 files, pictures and sounds (see "SDL2 files and images (039)"), and
+ticket 041 saved files and `fopen` (see "Files (041)").
 It handles
 only the `write` and `exit` system calls. N64Recomp and XenonRecomp are the models (decision D7 in `docs/plan.md`).
 The tool uses only Python 3's standard library, so nothing is vendored and `docs/third-party.md` has no row for it.
@@ -529,7 +530,7 @@ other than the ones in its source:
 **The wrapper list.** These functions are replaced. `python3 translator/recomp.py --lib-list` prints the list from
 `recomp.py`; it must equal the lines below. The names that belong to one C library (glibc's stream objects
 `_IO_2_1_stdout_` and `_IO_2_1_stderr_`, and `__errno_location`) sit in one per-library table in `recomp.py`, so
-newlib's (`_impure_ptr`, `__getreent`, `__errno`) can be added there.
+newlib's (`_impure_ptr`, `__getreent`, `__errno`) can be added there. `__getreent` was, by 041.
 
 <!-- lib-list -->
 ```
@@ -571,6 +572,18 @@ rand
 sin
 sinf
 cosf
+fopen
+fclose
+fread
+fgets
+fgetc
+getc
+putc
+fseek
+ftell
+rewind
+remove
+__getreent
 __errno_location
 pthread_create
 pthread_join
@@ -603,8 +616,8 @@ sched_yield
 <!-- /lib-list -->
 
 The names from `pthread_create` on are the thread wrappers (ticket 031): see "Threads (031)". `rand`, `sin`, `sinf` and
-`cosf` (040) are replaced in a libnx program only (`--nx-map`): the others here are glibc's, whose `rand` is another
-sequence. In a glibc program (`--map`) they stop the translation, as any other name does.
+`cosf` (040) and `fopen` to `__getreent` (041) are replaced in a libnx program only (`--nx-map`): the others here are glibc's,
+whose `rand` is another sequence. In a glibc program (`--map`) they stop the translation, as any other name does.
 
 **Arguments and results.** A wrapper follows AAPCS64: arguments in x0 to x7 (and v0 to v7 for FP), the rest on the
 stack in 8-byte slots from SP; the result in x0. It returns to x30, like a `RET`, and changes no guest register but x0
@@ -618,9 +631,9 @@ so every host gives the same value; glibc on ARM64 gives that for `memcmp`, and 
 `calloc`, the memory and string functions, `snprintf`, `fwrite`, `fputs`, `fputc`, `fflush`, `fprintf`, `stdout` and
 `stderr`.
 
-**stdio.** `stdout` and `stderr` are the only streams: a `FILE *` argument is compared with the guest addresses of
+**stdio.** `stdout` and `stderr` are a glibc program's only streams: a `FILE *` argument is compared with the guest addresses of
 `_IO_2_1_stdout_` and `_IO_2_1_stderr_`, which the generated C holds, and any other stream stops with
-`recomp: unsupported stream`. Output goes to the host's `stdout` and `stderr`, flushed by `fflush` and at exit. The
+`recomp: unsupported stream`. A libnx program also has files, and gets the two from `__getreent` (see "Files (041)"). Output goes to the host's `stdout` and `stderr`, flushed by `fflush` and at exit. The
 `printf` family parses the format in the runtime and takes each argument as AAPCS64 passes variadic arguments on
 Linux: integers and pointers from the next general register, `double` (and `float`, promoted) from the next FP
 register, and either kind from the next stack slot once its registers are used up. Supported: flags `-+ #0`, width
@@ -830,7 +843,7 @@ Unless `RT_NX_HOST_HOOKS` is defined, `nx.c` defines the defaults, so 024's `swi
 program that defines `RT_NX_HOST_HOOKS` before including `runtime.c` defines the four hooks itself
 (`apps/nxhello/source/guest.c` and `main.c`). Since 037 `rt_nx_host_running` also tells SDL2 programs to quit, and SDL's
 pads, clock, (038) sound device and (039) files have hooks of their own (see "SDL2 events, controllers and timers
-(037)", "Host hooks").
+(037)", "Host hooks"), and so have the files a program saves (see "Files (041)").
 
 **The output hook.** `rt_out_hook`, a function pointer `void (*)(const unsigned char *bytes, size_t len)` defined in
 `runtime.c`, is NULL by default, which changes nothing. When it is set, every byte the runtime writes for the
@@ -2161,9 +2174,9 @@ What SDL can do and this runtime cannot stops with a message.
   The host is asked for the parts joined with `/`. A folder or a missing file gives NULL. A joined path over 255 bytes
   stops. Letter case counts, on the Switch and on the PS3's disk. **Deviation:** a folder that is named and left again by
   `..` is not checked: `none/../a.bmp` opens.
-- `romfs:` while it is not mounted gives NULL. Every other path is a file that is not there: NULL for a mode that starts with
-  `r`; one that starts with `w` or `a` stops (`writing files`). **Deviation:** a file the author ships beside the NRO or on
-  the SD card is reported as missing. **Move such files into `romfs:/`.**
+- `romfs:` while it is not mounted gives NULL. Every other path names a file the program saves, in every mode: see "Files (041)"
+  for the paths, the modes and when a file is saved. **Deviation:** a file the author ships beside the NRO or on the SD card is
+  reported as missing. **Move such files into `romfs:/`.**
 - `romfsMountSelf(name)`: `romfs` only, another name stops. It gives 0, and adds 1 to a count. `romfsUnmount("romfs")` gives
   `0x1359` (libnx's "not found") if the count is 0. Else it takes 1 off, gives 0, and `romfs:` is not mounted until the next
   `romfsMountSelf`, whatever the count. Another name gives `0x1359`. **Deviations:** open streams stay usable, a program with no
@@ -2176,12 +2189,16 @@ NULL, closed or wrong handle stops. `SDL_Quit` leaves streams alone.
   stay the program's: reads see its later changes.
 - `SDL_RWread(rw, ptr, size, n)`, in 64 bits: 0 if `size` or `n` is 0, or if `size * n` does not fit. It copies
   `min(size * n, bytes left)` bytes, moves on by as many, and returns the whole items among them.
-- `SDL_RWwrite`: 0 for a file and for const memory. For memory: `n` items, or as many whole ones as fit; it copies them, moves
-  on and returns the number. A `size` of 0 returns `n`.
+- `SDL_RWwrite`: 0 for const memory and for a file open for reading only (also when `size` is 0, where SDL gives `n`:
+  **deviation**). For memory: `n` items, or as many whole ones as fit; it copies them, moves on and returns the number. For a file
+  open for writing (041): `n` items at the position, or at the end after `a`; or 0 when they do not fit in 64 MiB. A `size` of 0
+  returns `n`.
+- Nothing is read from a file open for writing only.
 - `SDL_RWseek(rw, offset, whence)`: 0 from the start, 1 from the position, 2 from the end; another gives -1. In memory the
   position is limited to 0 and the size. In a file a position below 0 (or beyond 63 bits) gives -1 and moves nothing; one
   past the end is kept, and reads there give 0. It returns the position.
-- `SDL_RWtell` is `SDL_RWseek(rw, 0, 1)`. `SDL_RWsize` is the size. `SDL_RWclose` ends the handle and returns 0.
+- `SDL_RWtell` is `SDL_RWseek(rw, 0, 1)`. `SDL_RWsize` is the size. `SDL_RWclose` ends the handle and returns 0, or -1
+  when a file could not be saved (041).
 - `SDL_ReadU8` to `SDL_ReadBE64` read their bytes at once; bytes that are missing count as 0. The result is zero-extended.
 
 **Whole files.** `SDL_LoadFile_RW(src, datasize, freesrc)` gives NULL if `src` is NULL. Else it reads from the position to the end
@@ -2292,7 +2309,7 @@ is NULL. First `*audio_buf` is NULL and `*audio_len` 0.
 64 MiB: then the runtime stops, with the path in the message. The default returns 0. `apps/sdlrender/source/romfs.h` reads
 a folder on the PS3 and in the lanes ([sdlrender.md](sdlrender.md), "Files").
 
-**Not supported:** writing files, `sdmc:/`, saved games, the C library's `fopen` family and `chdir`; `SDL_AllocRW` and streams the
+**Not supported:** `chdir`; `SDL_AllocRW` and streams the
 program makes itself, `SDL_RWFromFP`, the `SDL_Write*` helpers, `SDL_SaveBMP`; RLE and 16-bit BMP files; ADPCM, A-law and
 mu-law WAV files; the palette functions; SDL_image, SDL_ttf and SDL_mixer.
 
@@ -2302,6 +2319,116 @@ same lines: each picture's size, format and hash, each sound's spec and hash, a 
 an `audio` line and the hashes at 034's checkpoints. `tests/host/sdl_files_test.c` checks values worked out by hand from the
 rules above, on files it makes byte by byte, and each stop, with its message, in a child process;
 `tests/big-endian/sdl_files_test.c` includes it. `tests/host/romfs_test.c` checks `romfs.h` on real files.
+
+## Files (041)
+
+Ticket 041 lets libnx programs save files and read them back after a restart: with newlib's `fopen` family, and with SDL's
+streams (039). The wrappers and the layer under both are in `translator/runtime/files.c`, which `runtime.c` includes after
+`libc.c`. The rules were read in the disassembly of devkitPro's newlib. The new names, for `--nx-map` only: `fopen`, `fclose`,
+`fread`, `fgets`, `fgetc`, `getc`, `putc`, `fseek`, `ftell`, `rewind`, `remove` and `__getreent`. `fwrite`, `fputs`, `fputc`,
+`fprintf` and `fflush` now take a file too. A glibc program (`--map`) that calls `fopen` still fails to translate.
+
+**Where files go.** Everything a program saves is in one folder, the save folder: on the PS3 `save`, next to the program
+(decision D28; [sdlrender.md](sdlrender.md), "Saved files"). Deleting the game from the XMB deletes it.
+
+**Paths.**
+- `name`, `/name`, `sdmc:/name` and `sdmc:name` are the same file. **Deviation:** a Switch program starts in the folder of its
+  NRO; here the current folder counts as the SD card's root.
+- `romfs:/` opens with `fopen` too, to read only, while it is mounted, by 039's rules.
+- Any other name before a `:`, `SDMC:` included, gives NULL. So does a path that names no file: an empty one, one of slashes
+  only, one whose last part is `.` or `..`.
+- The rest is split at `/`. Empty parts are skipped (`dir//save.dat` works, and a slash at the end counts for nothing), `.` is
+  dropped, and `..` drops the part before it and never leaves the save folder. **Deviation:** libnx hands the path to the
+  system as it is.
+- **Deviation:** letter case counts. On a Switch's SD card it does not.
+- These stop with a message: a joined path over 255 bytes; a part over 248 bytes; a part that ends in `.ps3new` or `.ps3old`,
+  the names the save folder uses while it saves.
+- Folders are made when a file is saved. **Deviation:** on a Switch, `fopen` fails when the folder is missing. A path that is a
+  folder on the disk, or goes through a file, fails at `fclose`, not at `fopen` (**deviation**).
+
+**Modes.** The first letter is `r`, `w` or `a`; anything else gives NULL. After it, `+`, `b` and `x` may come in any place, and
+other letters are ignored, so `rw` only reads.
+
+| Mode | File there | No file | Reads | Writes | Starts at |
+|---|---|---|---|---|---|
+| `r` | opens | NULL | yes | no | 0 |
+| `r+` | opens | NULL | yes | yes | 0 |
+| `w`, `w+` | cut to nothing | made | `w+` only | yes | 0 |
+| `a`, `a+` | opens | made | `a+` only | at the end, always | the end |
+| `w` or `a` with `x` | NULL, and the file stays | made | with `+` | yes | 0 |
+
+**A file is whole in host memory while it is open**, at most 64 MiB. Writes change that memory. The whole file is saved:
+- at `fclose` and `fflush`, and `SDL_RWclose`; `fflush(NULL)` saves all;
+- at the program's end: `exit`, or a return from `main`. Not after a stop with an error;
+- only if it changed since it was last saved, or its open made or cut it.
+
+So `fflush` after every line writes the whole file each time. An open file that cannot be read, or is over 64 MiB, stops.
+
+**One file, open twice.** Several opens that only read are fine; each has its own position. Any other second open stops, with the
+file's name. So does `remove` of an open file.
+
+**End of file and errors.** newlib's `feof`, `ferror` and `clearerr` are inline: they read and write 16 bits at offset 16 of the
+`FILE`, 0x20 for the end and 0x40 for an error. So a `FILE` is a block of 184 bytes in guest memory that holds only these flags,
+little-endian. SDL's streams have none.
+- A read that runs out of bytes sets the end's flag. While it is set, every read gives nothing, until a seek that works, a
+  write, `rewind` or `clearerr`.
+- A read of a file open for writing only, or a write to one open for reading only, sets the error flag and gives the error value.
+
+**The calls.**
+- `fread(p, size, n, f)`: the whole items read. The bytes of an item cut short are copied, and not counted. Reading exactly the
+  last bytes does not set the end's flag.
+- `fgets(s, n, f)`: at most `n - 1` bytes, up to and with a newline, then a 0. NULL at the end, and then `s` is not written. An
+  `n` below 2 gives NULL and reads nothing.
+- `fgetc` and `getc`: a byte, 0 to 255, or -1.
+- `fseek(f, offset, whence)`: 0, or -1 when the place is before the start, or `whence` is not 0 to 2: then nothing moves. Past
+  the end is fine: a read there finds the end, and a write fills the gap with zeros.
+- `ftell`: the position. `rewind`: the start, without either flag.
+- `fwrite`: `n`, or 0 when it fails. `fputs`: 0, or -1. On `stdout` it still gives 1, as 023 says. `fputc` and `putc`: the byte,
+  or -1. `fprintf`: the length, or -1, also when
+  the error flag was set before and the text is written.
+- A write puts all its bytes, or none: a file never passes 64 MiB, and without host memory it does not grow. Then it gives the
+  error value and the error flag.
+- Nothing to write (`fputs("")`, `fwrite` of 0 items) is no error, also in a file open for reading only. An `fprintf` of nothing
+  there gives -1.
+- **Deviation:** a write right after a read lands at the position. newlib has its buffer in the way, and C asks for a seek there.
+- `fclose`: 0, or -1 when the save failed; the file is closed all the same. `fclose(NULL)` gives 0.
+- `fflush`: 0, or -1 when a save failed; the next `fflush` or `fclose` tries again.
+- `remove`: 0, or -1 when there is no such file.
+- `errno` is not set.
+
+**A failed save is normal**: a full disk, a folder that cannot be written. The calls say so, the file is as it was, and the
+program goes on. At the program's end nobody hears of it but the TTY.
+
+**Streams.** `__getreent()` gives a block with `stdin`, `stdout` and `stderr` at 8, 16 and 24, as `<stdio.h>` reads them. `stdout` and
+`stderr` print as 023's do; `fclose`, `fseek` and the reads stop on them. Using `stdin`, a closed `FILE`, NULL (but for `fclose` and
+`fflush`) or any other pointer stops with 023's `recomp: unsupported stream`. The block of a closed `FILE` is only used again
+after 64 more were closed, so that most uses of a closed one are found.
+
+**SDL's streams** (039) use the same files: `SDL_RWFromFile` opens them in every mode, a file is one file whoever opens it, and
+"SDL2 files and images (039)" has the rules of the calls.
+
+**Byte order.** The bytes of a file are never swapped. The guest's `FILE` and its flags are little-endian.
+
+**Host hooks** (`guest.h`), one define, `RT_HOST_SAVES`. `path` is the joined path.
+
+| Hook | What it does |
+|---|---|
+| `int rt_host_save_load(const char *path, uint8_t **data, uint32_t *size)` | reads a file whole: 1, 0 when there is none, -1 when it cannot be read, as 039's `rt_sdl_host_file` |
+| `int rt_host_save_store(const char *path, const uint8_t *data, uint32_t size)` | saves a whole file: 0; or -1, and the file is as it was |
+| `int rt_host_save_remove(const char *path)` | deletes one: 0, or -1 when there is none or it could not |
+
+The defaults keep the files in host memory **until the program ends**, so a program behaves the same in every lane without a disk.
+`apps/nxhello` and `apps/breakout` use them: what a program saved there would be lost at the end. Theirs save nothing.
+`apps/sdlrender` defines the hooks, for every program it builds, with `source/saves.h`.
+
+**Not supported:** `mkdir`, `stat`, `chdir`, `opendir`, `rename`, `fscanf`, `fileno`, `ungetc`, `setvbuf`, `freopen`, `tmpfile` stop the
+translation with their name. Two threads on files: libnx programs have no threads here.
+
+**Tests.** `tests/host/files_test.c` checks these rules against values worked out by hand, each stop with its message in a child
+process, and a host that cannot save; `tests/big-endian/files_test.c` includes it. `tests/host/saves_test.c` checks `saves.h` (see
+[sdlrender.md](sdlrender.md)). `tests/switch/sdlsave` is a program written for this project that saves and finds five files, run by
+`tests/switch-host/xlat_sdlsave` and `tests/switch-ps3-emulator/sdlsave_frames`. The switch-host test runs it twice on one folder.
+`tests/switch-host/xlat_starfall_boss` does so with a game.
 
 ## System calls
 
@@ -2432,6 +2559,7 @@ rules above, on files it makes byte by byte, and each stop, with its message, in
     `tests/host/xlat_cfbench_count` includes; that test's `main.c` and expected file (the program's output, then the
     counts by object and by helper) are written by hand, since the counts are not QEMU's output.
 - `tests/{host,big-endian}/libm_test.c` (ticket 040): `rand`, `sin`, `sinf` and `cosf`; see "Sine and cosine (040)".
+- `tests/{host,big-endian}/files_test.c` and `tests/host/saves_test.c` (ticket 041): see "Files (041)".
 - `tests/host/xlat_entry` (ticket 028) checks the entry points with a program `gen.py` writes in Python; see "Entry
   points (028)". It is not made by `regenerate.sh` and needs no cross tools.
 - The host and big-endian lanes build and run the `xlat_*` tests, so the translation runs on a little-endian and a
@@ -2456,7 +2584,7 @@ rules above, on files it makes byte by byte, and each stop, with its message, in
   list (see "Floating point and vectors"). No signals, no memory permissions and no self-modifying code. Threads,
   atomics and TLS only as "Threads (031)" says, with its limits.
 - C library programs (see "C library"): static, glibc, only the functions on the wrapper list, only `stdout` and
-  `stderr`; no `vprintf` or other `va_list` functions, `scanf`, files, locale, signals, constructors or `atexit`. 128-bit floating point is done by `libgcc` functions, which are library calls not on the list.
+  `stderr` (libnx programs have files, see "Files (041)"); no `vprintf` or other `va_list` functions, `scanf`, locale, signals, constructors or `atexit`. 128-bit floating point is done by `libgcc` functions, which are library calls not on the list.
   `qsort` needs a heap block as big as the array. The heap is 32 MiB and its addresses are not glibc's. Matching the
   PS3's newlib `printf` output (`%g`, NaN spelling) is ticket 025's to check.
 - Before ticket 028 every word was a `switch` case and a label, so GCC could not keep values in registers across

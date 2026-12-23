@@ -1,0 +1,23 @@
+fprintf: 10, fputs: 0, fputc: 67, fwrite: 2, fprintf: 4, at 26, fclose: 0
+line [ANA 12450] at 10, feof 0
+line [BEN 9000] at 19, feof 0
+line [COM -7] at 26, feof 0
+the end: feof 1, ferror 0; a write: -1, ferror 1; clearerr: feof 0, ferror 0; fseek: 0, long line: COM; rewind: 0, fread: 2 of 9 bytes, feof 1, fclose: 0
+stream: type 2, seek 512, write 16 rows, size 1024, write 15 rows, 31 bytes, at 511, close 0
+the byte left out: seek 0, 0, back 0, fputc 175, fclose 0
+append: at 4, then 8, fflush: 0, a+ reads -1 and 111, at 14, fclose: 0
+wx again: NULL
+gone.txt: there, reads -1, feof 1, remove: 0, again: -1, then NULL
+no such device: NULL; romfs:/, not mounted: NULL; fclose(NULL): 0
+stderr and stdout print, fflush(NULL): 0
+saved scores.txt: 26 bytes, hash 22f954cf0cb3886e
+saved /art/deep/picture.bin: 1024 bytes, hash a632daae6b760ea5
+saved sdmc:/notes.txt: 14 bytes, hash 511358c0fa687d4d
+saved left/open.txt: 16 bytes, hash c1775a6d8ddba6cc
+saved sdmc:/left/stream.bin: 100 bytes, hash 4567bbebf9924909
+frame 1 hash ff7d1cbb8e7aab25
+frame 2 hash 6c334318ed7aab25
+frame 30 hash 4581579ded7aab25
+frame 60 hash e8b9b1711b7aab25
+frame 120 hash 7b530f990f7aab25
+frames 120

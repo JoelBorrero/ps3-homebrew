@@ -69,7 +69,6 @@
 #define SDL_PALETTE_SIZE 24  /* sizeof(SDL_Palette) */
 #define SDL_COLORS_MAX 256   /* an INDEX8 surface's colours, 4 bytes each */
 #define SDL_RWOPS_SIZE 72    /* sizeof(SDL_RWops), the guest block behind a stream */
-#define SDL_PATH_MAX_ 255    /* the longest path asked of the host */
 #define SDL_WAVE_CHUNKS 10000 /* the most chunks of a WAV file looked at */
 #define SDL_SIMD_ALIGNED_ 8u /* the one surface flag set, as on a Switch */
 #define SDL_EDGE_MAX (INT64_C(1) << 30) /* the furthest pixel edge accepted */
@@ -237,35 +236,10 @@ static unsigned sdl_hash_bits;
 static sdl_queue sdl_dead[SDL_KINDS];
 static uint64_t sdl_error_str; /* the guest's empty error string, made once */
 
-_Noreturn static void sdl_unsupported(const char *name, const char *what, uint64_t at)
-{
-  fprintf(stderr, "recomp: %s: %s is not supported (call at 0x%llx)\n", name, what, (unsigned long long)at);
-  rt_fatal();
-}
-
-static void *sdl_host_alloc(size_t n, const char *name, uint64_t at)
-{
-  void *p = calloc(1, n);
-  if (!p) {
-    fprintf(stderr, "recomp: %s: out of host memory (call at 0x%llx)\n", name, (unsigned long long)at);
-    rt_fatal();
-  }
-  return p;
-}
-
-/* A zeroed guest heap block of n bytes, marked as the runtime's: the guest cannot free it. */
-static uint64_t sdl_guest_alloc(uint64_t n, const char *name, uint64_t at)
-{
-  uint64_t a = c_alloc(n, at);
-  if (!a) {
-    fprintf(stderr, "recomp: %s: out of guest heap for %llu bytes (call at 0x%llx)\n", name, (unsigned long long)n,
-            (unsigned long long)at);
-    rt_fatal();
-  }
-  c_own(a);
-  memset(c_ptr(a, n, at), 0, (size_t)n);
-  return a;
-}
+/* files.c's: a stop for something not supported, zeroed host memory, and a zeroed guest block marked as the runtime's. */
+#define sdl_unsupported c_unsupported
+#define sdl_host_alloc c_zeroed
+#define sdl_guest_alloc c_guest_alloc
 
 /* The slot of an address in sdl_hash: its entry's, or the empty one where it would go. Addresses are 16-byte aligned
  * and never leave the table, so there is no removal. */
@@ -3739,7 +3713,8 @@ void rt_sdl_SDL_ConvertSurfaceFormat(guest_cpu *cpu, uint64_t at)
   cpu->x[0] = sdl_convert_surface(s, f, name, at);
 }
 
-/* ---- Streams (039): SDL_RWops over a file of romfs:/, read whole when it is opened, or over the program's memory */
+/* ---- Streams (039): SDL_RWops over a file of romfs:/ or (041) of the program's saves, held whole while it is open
+ * (files.c), or over the program's memory */
 
 #ifndef RT_SDL_HOST_FILES
 /* No files. */
@@ -3755,37 +3730,36 @@ int rt_sdl_host_file(const char *path, uint8_t **data, uint32_t *size)
 /* SDL_RWops' type, at offset 40 of its guest block. */
 enum { SDL_RW_FILE = 2, SDL_RW_MEMORY = 4, SDL_RW_CONST = 5, SDL_RW_TYPE = 40 };
 
-typedef struct {
-  int type;
-  uint8_t *data; /* a file's bytes, in host memory; else NULL */
-  uint64_t mem;  /* the guest address of a memory stream's; else 0 */
-  uint64_t size;
-  uint64_t pos;  /* past size only in a file */
-} sdl_rwops;
+/* A stream is one of files.c's files: a file has its type and all else from there, a stream over the program's memory only a
+ * type, mem, size and pos. */
+typedef c_file sdl_rwops;
 
-static uint64_t sdl_new_rwops(int type, uint8_t *data, uint64_t mem, uint64_t size, const char *name, uint64_t at)
+static uint64_t sdl_new_rwops(sdl_rwops *rw, int type, const char *name, uint64_t at)
 {
-  sdl_rwops *rw = sdl_host_alloc(sizeof *rw, name, at);
   rw->type = type;
-  rw->data = data;
-  rw->mem = mem;
-  rw->size = size;
   const uint64_t a = sdl_new_handle(SDL_K_RWOPS, rw, name, at);
   g_st32(a + SDL_RW_TYPE, (uint32_t)type, at);
   return a;
 }
 
-static void sdl_close(uint64_t a, const char *name, uint64_t at)
+/* Closes a stream, and saves a file that was written; -1 when that fails. */
+static int sdl_close(uint64_t a, const char *name, uint64_t at)
 {
   sdl_rwops *rw = sdl_get(a, SDL_K_RWOPS, name, at);
-  free(rw->data);
-  free(rw);
+  int result = 0;
+  if (rw->type == SDL_RW_FILE)
+    result = c_file_close(rw);
+  else
+    free(rw);
   sdl_retire(sdl_find(a));
+  return result;
 }
 
-/* The bytes from pos to the stream's end. */
+/* The bytes from pos to the stream's end; none in a file open for writing only. */
 static uint64_t sdl_rw_left(const sdl_rwops *rw, uint64_t pos)
 {
+  if (rw->type == SDL_RW_FILE && !rw->reads)
+    return 0;
   return pos < rw->size ? rw->size - pos : 0;
 }
 
@@ -3809,92 +3783,28 @@ static uint64_t sdl_rw_take(sdl_rwops *rw, uint8_t *to, uint64_t n, uint64_t at)
   return n;
 }
 
-/* Moves a stream; returns the new position, or -1. A memory stream stays within its bytes. A file cannot go below 0, and
- * may go past its end. */
+/* Moves a stream; returns the new position, or -1. A memory stream stays within its bytes. */
 static int64_t sdl_rw_seek(sdl_rwops *rw, int64_t offset, int32_t whence)
 {
+  if (rw->type == SDL_RW_FILE)
+    return c_file_seek(rw, offset, whence);
   if (whence < 0 || whence > 2)
     return -1;
   const int64_t base = whence == 0 ? 0 : (int64_t)(whence == 1 ? rw->pos : rw->size);
-  const int over = offset > INT64_MAX - base; /* base is 0 or more */
-  int64_t pos = over ? INT64_MAX : base + offset;
-  if (rw->type == SDL_RW_FILE) {
-    if (over || pos < 0)
-      return -1;
-  } else {
-    if (pos < 0)
-      pos = 0;
-    if (pos > (int64_t)rw->size)
-      pos = (int64_t)rw->size;
-  }
+  int64_t pos = offset > INT64_MAX - base ? INT64_MAX : base + offset; /* base is 0 or more */
+  if (pos < 0)
+    pos = 0;
+  if (pos > (int64_t)rw->size)
+    pos = (int64_t)rw->size;
   rw->pos = (uint64_t)pos;
   return pos;
-}
-
-/* The path the host is asked for, from what follows the first colon of a romfs: path: libnx's rules (docs/translator.md,
- * "SDL2 files and images (039)", "Paths"). Returns 0 when it names no file. joined has room for n + 1 bytes. */
-static int sdl_romfs_path(const uint8_t *path, uint64_t n, char *joined)
-{
-  uint64_t i = n && path[0] == '/' ? 1 : 0;
-  size_t len = 0;
-  for (;;) {
-    uint64_t end = i;
-    while (end < n && path[end] != '/')
-      end++;
-    const size_t part = (size_t)(end - i);
-    const int dot = part == 1 && path[i] == '.', up = part == 2 && path[i] == '.' && path[i + 1] == '.';
-    const int last = end == n;
-    if (!part || (last && (dot || up)))
-      return 0;
-    if (up) { /* drops the part before it, and its slash */
-      while (len && joined[len - 1] != '/')
-        len--;
-      if (len)
-        len--;
-    } else if (!dot) {
-      if (len)
-        joined[len++] = '/';
-      memcpy(joined + len, path + i, part);
-      len += part;
-    }
-    if (last)
-      break;
-    i = end + 1;
-  }
-  joined[len] = 0;
-  return 1;
 }
 
 /* A stream over the file at a guest path, or 0. */
 static uint64_t sdl_open_file(uint64_t file, const char *mode, const char *name, uint64_t at)
 {
-  const uint64_t n = file ? c_strlen(file, at) : 0;
-  if (!n || (mode[0] != 'r' && mode[0] != 'w' && mode[0] != 'a'))
-    return 0;
-  const uint8_t *path = c_str(file);
-  if (n < 6 || memcmp(path, "romfs:", 6) != 0) {
-    if (mode[0] != 'r')
-      sdl_unsupported(name, "writing files", at);
-    return 0;
-  }
-  if (!nx_romfs_mounted || mode[0] != 'r' || strchr(mode, '+'))
-    return 0;
-  char *joined = sdl_host_alloc((size_t)n, name, at); /* n - 6 bytes at most, and a 0 */
-  uint8_t *data = NULL;
-  uint32_t size = 0;
-  int got = sdl_romfs_path(path + 6, n - 6, joined);
-  if (got) {
-    if (strlen(joined) > SDL_PATH_MAX_)
-      sdl_unsupported(name, "a path over 255 bytes", at);
-    got = rt_sdl_host_file(joined, &data, &size);
-    if (got < 0) {
-      fprintf(stderr, "recomp: %s: romfs:/%s cannot be read, is over 64 MiB or does not fit in memory (call at 0x%llx)\n",
-              name, joined, (unsigned long long)at);
-      rt_fatal();
-    }
-  }
-  free(joined);
-  return got ? sdl_new_rwops(SDL_RW_FILE, data, 0, size, name, at) : 0;
+  c_file *f = file ? c_file_open(file, mode, name, at) : NULL;
+  return f ? sdl_new_rwops(f, SDL_RW_FILE, name, at) : 0;
 }
 
 /* SDL_RWops *SDL_RWFromFile(const char *file, const char *mode) */
@@ -3909,7 +3819,12 @@ void rt_sdl_SDL_RWFromFile(guest_cpu *cpu, uint64_t at)
 
 static uint64_t sdl_open_memory(int type, uint64_t mem, int32_t size, const char *name, uint64_t at)
 {
-  return mem && size > 0 ? sdl_new_rwops(type, NULL, mem, (uint64_t)size, name, at) : 0;
+  if (!mem || size <= 0)
+    return 0;
+  sdl_rwops *rw = sdl_host_alloc(sizeof *rw, name, at);
+  rw->mem = mem;
+  rw->size = (uint64_t)size;
+  return sdl_new_rwops(rw, type, name, at);
 }
 
 /* SDL_RWops *SDL_RWFromMem(void *mem, int size) */
@@ -3959,14 +3874,21 @@ void rt_sdl_SDL_RWread(guest_cpu *cpu, uint64_t at)
     cpu->x[0] = sdl_rw_take(rw, c_ptr(to, n, at), n, at) / size;
 }
 
-/* size_t SDL_RWwrite(SDL_RWops *context, const void *ptr, size_t size, size_t num): only an SDL_RWFromMem stream can be
- * written, whole items only. */
+/* size_t SDL_RWwrite(SDL_RWops *context, const void *ptr, size_t size, size_t num): an SDL_RWFromMem stream takes the whole
+ * items that fit, a file open for writing (041) all or none, the others none. */
 void rt_sdl_SDL_RWwrite(guest_cpu *cpu, uint64_t at)
 {
   sdl_rwops *rw = sdl_get(cpu->x[0], SDL_K_RWOPS, "SDL_RWwrite", at);
   const uint64_t from = cpu->x[1], size = cpu->x[2];
   uint64_t num = cpu->x[3];
   cpu->x[0] = 0;
+  if (rw->type == SDL_RW_FILE && rw->writes) {
+    if (size && num > UINT64_MAX / size)
+      return;
+    if (!size || !num || c_file_write(rw, c_ptr(from, size * num, at), size * num) == 0)
+      cpu->x[0] = num;
+    return;
+  }
   if (rw->type != SDL_RW_MEMORY)
     return;
   if (size && num > sdl_rw_left(rw, rw->pos) / size)
@@ -3981,8 +3903,7 @@ void rt_sdl_SDL_RWwrite(guest_cpu *cpu, uint64_t at)
 /* int SDL_RWclose(SDL_RWops *context) */
 void rt_sdl_SDL_RWclose(guest_cpu *cpu, uint64_t at)
 {
-  sdl_close(cpu->x[0], "SDL_RWclose", at);
-  cpu->x[0] = 0;
+  cpu->x[0] = (uint32_t)sdl_close(cpu->x[0], "SDL_RWclose", at);
 }
 
 /* A number of n bytes read from the stream in x0, whose missing bytes count as 0; big says whether the first is the

@@ -1,8 +1,8 @@
-# Starfall port (ticket 040)
+# Starfall port (tickets 040 and 041)
 
 `starfall.patch` ports Starfall (`third_party/starfall/`, a space shooter in C and SDL2) to the PS3 through the
-translator: a 1280x720 window with the picture in its middle, controllers instead of a keyboard, texts that name the
-controller's buttons, and a high score that is not saved. Its header says what each hunk does and why;
+translator: a 1280x720 window with the picture in its middle, controllers instead of a keyboard, and texts that name the
+controller's buttons. The high score is saved by upstream's own code, unchanged (041). Its header says what each hunk does and why;
 [docs/starfall.md](../../docs/starfall.md) explains the port.
 
 - Upstream source, commit, the one change made to it and what was left out:

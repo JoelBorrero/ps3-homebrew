@@ -1,0 +1,119 @@
+the system's rename:
+ok   no save folder yet: no file
+ok   and nothing to remove
+ok   a first save makes the folder
+ok   a longer file in its place
+ok   a shorter one
+ok   an empty one
+ok   another name is another file
+ok   letter case counts
+ok   nothing else is left on the disk
+ok   a removal
+ok   a second one gives -1
+ok   the folders of a path are made
+ok   and used
+ok   a folder is not a file
+ok   a save to a folder's name gives -1
+ok   and so does a removal
+ok   the folder's files stay
+ok   nor does a save there touch files beside it
+ok   a folder where the new file goes: -1, the old stays
+ok   a folder where the old file goes: the same
+ok   a file used as a folder: -1, and it stays
+ok   a removal there: the same
+ok   a name of 248 bytes
+ok   one of 248 in a folder
+ok   one of 249: refused
+ok   removals in folders
+ok   a, a save: no file, broken at each of 6 calls
+ok   a, a save: no file, half a new one, broken at each of 7 calls
+ok   a, a save: a file, broken at each of 8 calls
+ok   a, a save: a file, half a new one, broken at each of 9 calls
+ok   a, a save: a file and an older one, broken at each of 9 calls
+ok   a, a save: a file and an older one, half a new one, broken at each of 10 calls
+ok   a, a save: only an older one, broken at each of 7 calls
+ok   a, a save: only an older one, half a new one, broken at each of 8 calls
+ok   a, a removal: no file, broken at each of 0 calls
+ok   a, a removal: no file, half a new one, broken at each of 1 calls
+ok   a, a removal: a file, broken at each of 1 calls
+ok   a, a removal: a file, half a new one, broken at each of 2 calls
+ok   a, a removal: a file and an older one, broken at each of 2 calls
+ok   a, a removal: a file and an older one, half a new one, broken at each of 3 calls
+ok   a, a removal: only an older one, broken at each of 1 calls
+ok   a, a removal: only an older one, half a new one, broken at each of 2 calls
+ok   d/e/a, a save: no file, broken at each of 8 calls
+ok   d/e/a, a save: no file, half a new one, broken at each of 7 calls
+ok   d/e/a, a save: a file, broken at each of 8 calls
+ok   d/e/a, a save: a file, half a new one, broken at each of 9 calls
+ok   d/e/a, a save: a file and an older one, broken at each of 9 calls
+ok   d/e/a, a save: a file and an older one, half a new one, broken at each of 10 calls
+ok   d/e/a, a save: only an older one, broken at each of 7 calls
+ok   d/e/a, a save: only an older one, half a new one, broken at each of 8 calls
+ok   d/e/a, a removal: no file, broken at each of 0 calls
+ok   d/e/a, a removal: no file, half a new one, broken at each of 1 calls
+ok   d/e/a, a removal: a file, broken at each of 1 calls
+ok   d/e/a, a removal: a file, half a new one, broken at each of 2 calls
+ok   d/e/a, a removal: a file and an older one, broken at each of 2 calls
+ok   d/e/a, a removal: a file and an older one, half a new one, broken at each of 3 calls
+ok   d/e/a, a removal: only an older one, broken at each of 1 calls
+ok   d/e/a, a removal: only an older one, half a new one, broken at each of 2 calls
+a rename that never replaces a file:
+ok   no save folder yet: no file
+ok   and nothing to remove
+ok   a first save makes the folder
+ok   a longer file in its place
+ok   a shorter one
+ok   an empty one
+ok   another name is another file
+ok   letter case counts
+ok   nothing else is left on the disk
+ok   a removal
+ok   a second one gives -1
+ok   the folders of a path are made
+ok   and used
+ok   a folder is not a file
+ok   a save to a folder's name gives -1
+ok   and so does a removal
+ok   the folder's files stay
+ok   nor does a save there touch files beside it
+ok   a folder where the new file goes: -1, the old stays
+ok   a folder where the old file goes: the same
+ok   a file used as a folder: -1, and it stays
+ok   a removal there: the same
+ok   a name of 248 bytes
+ok   one of 248 in a folder
+ok   one of 249: refused
+ok   removals in folders
+ok   a, a save: no file, broken at each of 6 calls
+ok   a, a save: no file, half a new one, broken at each of 7 calls
+ok   a, a save: a file, broken at each of 8 calls
+ok   a, a save: a file, half a new one, broken at each of 9 calls
+ok   a, a save: a file and an older one, broken at each of 9 calls
+ok   a, a save: a file and an older one, half a new one, broken at each of 10 calls
+ok   a, a save: only an older one, broken at each of 7 calls
+ok   a, a save: only an older one, half a new one, broken at each of 8 calls
+ok   a, a removal: no file, broken at each of 0 calls
+ok   a, a removal: no file, half a new one, broken at each of 1 calls
+ok   a, a removal: a file, broken at each of 1 calls
+ok   a, a removal: a file, half a new one, broken at each of 2 calls
+ok   a, a removal: a file and an older one, broken at each of 2 calls
+ok   a, a removal: a file and an older one, half a new one, broken at each of 3 calls
+ok   a, a removal: only an older one, broken at each of 1 calls
+ok   a, a removal: only an older one, half a new one, broken at each of 2 calls
+ok   d/e/a, a save: no file, broken at each of 8 calls
+ok   d/e/a, a save: no file, half a new one, broken at each of 7 calls
+ok   d/e/a, a save: a file, broken at each of 8 calls
+ok   d/e/a, a save: a file, half a new one, broken at each of 9 calls
+ok   d/e/a, a save: a file and an older one, broken at each of 9 calls
+ok   d/e/a, a save: a file and an older one, half a new one, broken at each of 10 calls
+ok   d/e/a, a save: only an older one, broken at each of 7 calls
+ok   d/e/a, a save: only an older one, half a new one, broken at each of 8 calls
+ok   d/e/a, a removal: no file, broken at each of 0 calls
+ok   d/e/a, a removal: no file, half a new one, broken at each of 1 calls
+ok   d/e/a, a removal: a file, broken at each of 1 calls
+ok   d/e/a, a removal: a file, half a new one, broken at each of 2 calls
+ok   d/e/a, a removal: a file and an older one, broken at each of 2 calls
+ok   d/e/a, a removal: a file and an older one, half a new one, broken at each of 3 calls
+ok   d/e/a, a removal: only an older one, broken at each of 1 calls
+ok   d/e/a, a removal: only an older one, half a new one, broken at each of 2 calls
+ok   nothing is left behind

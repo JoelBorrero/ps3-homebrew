@@ -242,8 +242,15 @@ static int opens(guest_cpu *cpu, const char *path, const char *mode, const char 
 
 static void mount_other(guest_cpu *cpu) { call(cpu, rt_nx_romfsMountSelf, text(PATH, "data"), 0, 0, 0, 0); }
 static void mount_longer(guest_cpu *cpu) { call(cpu, rt_nx_romfsMountSelf, text(PATH, "romfs2"), 0, 0, 0, 0); }
-static void write_here(guest_cpu *cpu) { open_as(cpu, "save.dat", "wb"); }
-static void append_sdmc(guest_cpu *cpu) { open_as(cpu, "sdmc:/save.dat", "a"); }
+
+/* Whether a write mode opens a file (041), without asking for one of romfs:/; it is closed and removed. */
+static int opens_to_write(guest_cpu *cpu, const char *path, const char *mode)
+{
+  asks = 0;
+  const uint64_t rw = open_as(cpu, path, mode);
+  return rw && !asks && call(cpu, rt_sdl_SDL_RWclose, rw, 0, 0, 0, 0) == 0 &&
+         call(cpu, rt_c_remove, text(PATH, path), 0, 0, 0, 0) == 0;
+}
 
 /* n letters a, in folders of 100 so that no part is too long: "romfs:/" and then aaa.../aaa.../aaa. */
 static const char *long_path(size_t n)
@@ -340,8 +347,8 @@ static void paths(guest_cpu *cpu)
 
   expect_stop(cpu, mount_other, "romfsMountSelf of a name other than romfs");
   expect_stop(cpu, mount_longer, "romfsMountSelf of a name other than romfs");
-  expect_stop(cpu, write_here, "SDL_RWFromFile: writing files is not supported");
-  expect_stop(cpu, append_sdmc, "SDL_RWFromFile: writing files is not supported");
+  expect_for(opens_to_write(cpu, "save.dat", "wb"), "a write mode opens", "save.dat, wb");
+  expect_for(opens_to_write(cpu, "sdmc:/save.dat", "a"), "a write mode opens", "sdmc:/save.dat, a");
   expect_stop(cpu, path_256, "SDL_RWFromFile: a path over 255 bytes");
   expect_stop(cpu, unreadable, "SDL_RWFromFile: romfs:/snd/a.wav cannot be read, is over 64 MiB or does not fit in memory");
 }

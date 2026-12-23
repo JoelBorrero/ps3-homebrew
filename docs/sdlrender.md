@@ -3,16 +3,16 @@
 Written by ticket 034; ticket 035 added a second program, `sdlview` (see "The view test program"), ticket 036 a third,
 `sdlsurface` (see "The surface test program"), ticket 037 a fourth, `sdlinput` (see "The input test program"), with
 the PS3's pads and clock (see "Pads and time"), ticket 038 a fifth, `sdlaudio` (see "The audio test program"), with
-its sound (see "Sound"), and ticket 039 a sixth, `sdlfiles` (see "The files test program"), with files of its own (see
-"Files").
+its sound (see "Sound"), ticket 039 a sixth, `sdlfiles` (see "The files test program"), with files of its own (see
+"Files"), and ticket 041 a seventh, `sdlsave` (see "The save test program"), with files it saves (see "Saved files").
 `tests/switch/sdlrender` is an SDL2 program written for this project. It is built with devkitA64 and devkitPro's SDL2
 portlib, translated to C by `translator/recomp.py`, and runs on the PS3 as a PSL1GHT program, "SDL2 render test"
 (`HSDL00034`). SDL2's own code is never translated: the program's SDL calls go to the runtime's wrappers
 (`translator/runtime/sdl.c`), whose software renderer draws each frame into a 1280x720 RGBA buffer. The PS3 side
 converts each frame and shows it with the RSX, as Switch Breakout does ([breakout.md](breakout.md)). The wrappers and
 the renderer's rules are in [translator.md](translator.md), "SDL2 video and render (034)", "SDL2 render part 2
-(035)", "SDL2 surfaces (036)", "SDL2 events, controllers and timers (037)", "SDL2 audio (038)" and "SDL2 files and images
-(039)".
+(035)", "SDL2 surfaces (036)", "SDL2 events, controllers and timers (037)", "SDL2 audio (038)", "SDL2 files and images
+(039)" and "Files (041)".
 
 ## The test program
 
@@ -120,9 +120,26 @@ on, the hills again, converted and with an alpha mod, a stamp, tiles whose palet
 colour key that moves, and a glowing square that slides over it. The same app builds it, as "SDL2 files test"
 (`HSDL00039`), with `SDLRENDER_PROGRAM=sdlfiles`.
 
+## The save test program
+
+`tests/switch/sdlsave/source/main.c` (ticket 041) calls the 17 stdio functions of "Files (041)" and SDL's streams on files. It
+checks newlib's size of `FILE` and the place of its flags when it is compiled. The first run finds no files. It prints what the
+calls give, and saves five:
+- `scores.txt`, a text, read back by lines, with `feof`, `ferror` and `clearerr`;
+- `art/deep/picture.bin`, 1,024 bytes of every value, written with SDL out of order, with one byte put right by `fopen`;
+- `notes.txt`, made with `wx` and grown with `a` and `a+`;
+- `left/open.txt` and `left/stream.bin`, never closed, so the program's end saves them.
+
+It prints `saved <name>: <n> bytes, hash <16 digits>` for each, from the bytes it meant to write. A run that finds files prints
+`found <name>: ...` instead, from the bytes it reads. Both then draw the picture's bytes as squares for 120 frames.
+
+The switch-host test gives it a folder of its own under `$TMPDIR` or `/tmp`, runs it twice in two processes and compares the
+second run's `found` lines and frames with the first one's. In RPCS3 the lane runs it once; ticket 041's `checks.sh` runs it twice
+on one folder. The same app builds it, as "SDL2 save test" (`HSDL00041`), with `SDLRENDER_PROGRAM=sdlsave`.
+
 ## Pads and time
 
-`source/main.c` defines the runtime's other host hooks too (`guest.c` has the defines), for all six programs. In the
+`source/main.c` defines the runtime's other host hooks too (`guest.c` has the defines), for all seven programs. In the
 normal build:
 - `rt_nx_host_running`, which SDL's pump asks, polls the sysutil callback itself and gives 0 once the XMB asked the
   program to quit. So a program that waits for events without drawing can be closed.
@@ -183,6 +200,33 @@ The test build compiles none of it and uses the lanes' simulated device: headles
 to `build/pkgfiles/USRDIR/romfs`, which `PKGFILES` puts in the package. A program without an `assets.py` has no such folders,
 and its package is as before. To run the `.self` elsewhere, copy `romfs/` with it.
 
+## Saved files
+
+`source/main.c` defines the runtime's `rt_host_save_*` hooks in both builds: what a program saves is in a folder named `save`,
+next to the program, found as `romfs` is. Installed, that is `/dev_hdd0/game/<APPID>/USRDIR/save`. The folder is made at the first
+save, and deleting the game from the XMB deletes it. `make clean` leaves the one next to a `.self` alone.
+
+The normal build prints, on the TTY:
+- `sdlrender: saves in <folder>`, once, when the program first opens, saves or removes such a file;
+- `sdlrender: <file> was not saved (<n> bytes)`, for each save that fails.
+
+`source/saves.h` is the store, plain C without PS3 calls. **Stopping the program at any point of a save leaves the whole old file
+or the whole new one.** PSL1GHT's `rename` does not replace a file in RPCS3 (it gives `EEXIST`), so a save of `x` is:
+1. `x.ps3new` is deleted if it is there, then written whole: `fwrite`, `fflush`, `fsync`, `fclose`, each result checked;
+2. if `x` is there, `x.ps3old` is deleted if it is there, and `x` becomes `x.ps3old`;
+3. `x.ps3new` becomes `x`. If that fails, `x.ps3old` becomes `x` again, and the save fails;
+4. `x.ps3old` is deleted. If only this fails, the save is good, and the next one deletes it.
+
+A read takes `x`, or `x.ps3old` when `x` is missing: only a stop between 2 and 3 leaves it so. `x.ps3new` is never read. A
+`remove` deletes `x.ps3new`, then `x.ps3old`, then `x`. If one of the three names is a folder, a save fails and touches
+nothing.
+
+**A power cut is not tested, and not promised.** Whether a real PS3 keeps the order of these steps on its disk is not known.
+
+`tests/host/saves_test.c` tests it on real files, twice, with the host's `rename` and with one that never replaces a file: every
+call of a save and of a `remove` fails once, and the program is stopped before each once. `tests/ps3-emulator/saves_disk` runs the
+same file in RPCS3, on its disk.
+
 ## Build
 
 Needs the PS3 SDK (`ps3dev-opt` at `/opt`) and devkitPro with the SDL2 portlib (the `devkitpro-opt` volume at
@@ -201,14 +245,14 @@ docker run --rm --pull=never --platform linux/amd64 -v ps3dev-opt:/opt \
 ```
 
 `make -C <folder> pkg SDLRENDER_PROGRAM=sdlview` builds the view test program instead, `=sdlsurface` the surface
-test program, `=sdlinput` the input test program, `=sdlaudio` the audio test program and `=sdlfiles` the files test
-program. `=starfall` builds a game, Starfall (040): use `apps/starfall/Makefile`, which includes this one, and see
+test program, `=sdlinput` the input test program, `=sdlaudio` the audio test program, `=sdlfiles` the files test
+program and `=sdlsave` the save test program. `=starfall` builds a game, Starfall (040): use `apps/starfall/Makefile`, which includes this one, and see
 [starfall.md](starfall.md). The default is `sdlrender`, and any other name stops the build. The
 objects are not rebuilt when it changes: use another folder, or run `make clean` first. Each program has its own title,
 `APPID` and `CONTENTID`, so all the packages can be installed.
 
 The package is named after the folder make runs in. `make` alone gives the SELF; `make clean` removes `build/`, `romfs/` and
-every output. Without devkitA64 at `DEVKITPRO` the build stops with `sdlrender: no devkitA64 at <path>: ...`.
+every output, but not `save/`. Without devkitA64 at `DEVKITPRO` the build stops with `sdlrender: no devkitA64 at <path>: ...`.
 
 What the build does (`apps/sdlrender/Makefile`), with `sdlrender` as the program (the others have the same steps
 under their own names, `sdlfiles` also those of "Files"; Starfall is made from `third_party/starfall`, its patch and its
@@ -237,7 +281,7 @@ before conversion) and `frames <n>` at exit, as the switch-host test does. The `
 from `tests/switch-ps3-emulator/sdlrender_frames/Makefile`; its expected file is the same file as
 `tests/switch-host/xlat_sdlrender.expected`. `tests/switch-ps3-emulator/sdlview_frames` does the same for `sdlview`,
 against the same file as `tests/switch-host/xlat_sdlview.expected`, `sdlsurface_frames` for `sdlsurface`,
-`sdlinput_frames` for `sdlinput`, `sdlaudio_frames` for `sdlaudio` and `sdlfiles_frames` for `sdlfiles`.
+`sdlinput_frames` for `sdlinput`, `sdlaudio_frames` for `sdlaudio`, `sdlfiles_frames` for `sdlfiles` and `sdlsave_frames` for `sdlsave`.
 `starfall_frames` (`SDLRENDER_TEST_FRAMES=780`) does it for Starfall, with the pads, the checkpoints and the end of
 `tests/switch-host/xlat_starfall/script.h` in place of `input.h`'s and `frames.h`'s.
 
@@ -255,4 +299,5 @@ program plays three tones in turn, for two seconds in all, and shows their level
 needs the firmware installed in RPCS3, or a PS3. The files test program shows
 hills with four orange balls, the hills again, a stamp with a diamond, tiles that change colour and a ball under a
 see-through square that slides over it, and plays a tune for two seconds. If it ends at once, without a picture, it did not
-find the package's `romfs` folder: the TTY names the folder it used.
+find the package's `romfs` folder: the TTY names the folder it used. The save test program shows a board of coloured squares that
+moves up a row a frame, the same each time it is started; from the second time on, the TTY has five `found` lines.

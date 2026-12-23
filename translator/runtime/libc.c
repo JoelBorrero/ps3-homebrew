@@ -1,5 +1,6 @@
 /* libc.c: the C library by symbol (ticket 023; docs/translator.md, "C library"). Included at the end of runtime.c,
- * so it shares runtime.c's includes and static helpers; its only include is rt_math.h (040).
+ * so it shares runtime.c's includes and static helpers; its only include is rt_math.h (040). The files of a libnx program
+ * (041) are in files.c, included right after this; the stdio wrappers here hand over what goes to them.
  *
  * A program translated with --map starts at main through rt_start. Each call it makes into the C library goes to an
  * rt_c_ wrapper here. A wrapper takes its arguments as AAPCS64 passes them (x0 to x7, v0 to v7 for FP, then 8-byte
@@ -19,6 +20,7 @@
 #define C_FREE 0x80u                              /* in c_heap_cls: the block is free */
 #define C_OWNED 0x40u                             /* in c_heap_cls: the block is the runtime's (c_own) */
 #define C_INT_MAX UINT64_C(0x7fffffff)
+#define C_EOF UINT64_C(0xffffffff) /* the int -1, in w0 */
 
 /* Linux error numbers the guest sees (the guest's values, not the host's). */
 #define GUEST_EINVAL 22
@@ -29,6 +31,16 @@ static const rt_program *c_prog;
 static uint64_t c_errno_addr; /* the main thread's errno word */
 static const rt_tls *c_tls;   /* (031) the program's PT_TLS image, or NULL */
 static uint64_t c_tls_new(uint64_t *blk, uint64_t at);
+
+/* A program's open file (041), in files.c. */
+typedef struct c_file c_file;
+static c_file *c_file_find(uint64_t guest);
+static int c_file_reserve(c_file *f, uint64_t n);
+static int c_file_error(const c_file *f);
+static int c_file_write(c_file *f, const void *s, uint64_t n);
+static int c_file_flush(c_file *f);
+static int c_files_flush(void);
+static uint64_t c_reent_stdout, c_reent_stderr; /* the FILEs __getreent's block names, or 0 before its first call */
 
 /* Threads (ticket 031): with RT_THREADS the heap is locked, every output wrapper (the printf family, puts, putchar,
  * fputs, fputc, fwrite, fflush) writes under one lock (so one call's output is never split by another thread's, and
@@ -114,8 +126,11 @@ static void c_set_errno(uint32_t e)
   g_st32(C_ERRNO_ADDR, e, 0);
 }
 
+/* The program's own end: exit, or a return from main. The files it left open are saved here (041), not after a stop with an
+ * error (rt_fatal) and before the host program's atexit functions. */
 _Noreturn static void c_exit_status(uint64_t status)
 {
+  c_files_flush();
   fflush(stdout);
   fflush(stderr);
   exit((int)(status & 0xff));
@@ -821,14 +836,18 @@ void rt_c_qsort(guest_cpu *cpu, uint64_t at)
   *cpu = saved;
 }
 
-/* ---- stdio: only the guest's stdout and stderr, which are the host's. Bytes for stdout also go to the output hook
- * (rt_out in runtime.c, ticket 025), through c_write and c_putc. */
+/* ---- stdio: the guest's stdout and stderr, which are the host's, and a libnx program's files (041). Bytes for stdout
+ * also go to the output hook (rt_out in runtime.c, ticket 025), through c_write and c_putc. */
 
-static FILE *c_stream(uint64_t f, uint64_t at)
+/* The stream behind a FILE pointer: the host's, or NULL and the program's file in *file. */
+static FILE *c_stream(uint64_t f, c_file **file, uint64_t at)
 {
-  if (f && f == c_prog->stdout_addr)
+  *file = c_file_find(f);
+  if (*file)
+    return NULL;
+  if (f && (f == c_prog->stdout_addr || f == c_reent_stdout))
     return stdout;
-  if (f && f == c_prog->stderr_addr)
+  if (f && (f == c_prog->stderr_addr || f == c_reent_stderr))
     return stderr;
   fprintf(stderr, "recomp: unsupported stream 0x%llx at 0x%llx\n", (unsigned long long)f, (unsigned long long)at);
   rt_fatal();
@@ -875,7 +894,12 @@ void rt_c_putchar(guest_cpu *cpu, uint64_t at)
 void rt_c_fputs(guest_cpu *cpu, uint64_t at)
 {
   uint64_t s = cpu->x[0], len = c_strlen(s, at);
-  FILE *f = c_stream(cpu->x[1], at);
+  c_file *file;
+  FILE *f = c_stream(cpu->x[1], &file, at);
+  if (file) { /* newlib's result: 0 */
+    cpu->x[0] = len && c_file_write(file, c_str(s), len) != 0 ? C_EOF : 0;
+    return;
+  }
   C_LOCK(c_io_lock);
   if (len)
     c_write(f, c_str(s), (size_t)len);
@@ -886,19 +910,36 @@ void rt_c_fputs(guest_cpu *cpu, uint64_t at)
 void rt_c_fputc(guest_cpu *cpu, uint64_t at)
 {
   unsigned c = (unsigned)(cpu->x[0] & 0xff);
-  FILE *f = c_stream(cpu->x[1], at);
+  c_file *file;
+  FILE *f = c_stream(cpu->x[1], &file, at);
+  if (file) {
+    unsigned char b = (unsigned char)c;
+    cpu->x[0] = c_file_write(file, &b, 1) != 0 ? C_EOF : c;
+    return;
+  }
   C_LOCK(c_io_lock);
   c_putc(c, f);
   C_UNLOCK(c_io_lock);
   cpu->x[0] = c;
 }
 
+/* int putc(int c, FILE *fp) (041): a function too in newlib's C interface. */
+void rt_c_putc(guest_cpu *cpu, uint64_t at)
+{
+  rt_c_fputc(cpu, at);
+}
+
 void rt_c_fwrite(guest_cpu *cpu, uint64_t at)
 {
   uint64_t p = cpu->x[0], size = cpu->x[1], n = cpu->x[2];
-  FILE *f = c_stream(cpu->x[3], at);
+  c_file *file;
+  FILE *f = c_stream(cpu->x[3], &file, at);
   if (size && n > UINT64_MAX / size)
     rt_bad_address(p, at);
+  if (file) { /* newlib's result: n for nothing to write, also with a size of 0 */
+    cpu->x[0] = size && n && c_file_write(file, c_ptr(p, size * n, at), size * n) != 0 ? 0 : n;
+    return;
+  }
   if (size == 0 || n == 0) {
     cpu->x[0] = 0;
     return;
@@ -914,16 +955,24 @@ void rt_c_fwrite(guest_cpu *cpu, uint64_t at)
 
 void rt_c_fflush(guest_cpu *cpu, uint64_t at)
 {
-  FILE *f = cpu->x[0] ? c_stream(cpu->x[0], at) : NULL;
+  c_file *file = NULL;
+  FILE *f = cpu->x[0] ? c_stream(cpu->x[0], &file, at) : NULL;
+  uint64_t result = 0;
+  if (file) {
+    cpu->x[0] = c_file_flush(file) != 0 ? C_EOF : 0;
+    return;
+  }
   C_LOCK(c_io_lock);
   if (!f) {
     fflush(stdout);
     fflush(stderr);
+    if (c_files_flush() != 0)
+      result = C_EOF;
   } else {
     fflush(f);
   }
   C_UNLOCK(c_io_lock);
-  cpu->x[0] = 0;
+  cpu->x[0] = result;
 }
 
 /* ---- The printf family. The format is parsed here; each argument is taken as AAPCS64 passes variadic arguments on
@@ -956,9 +1005,11 @@ static uint64_t c_arg_fp(c_args *a)
   return v;
 }
 
-/* Where the output goes: a host stream, or a guest buffer that keeps at most cap bytes. n counts every byte. */
+/* Where the output goes: a host stream, a file with room for it (041), or a guest buffer that keeps at most cap bytes. n
+ * counts every byte. */
 typedef struct {
   FILE *f;
+  c_file *file;
   uint64_t buf, cap, n, at;
 } c_out;
 
@@ -968,6 +1019,8 @@ static void c_put(c_out *o, const void *s, uint64_t len)
     return;
   if (o->f) {
     c_write(o->f, s, (size_t)len);
+  } else if (o->file) {
+    c_file_write(o->file, s, len);
   } else if (o->n < o->cap) {
     uint64_t k = o->cap - o->n < len ? o->cap - o->n : len;
     memmove(c_ptr(o->buf + o->n, k, o->at), s, (size_t)k);
@@ -1262,12 +1315,31 @@ static void c_args_init(c_args *a, guest_cpu *cpu, unsigned named, uint64_t at)
 static void c_printf_to(guest_cpu *cpu, FILE *f, uint64_t fmt, unsigned named, uint64_t at)
 {
   c_args a;
-  c_out o = {f, 0, 0, 0, at};
+  c_out o = {f, NULL, 0, 0, 0, at};
   c_args_init(&a, cpu, named, at);
   C_LOCK(c_io_lock);
   c_format(&o, fmt, &a);
   C_UNLOCK(c_io_lock);
   cpu->x[0] = c_result(o.n);
+}
+
+/* The same to a file (041): counted first, so that it writes all or nothing. As in newlib, the result is the error value
+ * also when the file's error flag was set before, by an earlier call. */
+static void c_printf_file(guest_cpu *cpu, c_file *file, uint64_t fmt, unsigned named, uint64_t at)
+{
+  c_args a;
+  c_out o = {NULL, NULL, 0, 0, 0, at};
+  c_args_init(&a, cpu, named, at);
+  c_format(&o, fmt, &a);
+  if (c_file_reserve(file, o.n) != 0) {
+    cpu->x[0] = C_EOF;
+    return;
+  }
+  o.file = file;
+  o.n = 0;
+  c_args_init(&a, cpu, named, at);
+  c_format(&o, fmt, &a);
+  cpu->x[0] = c_file_error(file) ? C_EOF : c_result(o.n);
 }
 
 void rt_c_printf(guest_cpu *cpu, uint64_t at)
@@ -1277,14 +1349,19 @@ void rt_c_printf(guest_cpu *cpu, uint64_t at)
 
 void rt_c_fprintf(guest_cpu *cpu, uint64_t at)
 {
-  c_printf_to(cpu, c_stream(cpu->x[0], at), cpu->x[1], 2, at);
+  c_file *file;
+  FILE *f = c_stream(cpu->x[0], &file, at);
+  if (file)
+    c_printf_file(cpu, file, cpu->x[1], 2, at);
+  else
+    c_printf_to(cpu, f, cpu->x[1], 2, at);
 }
 
 void rt_c_snprintf(guest_cpu *cpu, uint64_t at)
 {
   uint64_t buf = cpu->x[0], size = cpu->x[1];
   c_args a;
-  c_out o = {0, buf, size ? size - 1 : 0, 0, at};
+  c_out o = {NULL, NULL, buf, size ? size - 1 : 0, 0, at};
   c_args_init(&a, cpu, 3, at);
   c_format(&o, cpu->x[2], &a);
   if (size)
@@ -1297,7 +1374,7 @@ void rt_c_sprintf(guest_cpu *cpu, uint64_t at)
 {
   uint64_t buf = cpu->x[0];
   c_args a;
-  c_out o = {0, buf, UINT64_MAX, 0, at};
+  c_out o = {NULL, NULL, buf, UINT64_MAX, 0, at};
   c_args_init(&a, cpu, 2, at);
   c_format(&o, cpu->x[1], &a);
   *c_ptr(buf + o.n, 1, at) = 0;

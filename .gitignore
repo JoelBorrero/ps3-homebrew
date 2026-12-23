@@ -11,6 +11,8 @@ build/
 *.PUP
 # apps/sdlrender's files of the Switch program, copied next to the .self
 /apps/sdlrender/romfs/
+# What a program run from inside apps/ saves
+/apps/*/save/
 # Switch binaries and images
 *.nro
 *.nacp
