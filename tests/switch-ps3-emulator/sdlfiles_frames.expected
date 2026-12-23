@@ -1,0 +1,55 @@
+before romfsInit: NULL
+romfsInit: 0x0
+66 bytes:
+These lines were read from romfs:/.
+The second one ends the file.
+from byte 36 on: The second one ends the file.
+numbers: type 2, 1 302 7060504 f0e0d0c0b0a0908 1011 12131415 1617180000000000 0
+a write gives 0; closed 0
+memory: wrote 2 and 1 items, read 5: 89abc--, at 13
+const memory: type 5, 64 bytes, a write gives 0
+SDL_malloc(0): made
+SDL_GetBasePath: NULL, SDL_GetPrefPath: NULL
+romfs:/img/hills24.bmp, rb: made
+romfs:/img/none.bmp, rb: NULL
+romfs:/none/hills24.bmp, rb: NULL
+romfs:/img, rb: NULL
+romfs:/img/hills24.bmp/a, rb: NULL
+romfs:/img/ball8.bmp, rb: NULL
+romfs:/IMG/Ball8.bmp, rb: NULL
+romfs:/img//hills24.bmp, rb: NULL
+romfs:/img/hills24.bmp, r+b: NULL
+romfs:/img/hills24.bmp, rw: made
+romfs:/new.txt, wb: NULL
+img/hills24.bmp, rb: NULL
+sdmc:/img/hills24.bmp, rb: NULL
+bad/cut.bmp: NULL
+bad/text.bmp: NULL
+bad/empty.bmp: NULL
+a sound as a picture: NULL
+no file: NULL
+bad/header.wav: NULL, NULL, 0 bytes
+a picture as a sound: NULL, NULL, 0 bytes
+SDL_LoadFile of no file: NULL, sdl error: []
+tune: 24000 Hz, format 0x8010, 2 channels, silence 0, 4096 samples, size 0, 192000 bytes, hash a3c756ac5f4bb9d4
+blip: 48000 Hz, format 0x8020, 1 channels, silence 0, 4096 samples, size 0, 19200 bytes, hash 47eef9ca942bfdce
+click: 11025 Hz, format 0x8, 1 channels, silence 128, 4096 samples, size 0, 501 bytes, hash 3bd53e28c73b9630
+the stream is left at 546 of 546
+stamp: 90x60, pitch 92, format 0x13000801, 8 bits, 2 colours, hash 97df25fcfc41b495
+tiles: 61x48, pitch 64, format 0x13000801, 8 bits, 16 colours, hash beb1968ea1a4824e
+ball: 63x63, pitch 64, format 0x13000801, 8 bits, 40 colours, hash 2a8c9fc556acd60c
+hills: 201x111, pitch 604, format 0x17401803, 24 bits, 0 colours, hash 87a14076eec5c288
+glow: 64x64, pitch 256, format 0x16762004, 32 bits, 0 colours, hash de91ad0d2336a815
+hills as the glow's format: 201x111, pitch 804, format 0x16762004, 32 bits, 0 colours, hash c64fc358f79410ef
+the ball's key: 0, which is 255 0 255; a key of 40 gives -1
+the ball with its key as alpha: 63x63, pitch 252, format 0x16362004, 32 bits, 0 colours, hash a46527875484853d
+its middle: 230 170 65 255
+canvas: 201x111, pitch 804, format 0x16161804, 32 bits, 0 colours, hash e837043f594774f4
+romfsExit: 0x0, again: 0x1359
+frame 1 hash 8f2deecfed07927c
+frame 2 hash 6ff557e2256d8b0e
+frame 30 hash bf275fcf5b408176
+frame 60 hash 46607c4e2755035c
+frame 120 hash bc2110d2acd87696
+audio 1 frames 110336 loud 87894 hash f21592d8e01873b4
+frames 120

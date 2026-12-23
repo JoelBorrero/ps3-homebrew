@@ -5,8 +5,9 @@
 # Another Makefile can include this one (tests/switch-ps3-emulator/sdlrender_frames does): sources are found from
 # this file's own folder, and the target is named after the folder make runs in.
 # SDLRENDER_PROGRAM=<name> (environment or make argument) picks the Switch program: sdlrender (034, the default),
-# sdlview (035), sdlsurface (036), sdlinput (037) or sdlaudio (038). Each has its own title, APPID and CONTENTID, so all
-# the packages can be installed.
+# sdlview (035), sdlsurface (036), sdlinput (037), sdlaudio (038) or sdlfiles (039). Each has its own title, APPID and
+# CONTENTID, so all the packages can be installed. sdlfiles also has files, made by its assets.py: they go to romfs/ next
+# to the .self and to USRDIR/romfs in the package.
 # First runs tests/switch-host/xlat_<name>/generate.sh, which builds tests/switch/<name> with devkitA64 and devkitPro's
 # SDL2 portlib in the build folder and translates it into $(CURDIR)/build/gen/<name>.c: always in the folder make
 # runs in, never next to the sources, and never committed (it carries library data and build paths). Then builds
@@ -56,8 +57,11 @@ APPID		:=	HSDL00037
 else ifeq ($(strip $(SDLRENDER_PROGRAM)),sdlaudio)
 TITLE		:=	SDL2 audio test
 APPID		:=	HSDL00038
+else ifeq ($(strip $(SDLRENDER_PROGRAM)),sdlfiles)
+TITLE		:=	SDL2 files test
+APPID		:=	HSDL00039
 else
-$(error "SDLRENDER_PROGRAM must be sdlrender, sdlview, sdlsurface, sdlinput or sdlaudio, not '$(SDLRENDER_PROGRAM)'")
+$(error "SDLRENDER_PROGRAM must be sdlrender, sdlview, sdlsurface, sdlinput, sdlaudio or sdlfiles, not '$(SDLRENDER_PROGRAM)'")
 endif
 CONTENTID	:=	UP0001-$(APPID)_00-0000000000000000
 PROGRAM		:=	$(strip $(SDLRENDER_PROGRAM))
@@ -88,8 +92,15 @@ ifneq ($(strip $(SDLRENDER_TEST_FRAMES)),)
 TESTFLAGS	:=	-DSDLRENDER_TEST_FRAMES=$(strip $(SDLRENDER_TEST_FRAMES))
 endif
 
-# The generated file guest.c includes.
-PROGRAMFLAGS	:=	-DSDLRENDER_GUEST_C='"$(PROGRAM).c"'
+# The generated file guest.c includes, and the id main.c finds the package's files by.
+PROGRAMFLAGS	:=	-DSDLRENDER_GUEST_C='"$(PROGRAM).c"' -DSDLRENDER_APPID='"$(APPID)"'
+
+# The program's files: what makes them, or nothing. ppu_rules copies PKGFILES's contents into the package, beside
+# USRDIR. BUILDDIR is this build folder in both of make's runs.
+ASSETS		:=	$(wildcard $(SDLRENDER_REPO)/tests/switch/$(PROGRAM)/assets.py)
+ifneq ($(ASSETS),)
+PKGFILES	=	$(BUILDDIR)/pkgfiles
+endif
 
 #---------------------------------------------------------------------------------
 # options for code generation
@@ -165,13 +176,19 @@ export OUTPUT	:=	$(CURDIR)/$(TARGET)
 #---------------------------------------------------------------------------------
 $(BUILD): $(GEN)/$(PROGRAM).c
 	@[ -d $@ ] || mkdir -p $@
+ifneq ($(ASSETS),)
+	@rm -fr $(CURDIR)/romfs $(BUILDDIR)/pkgfiles $(BUILDDIR)/pkg/USRDIR/romfs
+	@mkdir -p $(BUILDDIR)/pkgfiles/USRDIR
+	@cp -R $(GEN)/romfs $(CURDIR)/romfs
+	@cp -R $(GEN)/romfs $(BUILDDIR)/pkgfiles/USRDIR/romfs
+endif
 	@$(MAKE) --no-print-directory -C $(BUILD) -f $(CURDIR)/Makefile
 
 #---------------------------------------------------------------------------------
 # The translated program, made again when its source, its Makefile or the translator changes.
 $(GEN)/$(PROGRAM).c: $(wildcard $(SDLRENDER_REPO)/tests/switch/$(PROGRAM)/source/*) \
 		$(SDLRENDER_REPO)/tests/switch/$(PROGRAM)/Makefile $(SDLRENDER_REPO)/translator/recomp.py \
-		$(SDLRENDER_REPO)/tests/switch-host/xlat_$(PROGRAM)/generate.sh
+		$(SDLRENDER_REPO)/tests/switch-host/xlat_$(PROGRAM)/generate.sh $(ASSETS)
 	@test -x "$(DEVKITPRO)/devkitA64/bin/aarch64-none-elf-gcc" || { \
 		echo "sdlrender: no devkitA64 at $(DEVKITPRO): mount the devkitpro-opt volume at /opt/devkitpro (see docs/sdlrender.md)" >&2; \
 		exit 1; }
@@ -182,7 +199,7 @@ $(GEN)/$(PROGRAM).c: $(wildcard $(SDLRENDER_REPO)/tests/switch/$(PROGRAM)/source
 #---------------------------------------------------------------------------------
 clean:
 	@echo clean ...
-	@rm -fr $(BUILD) $(OUTPUT).elf $(OUTPUT).self $(OUTPUT).fake.self $(OUTPUT).pkg $(OUTPUT).gnpdrm.pkg
+	@rm -fr $(BUILD) $(CURDIR)/romfs $(OUTPUT).elf $(OUTPUT).self $(OUTPUT).fake.self $(OUTPUT).pkg $(OUTPUT).gnpdrm.pkg
 
 #---------------------------------------------------------------------------------
 run:

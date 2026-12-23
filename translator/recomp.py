@@ -1806,16 +1806,18 @@ DT_RELRSZ, DT_RELR, DT_RELRENT = 35, 36, 37
 NX_BASE = 0x10000000  # the load address: 64 KiB aligned, so the segments keep their alignment and adrp stays right
 NX_ENTRY = NX_BASE - 0x10  # the generated start (main(0, 0)): an address below the image, where nothing else is
 # The libnx wrapper list: exactly the libnx functions 005's hello world calls, then those 026's switch-breakout port
-# calls (the framebuffer). Each name goes to rt_nx_<name>.
+# calls (the framebuffer), then the two behind romfsInit and romfsExit (039). Each name goes to rt_nx_<name>.
 NX_LIB = ['consoleInit', 'consoleUpdate', 'consoleExit', 'padConfigureInput', 'padInitializeWithMask', 'padUpdate',
           'appletMainLoop',
           'nwindowGetDefault', 'framebufferCreate', 'framebufferMakeLinear', 'framebufferBegin', 'framebufferEnd',
-          'framebufferClose']
+          'framebufferClose',
+          'romfsMountSelf', 'romfsUnmount']
 NX_SET = frozenset(NX_LIB)
 # The SDL2 wrapper list: the SDL2 video and render functions 034's test program calls (tests/switch/sdlrender), then
 # 035's render part 2 (tests/switch/sdlview), 036's surfaces (tests/switch/sdlsurface), 037's subsystems, time,
-# events, joysticks and controllers (tests/switch/sdlinput) and 038's audio (tests/switch/sdlaudio). With --nx-map, each
-# name goes to rt_sdl_<name> (translator/runtime/sdl.c); SDL2's own code is never translated.
+# events, joysticks and controllers (tests/switch/sdlinput), 038's audio (tests/switch/sdlaudio) and 039's files, images
+# and sounds (tests/switch/sdlfiles). With --nx-map, each name goes to rt_sdl_<name> (translator/runtime/sdl.c); SDL2's
+# own code is never translated.
 SDL_LIB = ['SDL_Init', 'SDL_Quit', 'SDL_GetError',
            'SDL_CreateWindow', 'SDL_DestroyWindow',
            'SDL_CreateRenderer', 'SDL_DestroyRenderer',
@@ -1849,7 +1851,16 @@ SDL_LIB = ['SDL_Init', 'SDL_Quit', 'SDL_GetError',
            'SDL_GetAudioStatus', 'SDL_GetAudioDeviceStatus', 'SDL_PauseAudio', 'SDL_PauseAudioDevice',
            'SDL_LockAudio', 'SDL_LockAudioDevice', 'SDL_UnlockAudio', 'SDL_UnlockAudioDevice',
            'SDL_QueueAudio', 'SDL_GetQueuedAudioSize', 'SDL_ClearQueuedAudio',
-           'SDL_MixAudio', 'SDL_MixAudioFormat']
+           'SDL_MixAudio', 'SDL_MixAudioFormat',
+           'SDL_RWFromFile', 'SDL_RWFromMem', 'SDL_RWFromConstMem', 'SDL_RWsize', 'SDL_RWseek', 'SDL_RWtell',
+           'SDL_RWread', 'SDL_RWwrite', 'SDL_RWclose',
+           'SDL_ReadU8', 'SDL_ReadLE16', 'SDL_ReadLE32', 'SDL_ReadLE64', 'SDL_ReadBE16', 'SDL_ReadBE32',
+           'SDL_ReadBE64',
+           'SDL_LoadFile', 'SDL_LoadFile_RW',
+           'SDL_malloc', 'SDL_calloc', 'SDL_realloc', 'SDL_free',
+           'SDL_GetBasePath', 'SDL_GetPrefPath',
+           'SDL_LoadBMP_RW', 'SDL_ConvertSurface', 'SDL_ConvertSurfaceFormat', 'SDL_GetRGB', 'SDL_GetRGBA',
+           'SDL_LoadWAV_RW', 'SDL_FreeWAV']
 SDL_SET = frozenset(SDL_LIB)
 
 

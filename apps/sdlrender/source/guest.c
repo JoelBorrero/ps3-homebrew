@@ -1,7 +1,7 @@
-/* The translated SDL2 test program (apps/sdlrender, tickets 034 to 038): the only file of the program that compiles
+/* The translated SDL2 test program (apps/sdlrender, tickets 034 to 039): the only file of the program that compiles
  * the runtime. It includes translator/runtime/runtime.c (with libc.c, nx.c and sdl.c) with the host hooks' defines, so
- * the hooks come from main.c: the framebuffer, libnx's other four (SDL's events ask rt_nx_host_running) and the pads;
- * the sound device (038), from audioport.c, or in the test build from the lanes' audio.h, which main.c includes; and in
+ * the hooks come from main.c: the framebuffer, libnx's other four (SDL's events ask rt_nx_host_running), the pads and
+ * the files (039); the sound device (038), from audioport.c, or in the test build from the lanes' audio.h, which main.c includes; and in
  * the normal build the clock, while the test build keeps sdl.c's virtual one. Then it includes the C that
  * translator/recomp.py generates while the program is built from the Switch program that the Makefile's
  * SDLRENDER_PROGRAM names: SDLRENDER_GUEST_C is "<program>.c", in build/gen, from
@@ -13,6 +13,7 @@
 #define RT_NX_HOST_FRAMEBUFFER
 #define RT_SDL_HOST_PAD
 #define RT_SDL_HOST_AUDIO
+#define RT_SDL_HOST_FILES
 #ifndef SDLRENDER_TEST_FRAMES
 #define RT_SDL_HOST_CLOCK
 #endif
