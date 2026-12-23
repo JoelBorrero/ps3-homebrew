@@ -236,13 +236,22 @@ Findings deferred at ticket close, and questions for later tickets. Add the tick
 - Done in 038: `SDL_QuitSubSystem` gives `SDL_INIT_AUDIO` a real count.
 
 ## From 038
-- Next for SDL2: files and images (`SDL_RWops`, `SDL_LoadBMP`, `SDL_LoadWAV_RW` and `SDL_FreeWAV`), then a first SDL2 game.
+- Done in 039: files and images (`SDL_RWops`, `SDL_LoadBMP`, `SDL_LoadWAV_RW` and `SDL_FreeWAV`).
 - Listen to `sdlaudio.pkg` in RPCS3 with the firmware, or on a PS3: three tones in turn, no crackle, and `audio closed after
   0 gaps` three times on the TTY. The real port has only been compiled, linked and tested with a simulated reader.
 - A second host thread that feeds the port, so that a stall is silent instead of repeating the last 85 ms (D25).
 - `SDL_Delay` with a device open lasts longer than asked by the time its services take. Measure on a PS3; take it off then.
 - Measure mixing, conversion and the services in `SDL_GetTicks` loops on a PS3.
 - `SDL_AudioCVT`, `SDL_AudioStream`, more than 2 channels, `SDL_GetAudioDeviceSpec` and `SDL_mixer`, when a game needs them.
+
+## From 039
+- Next for SDL2: a first SDL2 game.
+- Install `sdlfiles.pkg` in RPCS3 with the firmware, or on a PS3: the pictures show, one sound plays, and the TTY names the
+  package's own `romfs` folder. Agents have only tested the folder next to a `.self`.
+- A larger guest heap, for sounds and files of 16 MiB or more.
+- Saving files, and `sdmc:/` paths; the C library's own `fopen` family.
+- `SDL_image` and PNG; RLE and 16-bit BMP; ADPCM WAV; `SDL_AudioCVT`; streams a program builds with `SDL_AllocRW`.
+- `translator/runtime/sdl.c` grew by over 1,000 lines; move files and images to a file of their own.
 
 ## Decided
 - 001 (decided at 003's close): the owner gives check results in the chat; the main session writes them into the

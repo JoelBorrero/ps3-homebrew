@@ -2,15 +2,17 @@
 
 Written by ticket 034; ticket 035 added a second program, `sdlview` (see "The view test program"), ticket 036 a third,
 `sdlsurface` (see "The surface test program"), ticket 037 a fourth, `sdlinput` (see "The input test program"), with
-the PS3's pads and clock (see "Pads and time"), and ticket 038 a fifth, `sdlaudio` (see "The audio test program"), with
-its sound (see "Sound").
+the PS3's pads and clock (see "Pads and time"), ticket 038 a fifth, `sdlaudio` (see "The audio test program"), with
+its sound (see "Sound"), and ticket 039 a sixth, `sdlfiles` (see "The files test program"), with files of its own (see
+"Files").
 `tests/switch/sdlrender` is an SDL2 program written for this project. It is built with devkitA64 and devkitPro's SDL2
 portlib, translated to C by `translator/recomp.py`, and runs on the PS3 as a PSL1GHT program, "SDL2 render test"
 (`HSDL00034`). SDL2's own code is never translated: the program's SDL calls go to the runtime's wrappers
 (`translator/runtime/sdl.c`), whose software renderer draws each frame into a 1280x720 RGBA buffer. The PS3 side
 converts each frame and shows it with the RSX, as Switch Breakout does ([breakout.md](breakout.md)). The wrappers and
 the renderer's rules are in [translator.md](translator.md), "SDL2 video and render (034)", "SDL2 render part 2
-(035)", "SDL2 surfaces (036)", "SDL2 events, controllers and timers (037)" and "SDL2 audio (038)".
+(035)", "SDL2 surfaces (036)", "SDL2 events, controllers and timers (037)", "SDL2 audio (038)" and "SDL2 files and images
+(039)".
 
 ## The test program
 
@@ -101,9 +103,26 @@ In the lanes the sound device is `tests/switch-host/xlat_sdlaudio/audio.h`: it t
 and prints, at each close, `audio <n> frames <f> loud <k> hash <16 digits>`: the frames written, those with a side beyond
 1,000, and the FNV-1a 64 of all samples as little-endian bytes. x86-64 and the PS3 must give the same three lines.
 
+## The files test program
+
+`tests/switch/sdlfiles/source/main.c` (ticket 039) calls the 33 functions of "SDL2 files and images (039)", some through
+libnx's `romfsInit` and `romfsExit` and SDL's `SDL_LoadBMP` and `SDL_LoadWAV` macros. Its files come from
+`tests/switch/sdlfiles/assets.py <folder>`, which makes 14 original ones from integers, the same bytes every run: pictures
+of 1, 4, 8, 24 and 32 bits, three sounds, a text, some numbers and four damaged files. None is committed. It checks the
+offsets of `SDL_RWops.type`, `SDL_Palette` and `SDL_AudioSpec` when it is compiled, and prints:
+- the text, numbers in both byte orders, and what streams over memory give;
+- what missing files give: a wrong name, a folder, a file used as a folder, a wrong letter case, a doubled slash, modes that
+  write, paths outside `romfs:`; and damaged ones;
+- the spec, length and FNV-1a 64 hash of each sound, and the size, format and hash of each picture (`w * bytes` of each row).
+
+Then it shows the pictures for 120 frames while a two-second tune plays from a queue: a canvas of hills with balls blitted
+on, the hills again, converted and with an alpha mod, a stamp, tiles whose palette changes every frame, a ball with a
+colour key that moves, and a glowing square that slides over it. The same app builds it, as "SDL2 files test"
+(`HSDL00039`), with `SDLRENDER_PROGRAM=sdlfiles`.
+
 ## Pads and time
 
-`source/main.c` defines the runtime's other host hooks too (`guest.c` has the defines), for all five programs. In the
+`source/main.c` defines the runtime's other host hooks too (`guest.c` has the defines), for all six programs. In the
 normal build:
 - `rt_nx_host_running`, which SDL's pump asks, polls the sysutil callback itself and gives 0 once the XMB asked the
   program to quit. So a program that waits for events without drawing can be closed.
@@ -149,6 +168,21 @@ as a float, `v / 32768`.
 
 The test build compiles none of it and uses the lanes' simulated device: headless RPCS3 has no audio port.
 
+## Files
+
+`source/main.c` defines `rt_sdl_host_file` in both builds: a program's `romfs:/` is a folder named `romfs`.
+- The folder is next to the program, as `argv[0]` gives it: `/app_home/romfs` for a `.self` in RPCS3. Without an `argv[0]`, or if
+  it has no `/`, it is `/dev_hdd0/game/<APPID>/USRDIR/romfs`, where the package installs it.
+- When the program asks for its first file, the normal build prints `sdlrender: files in <folder>` on the TTY, with
+  ` (assumed: argv[0] has no folder)` in the second case.
+- `source/romfs.h` reads a file with `fopen` and `fread`, without PS3 calls; the switch-host test uses it too, and
+  `tests/host/romfs_test.c` tests it. A file or folder that is not there, a file used as a folder and a folder are missing
+  files (`ENOENT`, `ENOTDIR`, `EISDIR`); any other error, and more than 64 MiB, stop the program.
+
+`generate.sh` makes the program's files in `build/gen/romfs`, and the Makefile copies them to `romfs/` next to the `.self`, and
+to `build/pkgfiles/USRDIR/romfs`, which `PKGFILES` puts in the package. A program without an `assets.py` has no such folders,
+and its package is as before. To run the `.self` elsewhere, copy `romfs/` with it.
+
 ## Build
 
 Needs the PS3 SDK (`ps3dev-opt` at `/opt`) and devkitPro with the SDL2 portlib (the `devkitpro-opt` volume at
@@ -167,15 +201,15 @@ docker run --rm --pull=never --platform linux/amd64 -v ps3dev-opt:/opt \
 ```
 
 `make -C <folder> pkg SDLRENDER_PROGRAM=sdlview` builds the view test program instead, `=sdlsurface` the surface
-test program, `=sdlinput` the input test program and `=sdlaudio` the audio test program. The default is `sdlrender`, and any other name stops the build. The
+test program, `=sdlinput` the input test program, `=sdlaudio` the audio test program and `=sdlfiles` the files test program. The default is `sdlrender`, and any other name stops the build. The
 objects are not rebuilt when it changes: use another folder, or run `make clean` first. Each program has its own title,
-`APPID` and `CONTENTID`, so all five packages can be installed.
+`APPID` and `CONTENTID`, so all six packages can be installed.
 
-The package is named after the folder make runs in. `make` alone gives the SELF; `make clean` removes `build/` and
+The package is named after the folder make runs in. `make` alone gives the SELF; `make clean` removes `build/`, `romfs/` and
 every output. Without devkitA64 at `DEVKITPRO` the build stops with `sdlrender: no devkitA64 at <path>: ...`.
 
-What the build does (`apps/sdlrender/Makefile`), with `sdlrender` as the program (the other four have the same steps
-under their own names):
+What the build does (`apps/sdlrender/Makefile`), with `sdlrender` as the program (the other five have the same steps
+under their own names, and `sdlfiles` those of "Files"):
 1. Runs `tests/switch-host/xlat_sdlrender/generate.sh` into `$(CURDIR)/build/gen`: it copies `tests/switch/sdlrender`
    to `build/gen/src`, builds it with devkitA64, copies the ELF and map to `build/gen/sdlrender.elf` and
    `build/gen/sdlrender.map`, checks that `recomp.py --stats` reports `unsupported: 0` and translates it with
@@ -199,7 +233,7 @@ before conversion) and `frames <n>` at exit, as the switch-host test does. The `
 from `tests/switch-ps3-emulator/sdlrender_frames/Makefile`; its expected file is the same file as
 `tests/switch-host/xlat_sdlrender.expected`. `tests/switch-ps3-emulator/sdlview_frames` does the same for `sdlview`,
 against the same file as `tests/switch-host/xlat_sdlview.expected`, `sdlsurface_frames` for `sdlsurface`,
-`sdlinput_frames` for `sdlinput` and `sdlaudio_frames` for `sdlaudio`.
+`sdlinput_frames` for `sdlinput`, `sdlaudio_frames` for `sdlaudio` and `sdlfiles_frames` for `sdlfiles`.
 
 ## Looking at it
 
@@ -212,4 +246,7 @@ light blue balls (the blue ones with magenta corners, where the X byte is not th
 beside it the disc and the balls again, with no magenta. The input test program shows two dark panels with grey buttons,
 which react to the first two pads, and a purple bar sliding below. Close it from the XMB (the PS button). The audio test
 program plays three tones in turn, for two seconds in all, and shows their levels as blue, green and orange bars; the sound
-needs the firmware installed in RPCS3, or a PS3.
+needs the firmware installed in RPCS3, or a PS3. The files test program shows
+hills with four orange balls, the hills again, a stamp with a diamond, tiles that change colour and a ball under a
+see-through square that slides over it, and plays a tune for two seconds. If it ends at once, without a picture, it did not
+find the package's `romfs` folder: the TTY names the folder it used.

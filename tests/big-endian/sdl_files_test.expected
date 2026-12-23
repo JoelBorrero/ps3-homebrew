@@ -1,0 +1,303 @@
+the guest program:
+ok   before romfsMountSelf: no file, and romfsUnmount gives 0x1359
+ok   mounted once, unmounted once
+ok   mounted twice: the first unmount ends it, the second still gives 0, the third 0x1359
+ok   opens: romfs:/a.bmp
+ok   opens: romfs:a.bmp
+ok   opens: romfs:/img/a.bmp
+ok   opens: romfs:/./img/./a.bmp
+ok   opens: romfs:/img/../a.bmp
+ok   opens: romfs:/none/../a.bmp
+ok   opens: romfs:/../../a.bmp
+ok   opens: romfs:/a/b/../../c/d
+ok   opens: romfs:/a/b/../c
+ok   opens: romfs:../a/./../b/c
+ok   opens: romfs:/Img/A.BMP
+ok   opens: romfs:/a:b
+ok   opens: romfs:/.../..a/.b
+ok   NULL without asking: romfs:
+ok   NULL without asking: romfs:/
+ok   NULL without asking: romfs://a.bmp
+ok   NULL without asking: romfs:/img//a.bmp
+ok   NULL without asking: romfs:/a.bmp/
+ok   NULL without asking: romfs:/.
+ok   NULL without asking: romfs:/..
+ok   NULL without asking: romfs:/img/.
+ok   NULL without asking: romfs:/img/..
+ok   NULL without asking: romfs:/a.bmp/.
+ok   NULL without asking: romfs:///
+ok   NULL without asking: a.bmp
+ok   NULL without asking: sdmc:/a.bmp
+ok   NULL without asking: romfs
+ok   NULL without asking: ROMFS:/a.bmp
+ok   NULL without asking: /romfs:/a.bmp
+ok   NULL without asking: an empty path
+ok   modes r, rb, rt, rw, ra and rx read
+ok   modes with +, a w or a first, another first letter, or none give NULL
+ok   elsewhere r+ gives NULL, and so does x
+ok   a NULL path or mode
+ok   a path of 255 bytes
+ok   a longer one whose .. leave few bytes
+ok   a file the host does not have
+ok   SDL_GetError stays empty
+ok   SDL_GetBasePath and SDL_GetPrefPath give NULL
+ok   stops: romfsMountSelf of a name other than romfs
+ok   stops: romfsMountSelf of a name other than romfs
+ok   stops: SDL_RWFromFile: writing files is not supported
+ok   stops: SDL_RWFromFile: writing files is not supported
+ok   stops: SDL_RWFromFile: a path over 255 bytes
+ok   stops: SDL_RWFromFile: romfs:/snd/a.wav cannot be read, is over 64 MiB or does not fit in memory
+ok   a file: 72 bytes, only the type, 2
+ok   a file: the size, and a read of 2 items of 3 bytes
+ok   a file: an item cut in half is copied and not counted; at the end nothing is read
+ok   a file: sizes of 0, or beyond 64 bits, read nothing and do not move
+ok   a file: the largest products that fit read what is left
+ok   a file: seeks from the start, the position and the end
+ok   a file: another whence gives -1
+ok   a file: a position past the end is kept, and gives nothing
+ok   a file: a position below 0, or beyond 63 bits, gives -1 and moves nothing
+ok   a file: SDL_RWwrite gives 0
+ok   an open file stays usable after romfsUnmount
+ok   SDL_RWclose gives 0
+ok   SDL_RWFromConstMem: type 5
+ok   const memory: the size, and a read of 2 items of 3 bytes
+ok   const memory: an item cut in half is copied and not counted; at the end nothing is read
+ok   const memory: sizes of 0, or beyond 64 bits, read nothing and do not move
+ok   const memory: the largest products that fit read what is left
+ok   const memory: seeks from the start, the position and the end
+ok   const memory: another whence gives -1
+ok   const memory: SDL_RWwrite gives 0
+ok   SDL_RWFromMem: type 4
+ok   memory: the size, and a read of 2 items of 3 bytes
+ok   memory: an item cut in half is copied and not counted; at the end nothing is read
+ok   memory: sizes of 0, or beyond 64 bits, read nothing and do not move
+ok   memory: the largest products that fit read what is left
+ok   memory: seeks from the start, the position and the end
+ok   memory: another whence gives -1
+ok   memory: the position stays from 0 to the size
+ok   memory: SDL_RWwrite of 2 items of 2 bytes
+ok   memory: only the whole items that fit are written
+ok   memory: a size of 0 gives the number; a product beyond 64 bits writes nothing
+ok   memory: reads see the program's later changes
+ok   memory: a read into the stream's own bytes
+ok   SDL_RWFromMem and SDL_RWFromConstMem of NULL, 0 bytes and -1 bytes give NULL
+ok   an empty file
+ok   SDL_Quit leaves streams alone
+ok   no stream is left open so far
+ok   stops: SDL_RWtell: the rwops
+ok   stops: SDL_RWclose: the rwops
+ok   stops: SDL_LoadBMP_RW: the rwops
+ok   stops: SDL_ReadU8: 0x0 is not a rwops
+ok   stops: SDL_RWsize: 0x
+ok   SDL_ReadU8: the value in all of x0, one cut short, and none left
+ok   SDL_ReadLE16: the value in all of x0, one cut short, and none left
+ok   SDL_ReadLE32: the value in all of x0, one cut short, and none left
+ok   SDL_ReadLE64: the value in all of x0, one cut short, and none left
+ok   SDL_ReadBE16: the value in all of x0, one cut short, and none left
+ok   SDL_ReadBE32: the value in all of x0, one cut short, and none left
+ok   SDL_ReadBE64: the value in all of x0, one cut short, and none left
+ok   SDL_LoadFile_RW from the middle: 6 bytes and a 0, and the stream stays open at its end
+ok   at the end: only the 0; no datasize; the stream closed
+ok   past the end: 0 bytes
+ok   a NULL stream
+ok   SDL_LoadFile: 10 bytes and a 0, and no stream left open
+ok   SDL_LoadFile of a missing file
+ok   SDL_LoadFile of a NULL path
+ok   stops: SDL_LoadFile: out of guest heap for 16777217 bytes
+ok   stops: SDL_LoadFile_RW: out of guest heap for 16777217 bytes
+ok   SDL_malloc of 0 and of 100
+ok   SDL_realloc: a longer block, and NULL with 0
+ok   SDL_FreeWAV frees
+ok   SDL_calloc: a 0 on either side, and 5 by 8 zeroed
+ok   a size that does not fit gives NULL
+ok   blocks freed by each other's functions, and by a realloc to 0
+ok   SDL_free and SDL_FreeWAV of NULL
+ok   stops: bad free of 0x
+ok   stops: bad free of 0x
+ok   1 bit, 10x2: from the bottom up, the first pixel in the top bit
+ok   1 bit, without the last padding
+ok   2 bits, 5x1
+ok   4 bits, 3x1: the unused half of a byte does not count
+ok   8 bits, 3x2: the padding is copied
+ok   a height of -2: from the top down
+ok   24 bits, 1x2: B, G, R, and the padding
+ok   32 bits, every alpha 0: all 255
+ok   32 bits, one alpha not 0: kept as they are
+ok   ARGB8888: from the masks of a 56-byte header
+ok   ABGR8888: from the masks of a 108-byte header
+ok   XRGB8888: from the masks after a 40-byte header
+ok   XBGR8888: from the masks of a 52-byte header
+ok   a 12-byte header, 1 bit, 3x1
+ok   its colours: 3 bytes each, 256 of them; what is past the file's end is 255
+ok   its width of 65535 is not negative (then 12 bits give NULL)
+ok   2 colours: B, G, R and a byte that is ignored
+ok   0, 257, 2^32 - 1 and 256 colours: 256, read up to the file's end
+ok   the rows are where the file header says
+ok   SDL_LoadBMP_RW(NULL)
+ok   NULL: CM instead of BM
+ok   NULL: a header of 39 bytes
+ok   NULL: a header of 16 bytes
+ok   NULL: a header of 0 bytes
+ok   NULL: a header longer than the file
+ok   NULL: a header of 2^32 - 1 bytes
+ok   NULL: a width of 0
+ok   NULL: a width of -1
+ok   NULL: a height of 0
+ok   NULL: 0 bits
+ok   NULL: 12 bits
+ok   NULL: 23 bits
+ok   NULL: 64 bits
+ok   NULL: rows that end 1 byte after the file
+ok   NULL: rows 2^32 - 1 bytes on
+ok   NULL: a third row that is not there
+ok   NULL: a width of 16384 that is not there
+ok   NULL: 8 bits: index 1 of 1 colour
+ok   NULL: 4 bits: index 2 of 2 colours
+ok   NULL: a width of 0 with 16 bits
+ok   NULL: 12 bits with RLE and a width of 20000
+ok   NULL: 8 bits, without the last padding
+ok   NULL: the third mask cut short
+ok   files of 1 and 24 bits cut at every byte: NULL, or the right picture
+ok   stops: SDL_LoadBMP_RW: a BMP file of 16 bits is not supported
+ok   stops: SDL_LoadBMP_RW: a BMP file of 15 bits is not supported
+ok   stops: SDL_LoadBMP_RW: BMP compression 1 with 8 bits and a header of 40 bytes
+ok   stops: SDL_LoadBMP_RW: BMP compression 3 with 24 bits and a header of 40 bytes
+ok   stops: SDL_LoadBMP_RW: BMP compression 3 with 32 bits and a header of 64 bytes
+ok   stops: a BMP file with the masks 0xff000000, 0x00ff0000, 0x0000ff00, 0x000000ff
+ok   stops: SDL_LoadBMP_RW: a picture of 16385x2
+ok   stops: SDL_LoadBMP_RW: a picture of 1x16385
+ok   stops: SDL_LoadBMP_RW: a picture of 1x2147483648
+ok   stops: SDL_LoadBMP_RW: out of guest heap for 16785408 bytes
+ok   BGR24: the 96 bytes of a surface, and the 56 of the one format they share
+ok   BGR24: the format stays, with a refcount of 0
+ok   INDEX8: the 96 bytes of a surface, the 56 of its format and the 24 of its palette
+ok   INDEX8: each surface has its own
+ok   INDEX8: format, palette and colours go with their surface
+ok   after 2,200 loads and frees, 2,800 more grow neither the heap nor the handle table
+ok   BGR24: SDL_MapRGB and SDL_MapRGBA
+ok   INDEX8: SDL_MapRGB and SDL_MapRGBA give the first of the nearest colours
+ok   INDEX8: green and blue count as red does
+ok   ARGB8888: SDL_GetRGBA and SDL_GetRGB
+ok   ABGR8888: SDL_GetRGBA and SDL_GetRGB
+ok   XRGB8888: SDL_GetRGBA and SDL_GetRGB
+ok   XBGR8888: SDL_GetRGBA and SDL_GetRGB
+ok   BGR24: SDL_GetRGBA and SDL_GetRGB
+ok   INDEX8: SDL_GetRGBA and SDL_GetRGB
+ok   INDEX8: an index without a colour gives 0
+ok   BGR24: SDL_FillRect writes 3 bytes a pixel, clipped, and no padding
+ok   INDEX8: SDL_FillRect writes the low byte
+ok   BGR24: blits to the five other formats, alpha 255
+ok   BGR24: a blit with the mods and BLEND, clipped at the left
+ok   INDEX8: blits to the five other formats, alpha 255
+ok   INDEX8: a blit with the mods and BLEND, clipped at the left
+ok   BGR24: blended onto, 3 bytes a pixel
+ok   BGR24: a blit onto itself
+ok   BGR24: the colour key is compared whole in a blit
+ok   INDEX8: the colour key is an index, not a colour
+ok   INDEX8: SDL_SetColorKey at or above ncolors gives -1 and changes nothing
+ok   INDEX8: a colour the program wrote counts at once
+ok   BGR24: SDL_CreateTextureFromSurface: XRGB8888, the mods
+ok   BGR24: with a colour key: ARGB8888, alpha 0 there, BLEND
+ok   INDEX8: SDL_CreateTextureFromSurface: XRGB8888, the mods
+ok   INDEX8: with a colour key: ARGB8888, alpha 0 there, BLEND
+ok   stops: SDL_UpperBlit: a blit to an INDEX8 surface is not supported
+ok   stops: SDL_UpperBlit: a blit from or to a locked surface is not supported
+ok   stops: SDL_CreateTexture: pixel format 0x17401803 is not supported
+ok   stops: SDL_CreateTexture: pixel format 0x13000801 is not supported
+ok   stops: SDL_CreateRGBSurfaceWithFormat: pixel format 0x17401803 is not supported
+ok   stops: SDL_CreateRGBSurfaceWithFormat: pixel format 0x13000801 is not supported
+ok   stops: SDL_CreateRGBSurface: a surface depth of 24
+ok   stops: SDL_FillRect: a palette or colors pointer the program changed
+ok   stops: SDL_FreeSurface: a palette or colors pointer the program changed
+ok   stops: SDL_LockSurface: a palette or colors pointer the program changed
+ok   stops: SDL_MapRGB: a palette or colors pointer the program changed, or an ncolors outside 1 to 256
+ok   stops: SDL_SetColorKey: a palette or colors pointer the program changed, or an ncolors outside 1 to 256
+ok   stops: SDL_FillRect: a surface whose format, w, h, pitch
+ok   stops: SDL_UpperBlit: the palette's alpha
+ok   stops: SDL_CreateTextureFromSurface: the palette's alpha
+ok   stops: SDL_MapRGBA: the palette's alpha
+ok   stops: SDL_GetRGB: the palette's alpha
+ok   stops: SDL_ConvertSurfaceFormat: the palette's alpha
+ok   stops: SDL_UpperBlit: a pixel whose index is at or above ncolors
+ok   stops: SDL_UpperBlit: a pixel whose index is at or above ncolors
+ok   stops: SDL_CreateTextureFromSurface: a pixel whose index is at or above ncolors
+ok   stops: SDL_ConvertSurface: a pixel whose index is at or above ncolors
+ok   stops: SDL_ConvertSurfaceFormat: a colour key at or above ncolors
+ok   stops: SDL_MapRGB: a pixel format that is not a surface's
+ok   stops: SDL_GetRGBA: a pixel format that is not a surface's
+ok   stops: SDL_ConvertSurface: a pixel format that is not a surface's
+ok   stops: SDL_GetRGB: a pixel format that is not a surface's
+ok   stops: SDL_ConvertSurface: pixel format 0x13000801 is not supported
+ok   stops: SDL_ConvertSurfaceFormat: pixel format 0x17401803 is not supported
+ok   an ncolors of 1, and an alpha in a colour above it, are accepted
+ok   ARGB8888: converted to the four formats, with and without a key and an alpha mod
+ok   ABGR8888: converted to the four formats, with and without a key and an alpha mod
+ok   XRGB8888: converted to the four formats, with and without a key and an alpha mod
+ok   XBGR8888: converted to the four formats, with and without a key and an alpha mod
+ok   BGR24: converted to the four formats, with and without a key and an alpha mod
+ok   INDEX8: converted to the four formats, with and without a key and an alpha mod
+ok   conversions of a NULL surface, or to a NULL format, give NULL
+ok   a surface without pixels converts
+ok   two rows convert, and nothing is written after them
+ok   8 bits, mono, 7 bytes (odd): the sound, and the 32 bytes of its spec
+ok   a block size of 0 counts as 1
+ok   16 bits, stereo, 11 bytes: 2 whole blocks
+ok   32 bits
+ok   32-bit floats
+ok   24 bits, 17 bytes: 2 blocks, as 32 bits with a low byte of 0
+ok   no whole block: NULL and 0 bytes, and the call succeeds
+ok   an empty data chunk
+ok   255 channels and a rate of 2^31 - 1
+ok   the extensible header, 16 bits
+ok   the extensible header, floats
+ok   NULL: a tag of 0x103 in the GUID
+ok   NULL: another GUID
+ok   NULL: 21 extra bytes
+ok   and it loads again without those changes
+ok   other chunks before, between and after; the first fmt and data count
+ok   a RIFF length of 0: the stream is left after the data chunk
+ok   a RIFF length that ends 1 byte into the data chunk: it is used whole
+ok   NULL: a RIFF length that ends just before it
+ok   a RIFF length past the end: a file is left there, memory at its end
+ok   a data length of 2^32 - 1: the bytes that are there
+ok   and both
+ok   NULL: a fmt chunk of 2^32 - 1 bytes
+ok   NULL: and an unknown RIFF length
+ok   WAVE without RIFF: the first chunk is at byte 4 of the stream, even from byte 39
+ok   a file cut at every byte: NULL, or the sound that is there
+ok   the data as the 10,000th chunk is found
+ok   the data as the 10,001st chunk gives NULL
+ok   NULL: tag 0x55
+ok   NULL: tag 0
+ok   NULL: 12 bits
+ok   NULL: 64 bits
+ok   NULL: 16-bit floats
+ok   NULL: 64-bit floats
+ok   NULL: 0 bits
+ok   NULL: 0 channels
+ok   NULL: 256 channels
+ok   NULL: a rate of 0
+ok   NULL: a rate of 2^31
+ok   NULL: a block size of 3 for frames of 4 bytes
+ok   NULL: a block size of 8 for frames of 4 bytes
+ok   NULL: tag 2 with 0 channels
+ok   NULL: tag 17 with a rate of 0
+ok   NULL: tag 7 with 0 bits
+ok   NULL: fmt after data
+ok   NULL: no fmt
+ok   NULL: no data (with tag 2)
+ok   NULL: a fmt chunk of 14 bytes
+ok   NULL: tag 0xfffe in 16 bytes
+ok   NULL: rIFF
+ok   NULL: wAVE
+ok   a NULL pointer: NULL, nothing written, and the stream stays open
+ok   stops: SDL_LoadWAV_RW: a WAV file with format tag 2 is not supported
+ok   stops: SDL_LoadWAV_RW: a WAV file with format tag 6 is not supported
+ok   stops: SDL_LoadWAV_RW: a WAV file with format tag 7 is not supported
+ok   stops: SDL_LoadWAV_RW: a WAV file with format tag 17 is not supported
+ok   stops: SDL_LoadWAV_RW: a WAV file with a block size of 2, not 4,
+ok   stops: SDL_LoadWAV_RW: a WAV file with a block size of 1, not 2,
+ok   stops: SDL_LoadWAV_RW: out of guest heap for 16777218 bytes
+ok   stops: SDL_LoadWAV_RW: out of guest heap for 16777220 bytes
+ok   no stream is left open
+ok   the runtime freed every file the host gave it

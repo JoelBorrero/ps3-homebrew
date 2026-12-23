@@ -1,6 +1,6 @@
-/* sdl.c: SDL2 by symbol: video, render, surfaces, events, controllers, timers and audio (tickets 034 to 038;
+/* sdl.c: SDL2 by symbol: video, render, surfaces, events, controllers, timers, audio and files (tickets 034 to 039;
  * docs/translator.md, "SDL2 video and render (034)", "SDL2 render part 2 (035)", "SDL2 surfaces (036)", "SDL2
- * events, controllers and timers (037)" and "SDL2 audio (038)").
+ * events, controllers and timers (037)", "SDL2 audio (038)" and "SDL2 files and images (039)").
  * Included at the end of runtime.c, after nx.c, so it shares their includes and static helpers (c_alloc, c_ptr,
  * c_release, rt_fatal) and the framebuffer hook; it has no includes of its own.
  *
@@ -9,10 +9,11 @@
  * wrappers draw with a small software renderer of this project's own (decision D24) into one 1280x720 RGBA buffer
  * in host memory (or, 035, into a target texture). SDL_RenderPresent hands that buffer to 026's framebuffer hook,
  * rt_nx_host_framebuffer, in the same byte order as framebufferEnd (R, G, B, A for each pixel). The rules are written
- * in docs/translator.md; the pixels are the same on every host. Pads, time and sound use three more groups of host
- * hooks (guest.h): rt_sdl_host_pad, rt_sdl_host_ns with rt_sdl_host_delay (037), and the four rt_sdl_host_audio_*
- * (038). Unless RT_SDL_HOST_PAD, RT_SDL_HOST_CLOCK and RT_SDL_HOST_AUDIO are defined they are defined here: no pads, a
- * virtual clock and a simulated sound device, so every lane sees the same times and makes the same samples.
+ * in docs/translator.md; the pixels are the same on every host. Pads, time, sound and files use four more groups of
+ * host hooks (guest.h): rt_sdl_host_pad, rt_sdl_host_ns with rt_sdl_host_delay (037), the four rt_sdl_host_audio_*
+ * (038) and rt_sdl_host_file (039). Unless RT_SDL_HOST_PAD, RT_SDL_HOST_CLOCK, RT_SDL_HOST_AUDIO and RT_SDL_HOST_FILES
+ * are defined they are defined here: no pads, a virtual clock, a simulated sound device and no files, so every lane sees
+ * the same times and makes the same samples.
  *
  * The audio callback runs on the program's own thread, inside some SDL calls (decision D25; sdl_serve).
  *
@@ -23,14 +24,14 @@
  * too, which the program reads directly, and so is SDL_Event (037), written as 56 little-endian bytes.
  *
  * Handles: SDL_Window, SDL_Renderer, SDL_Texture, SDL_Joystick and SDL_GameController pointers are guest addresses of
- * small zeroed guest heap blocks (the guest never reads them: the types are opaque). The host state for each sits in a
- * table keyed by that address.
+ * small zeroed guest heap blocks (the guest never reads them: the types are opaque), and SDL_RWops pointers (039) of
+ * blocks with only their type filled in. The host state for each sits in a table keyed by that address.
  * A destroyed handle stays in the table, marked destroyed, until SDL_REUSE_AFTER more of its kind were destroyed; then
  * its entry, block and address serve a new object (036), so making and destroying objects forever uses bounded memory.
  * The guest's free or realloc of any block made here stops (libc.c, c_own). A wrong or destroyed handle, and any
  * unsupported argument, stops the program (exit 3) with "recomp: SDL_<name>: ...": never a silent wrong picture. Real
- * SDL returns an error code there instead; this is a documented deviation. The audio calls (038) do return SDL's error
- * where docs/translator.md says so: programs go on without sound. */
+ * SDL returns an error code there instead; this is a documented deviation. The audio calls (038) and the file calls (039)
+ * do return SDL's error where docs/translator.md says so: programs go on without sound, or without a file. */
 
 #define SDL_W 1280
 #define SDL_H 720
@@ -52,6 +53,8 @@
 #define SDL_FORMAT_ABGR8888 0x16762004u
 #define SDL_FORMAT_XRGB8888 0x16161804u
 #define SDL_FORMAT_XBGR8888 0x16561804u
+#define SDL_FORMAT_BGR24 0x17401803u  /* these two (039) only in SDL_LoadBMP_RW's surfaces */
+#define SDL_FORMAT_INDEX8 0x13000801u
 #define SDL_ACCESS_STATIC 0
 #define SDL_ACCESS_STREAMING 1
 #define SDL_ACCESS_TARGET 2
@@ -63,6 +66,11 @@
 #define SDL_SURFACE_SIZE 96  /* sizeof(SDL_Surface), the guest block behind a surface */
 #define SDL_FORMAT_SIZE 56   /* sizeof(SDL_PixelFormat) */
 #define SDL_SURFACE_MAX 16384 /* the largest surface side accepted */
+#define SDL_PALETTE_SIZE 24  /* sizeof(SDL_Palette) */
+#define SDL_COLORS_MAX 256   /* an INDEX8 surface's colours, 4 bytes each */
+#define SDL_RWOPS_SIZE 72    /* sizeof(SDL_RWops), the guest block behind a stream */
+#define SDL_PATH_MAX_ 255    /* the longest path asked of the host */
+#define SDL_WAVE_CHUNKS 10000 /* the most chunks of a WAV file looked at */
 #define SDL_SIMD_ALIGNED_ 8u /* the one surface flag set, as on a Switch */
 #define SDL_EDGE_MAX (INT64_C(1) << 30) /* the furthest pixel edge accepted */
 #define SDL_LINE_MAX 16384   /* the furthest line coordinate accepted */
@@ -109,9 +117,12 @@
 #define SDL_AUDIO_DRAIN 8         /* the pieces a close waits for once the sound has ended */
 #define SDL_AUDIO_DEAD 100        /* the asks in a row for no frames after which a close gives up on the host's device */
 
-enum { SDL_K_WINDOW = 1, SDL_K_RENDERER, SDL_K_TEXTURE, SDL_K_SURFACE, SDL_K_JOYSTICK, SDL_K_CONTROLLER, SDL_KINDS };
-static const char *const sdl_kind_names[] = {"",        "window",   "renderer",  "texture",
-                                             "surface", "joystick", "controller"};
+enum {
+  SDL_K_WINDOW = 1, SDL_K_RENDERER, SDL_K_TEXTURE, SDL_K_SURFACE, SDL_K_JOYSTICK, SDL_K_CONTROLLER, SDL_K_RWOPS,
+  SDL_KINDS
+};
+static const char *const sdl_kind_names[] = {"",        "window",   "renderer",   "texture",
+                                             "surface", "joystick", "controller", "rwops"};
 
 /* The subsystems, in the order SDL starts them, and the order it ends them in. */
 enum {
@@ -181,27 +192,37 @@ typedef struct {
   int locked, lx, ly, lw, lh; /* the locked rect */
 } sdl_texture;
 
-/* A pixel format, 4 bytes a pixel in guest memory: R, G and B at these offsets, A (or the unused X) at 3. */
+/* A pixel format in guest memory: R, G and B at these offsets in a pixel, and with 4 bytes A (or the unused X) at 3.
+ * INDEX8's offsets are those in an SDL_Color. */
 typedef struct {
   uint32_t format;
   uint8_t r, g, b;
   uint8_t alpha;   /* whether byte 3 is alpha */
-  uint64_t addr;   /* its guest SDL_PixelFormat, made on first use and never freed; or 0 */
+  uint8_t bytes;   /* a pixel's */
+  uint64_t addr;   /* its guest SDL_PixelFormat, made on first use and never freed; or 0 (always for INDEX8) */
   uint32_t live;   /* the live surfaces with this format */
 } sdl_format;
 
-static sdl_format sdl_formats[] = {{SDL_FORMAT_ARGB8888, 2, 1, 0, 1, 0, 0},
-                                   {SDL_FORMAT_ABGR8888, 0, 1, 2, 1, 0, 0},
-                                   {SDL_FORMAT_XRGB8888, 2, 1, 0, 0, 0, 0},
-                                   {SDL_FORMAT_XBGR8888, 0, 1, 2, 0, 0, 0}};
+/* The four formats a program may ask for by number. */
+static sdl_format sdl_formats[] = {{SDL_FORMAT_ARGB8888, 2, 1, 0, 1, 4, 0, 0},
+                                   {SDL_FORMAT_ABGR8888, 0, 1, 2, 1, 4, 0, 0},
+                                   {SDL_FORMAT_XRGB8888, 2, 1, 0, 0, 4, 0, 0},
+                                   {SDL_FORMAT_XBGR8888, 0, 1, 2, 0, 4, 0, 0}};
 #define SDL_NFORMATS (sizeof sdl_formats / sizeof sdl_formats[0])
+/* And those only SDL_LoadBMP_RW makes surfaces of (039). */
+static sdl_format sdl_bgr24 = {SDL_FORMAT_BGR24, 2, 1, 0, 0, 3, 0, 0};
+static sdl_format sdl_index8 = {SDL_FORMAT_INDEX8, 0, 1, 2, 0, 1, 0, 0};
 
-/* What the runtime keeps about a surface; the guest's SDL_Surface must agree with the first four (sdl_get_surface). The
- * pixels exist only in guest memory. */
-typedef struct {
+/* What the runtime keeps about a surface; the guest's SDL_Surface must agree with fmt, w, h, pitch and pixels
+ * (sdl_get_surface). The pixels, and an INDEX8 surface's colours, exist only in guest memory. */
+typedef struct sdl_surface {
   sdl_format *f;
+  uint64_t fmt;    /* its guest SDL_PixelFormat: f's, or for INDEX8 its own */
   int32_t w, h;
-  uint64_t pixels; /* w * h * 4 bytes of guest heap, or 0 when a side is 0 */
+  uint32_t pitch;  /* the bytes of a row's pixels, rounded up to 4 */
+  uint64_t pixels; /* h * pitch bytes of guest heap, or 0 when a side is 0 */
+  uint64_t palette, colors; /* INDEX8: its guest SDL_Palette and the 256 SDL_Colors; else 0 */
+  struct sdl_surface *next; /* INDEX8: the next live one (sdl_indexed) */
   int blend;
   uint8_t mod;     /* the alpha mod */
   uint8_t cmod[3]; /* the colour mods, R, G, B */
@@ -282,7 +303,9 @@ static void sdl_grow(const char *name, uint64_t at)
  * new entry with a new block. */
 static uint64_t sdl_new_handle(int kind, void *obj, const char *name, uint64_t at)
 {
-  const uint64_t size = kind == SDL_K_SURFACE ? SDL_SURFACE_SIZE : SDL_HANDLE_SIZE;
+  const uint64_t size = kind == SDL_K_SURFACE ? SDL_SURFACE_SIZE
+                        : kind == SDL_K_RWOPS ? SDL_RWOPS_SIZE
+                                              : SDL_HANDLE_SIZE;
   sdl_queue *q = &sdl_dead[kind];
   sdl_handle *h;
   if (q->count > SDL_REUSE_AFTER) {
@@ -592,7 +615,7 @@ _Noreturn static void sdl_bad_format(const char *name, uint32_t format, uint64_t
   sdl_unsupported(name, what, at);
 }
 
-/* Converts rows of guest pixels (pitch bytes apart, from src) into the texture's host copy at (x0, y0): ABGR8888 and
+/* Converts rows of guest pixels, 4 bytes each (pitch bytes apart, from src) into the texture's host copy at (x0, y0): ABGR8888 and
  * XBGR8888 are R, G, B, A (or X) in memory on the little-endian guest; ARGB8888 and XRGB8888 are B, G, R, A (or X). */
 static void sdl_convert(sdl_texture *t, sdl_rect c, uint64_t src, uint64_t pitch, uint64_t at)
 {
@@ -3062,10 +3085,15 @@ enum { /* SDL_Surface's offsets; userdata 40, list_blitmap 56 and map 80 stay 0 
   SDL_S_FLAGS = 0, SDL_S_FORMAT = 8, SDL_S_W = 16, SDL_S_H = 20, SDL_S_PITCH = 24, SDL_S_PIXELS = 32,
   SDL_S_LOCKED = 48, SDL_S_CLIP = 64, SDL_S_REFCOUNT = 88
 };
-enum { /* SDL_PixelFormat's; palette 8 and next 48 stay 0 */
-  SDL_F_FORMAT = 0, SDL_F_BITS = 16, SDL_F_BYTES = 17, SDL_F_MASKS = 20, SDL_F_LOSSES = 36, SDL_F_SHIFTS = 40,
-  SDL_F_REFCOUNT = 44
+enum { /* SDL_PixelFormat's; next 48 stays 0, and palette but for INDEX8 */
+  SDL_F_FORMAT = 0, SDL_F_PALETTE = 8, SDL_F_BITS = 16, SDL_F_BYTES = 17, SDL_F_MASKS = 20, SDL_F_LOSSES = 36,
+  SDL_F_SHIFTS = 40, SDL_F_REFCOUNT = 44
 };
+enum { /* SDL_Palette's (039) */
+  SDL_P_NCOLORS = 0, SDL_P_COLORS = 8, SDL_P_VERSION = 16, SDL_P_REFCOUNT = 20
+};
+
+static sdl_surface *sdl_indexed; /* the live INDEX8 surfaces, newest first */
 
 /* The mask of the byte at an offset in a little-endian pixel. */
 static uint32_t sdl_byte_mask(unsigned offset)
@@ -3073,25 +3101,58 @@ static uint32_t sdl_byte_mask(unsigned offset)
   return UINT32_C(0xff) << (8 * offset);
 }
 
+/* A new guest SDL_PixelFormat for a format, its palette and refcount 0. */
+static uint64_t sdl_format_block(const sdl_format *f, const char *name, uint64_t at)
+{
+  const uint64_t a = sdl_guest_alloc(SDL_FORMAT_SIZE, name, at);
+  const uint8_t offset[4] = {f->r, f->g, f->b, 3};
+  g_st32(a + SDL_F_FORMAT, f->format, at);
+  g_st8(a + SDL_F_BITS, 8u * f->bytes, at);
+  g_st8(a + SDL_F_BYTES, f->bytes, at);
+  for (unsigned i = 0; i < 4; i++) {
+    const int used = f->bytes > 1 && (i < 3 || f->alpha);
+    g_st32(a + SDL_F_MASKS + 4 * i, used ? sdl_byte_mask(offset[i]) : 0, at);
+    g_st8(a + SDL_F_LOSSES + i, used ? 0 : 8, at);
+    g_st8(a + SDL_F_SHIFTS + i, used ? 8u * offset[i] : 0, at);
+  }
+  return a;
+}
+
 /* Counts the live surfaces of a format, in the runtime and in its guest block, which the first one makes. */
 static void sdl_format_count(sdl_format *f, uint32_t add, const char *name, uint64_t at)
 {
-  if (!f->addr) {
-    const uint64_t a = sdl_guest_alloc(SDL_FORMAT_SIZE, name, at);
-    const uint8_t offset[4] = {f->r, f->g, f->b, 3};
-    g_st32(a + SDL_F_FORMAT, f->format, at);
-    g_st8(a + SDL_F_BITS, 32, at);
-    g_st8(a + SDL_F_BYTES, 4, at);
-    for (unsigned i = 0; i < 4; i++) {
-      const int used = i < 3 || f->alpha;
-      g_st32(a + SDL_F_MASKS + 4 * i, used ? sdl_byte_mask(offset[i]) : 0, at);
-      g_st8(a + SDL_F_LOSSES + i, used ? 0 : 8, at);
-      g_st8(a + SDL_F_SHIFTS + i, used ? 8u * offset[i] : 0, at);
-    }
-    f->addr = a;
-  }
+  if (!f->addr)
+    f->addr = sdl_format_block(f, name, at);
   f->live += add;
   g_st32(f->addr + SDL_F_REFCOUNT, f->live, at);
+}
+
+/* An INDEX8 surface's own format block, with its palette of 256 colours, all white (039). */
+static void sdl_new_palette(sdl_surface *s, const char *name, uint64_t at)
+{
+  s->fmt = sdl_format_block(s->f, name, at);
+  s->palette = sdl_guest_alloc(SDL_PALETTE_SIZE, name, at);
+  s->colors = sdl_guest_alloc(SDL_COLORS_MAX * 4, name, at);
+  g_st64(s->fmt + SDL_F_PALETTE, s->palette, at);
+  g_st32(s->fmt + SDL_F_REFCOUNT, 1, at);
+  g_st32(s->palette + SDL_P_NCOLORS, SDL_COLORS_MAX, at);
+  g_st64(s->palette + SDL_P_COLORS, s->colors, at);
+  g_st32(s->palette + SDL_P_VERSION, 1, at);
+  g_st32(s->palette + SDL_P_REFCOUNT, 1, at);
+  memset(c_ptr(s->colors, SDL_COLORS_MAX * 4, at), 255, SDL_COLORS_MAX * 4);
+  s->next = sdl_indexed;
+  sdl_indexed = s;
+}
+
+static void sdl_free_palette(sdl_surface *s, uint64_t at)
+{
+  sdl_surface **p = &sdl_indexed;
+  while (*p != s)
+    p = &(*p)->next;
+  *p = s->next;
+  c_release_owned(s->colors, at);
+  c_release_owned(s->palette, at);
+  c_release_owned(s->fmt, at);
 }
 
 /* A new surface, zeroed, with SDL's defaults. */
@@ -3106,22 +3167,38 @@ static uint64_t sdl_new_surface(int32_t w, int32_t h, sdl_format *f, const char 
   s->f = f;
   s->w = w;
   s->h = h;
+  s->pitch = ((uint32_t)w * f->bytes + 3u) & ~3u;
   s->blend = f->alpha ? SDL_BLEND_BLEND : SDL_BLEND_NONE;
   s->mod = s->cmod[0] = s->cmod[1] = s->cmod[2] = 255;
   if (w && h)
-    s->pixels = sdl_guest_alloc((uint64_t)w * (uint64_t)h * 4, name, at);
-  sdl_format_count(f, 1, name, at);
+    s->pixels = sdl_guest_alloc((uint64_t)s->pitch * (uint64_t)h, name, at);
+  if (f == &sdl_index8) {
+    sdl_new_palette(s, name, at);
+  } else {
+    sdl_format_count(f, 1, name, at);
+    s->fmt = f->addr;
+  }
   const uint64_t a = sdl_new_handle(SDL_K_SURFACE, s, name, at);
   g_st32(a + SDL_S_FLAGS, s->pixels ? SDL_SIMD_ALIGNED_ : 0, at);
-  g_st64(a + SDL_S_FORMAT, f->addr, at);
+  g_st64(a + SDL_S_FORMAT, s->fmt, at);
   g_st32(a + SDL_S_W, (uint32_t)w, at);
   g_st32(a + SDL_S_H, (uint32_t)h, at);
-  g_st32(a + SDL_S_PITCH, (uint32_t)w * 4, at);
+  g_st32(a + SDL_S_PITCH, s->pitch, at);
   g_st64(a + SDL_S_PIXELS, s->pixels, at);
   g_st32(a + SDL_S_CLIP + 8, (uint32_t)w, at); /* clip_rect's x and y are 0 */
   g_st32(a + SDL_S_CLIP + 12, (uint32_t)h, at);
   g_st32(a + SDL_S_REFCOUNT, 1, at);
   return a;
+}
+
+/* Stops if the program changed what the runtime reads of an INDEX8 surface's palette; returns its ncolors. */
+static uint32_t sdl_ncolors(const sdl_surface *s, const char *name, uint64_t at)
+{
+  const uint32_t n = (uint32_t)g_ld32(s->palette + SDL_P_NCOLORS, at);
+  if (g_ld64(s->fmt + SDL_F_PALETTE, at) != s->palette || g_ld64(s->palette + SDL_P_COLORS, at) != s->colors || n < 1 ||
+      n > SDL_COLORS_MAX)
+    sdl_unsupported(name, "a palette or colors pointer the program changed, or an ncolors outside 1 to 256,", at);
+  return n;
 }
 
 /* The live surface behind a guest pointer. The program may write the struct, but the fields read here must be as they
@@ -3130,24 +3207,69 @@ static sdl_surface *sdl_get_surface(uint64_t a, const char *name, uint64_t at)
 {
   sdl_surface *s = sdl_get(a, SDL_K_SURFACE, name, at);
   const sdl_rect c = sdl_read_rect(a + SDL_S_CLIP, at);
-  if (g_ld64(a + SDL_S_FORMAT, at) != s->f->addr || (uint32_t)g_ld32(a + SDL_S_W, at) != (uint32_t)s->w ||
-      (uint32_t)g_ld32(a + SDL_S_H, at) != (uint32_t)s->h ||
-      (uint32_t)g_ld32(a + SDL_S_PITCH, at) != (uint32_t)s->w * 4 ||
+  if (g_ld64(a + SDL_S_FORMAT, at) != s->fmt || (uint32_t)g_ld32(a + SDL_S_W, at) != (uint32_t)s->w ||
+      (uint32_t)g_ld32(a + SDL_S_H, at) != (uint32_t)s->h || (uint32_t)g_ld32(a + SDL_S_PITCH, at) != s->pitch ||
       g_ld64(a + SDL_S_PIXELS, at) != s->pixels || c.x != 0 || c.y != 0 || c.w != s->w || c.h != s->h)
     sdl_unsupported(name, "a surface whose format, w, h, pitch, pixels or clip_rect the program changed", at);
+  if (s->palette)
+    sdl_ncolors(s, name, at);
   return s;
 }
 
 /* The host address of a surface's pixel (x, y), with the rest of its row's w pixels in guest memory. */
 static uint8_t *sdl_row(const sdl_surface *s, int64_t x, int64_t y, int64_t w, uint64_t at)
 {
-  return c_ptr(s->pixels + ((uint64_t)y * (uint64_t)s->w + (uint64_t)x) * 4, (uint64_t)w * 4, at);
+  return c_ptr(s->pixels + (uint64_t)y * s->pitch + (uint64_t)x * s->f->bytes, (uint64_t)w * s->f->bytes, at);
 }
 
-/* A guest pixel's value, from its little-endian bytes. */
-static uint32_t sdl_pixel_value(const uint8_t *p)
+/* A palette's colours as a call finds them in guest memory (039): R, G, B, A. */
+typedef struct {
+  uint32_t n;
+  uint8_t c[SDL_COLORS_MAX][4];
+} sdl_colors;
+
+/* Reads an INDEX8 surface's colours; nothing for another. SDL may make a colour with an A below 255 see-through, which
+ * the runtime does not do, so one stops. */
+static void sdl_read_colors(const sdl_surface *s, sdl_colors *pal, const char *name, uint64_t at)
 {
-  return p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
+  pal->n = 0;
+  if (!s->palette)
+    return;
+  pal->n = sdl_ncolors(s, name, at);
+  memcpy(pal->c, c_ptr(s->colors, (uint64_t)pal->n * 4, at), (size_t)pal->n * 4);
+  for (uint32_t i = 0; i < pal->n; i++)
+    if (pal->c[i][3] != 255)
+      sdl_unsupported(name, "the palette's alpha (other than 255)", at);
+}
+
+/* Stops if a pixel of an INDEX8 surface's box has no colour in its palette. */
+static void sdl_check_indexes(const sdl_surface *s, const sdl_colors *pal, int64_t x, int64_t y, int64_t w, int64_t h,
+                              const char *name, uint64_t at)
+{
+  for (int64_t j = 0; s->palette && w && j < h; j++) {
+    const uint8_t *p = sdl_row(s, x, y + j, w, at);
+    for (int64_t i = 0; i < w; i++)
+      if (p[i] >= pal->n)
+        sdl_unsupported(name, "a pixel whose index is at or above ncolors", at);
+  }
+}
+
+/* A guest pixel's value, from its little-endian bytes, for a format of 3 or 4 bytes. */
+static uint32_t sdl_pixel_value(const uint8_t *p, unsigned bytes)
+{
+  return p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (bytes == 4 ? (uint32_t)p[3] << 24 : 0);
+}
+
+/* The one of the four formats with these masks, or NULL. */
+static sdl_format *sdl_format_of_masks(uint32_t r, uint32_t g, uint32_t b, uint32_t a)
+{
+  for (size_t i = 0; i < SDL_NFORMATS; i++) {
+    sdl_format *o = &sdl_formats[i];
+    if (r == sdl_byte_mask(o->r) && g == sdl_byte_mask(o->g) && b == sdl_byte_mask(o->b) &&
+        a == (o->alpha ? sdl_byte_mask(3) : 0))
+      return o;
+  }
+  return NULL;
 }
 
 /* SDL_Surface *SDL_CreateRGBSurface(Uint32 flags, int width, int height, int depth, Uint32 Rmask, Uint32 Gmask,
@@ -3163,13 +3285,7 @@ void rt_sdl_SDL_CreateRGBSurface(guest_cpu *cpu, uint64_t at)
     snprintf(what, sizeof what, "a surface depth of %ld (32 only)", (long)depth);
     sdl_unsupported(name, what, at);
   }
-  sdl_format *f = !r && !g && !b ? sdl_format_of(SDL_FORMAT_XRGB8888) : NULL;
-  for (size_t i = 0; !f && i < SDL_NFORMATS; i++) {
-    sdl_format *o = &sdl_formats[i];
-    if (r == sdl_byte_mask(o->r) && g == sdl_byte_mask(o->g) && b == sdl_byte_mask(o->b) &&
-        a == (o->alpha ? sdl_byte_mask(3) : 0))
-      f = o;
-  }
+  sdl_format *f = !r && !g && !b ? sdl_format_of(SDL_FORMAT_XRGB8888) : sdl_format_of_masks(r, g, b, a);
   if (!f) {
     snprintf(what, sizeof what, "the masks 0x%08x, 0x%08x, 0x%08x, 0x%08x", (unsigned)r, (unsigned)g, (unsigned)b,
              (unsigned)a);
@@ -3204,7 +3320,10 @@ void rt_sdl_SDL_FreeSurface(guest_cpu *cpu, uint64_t at)
     return;
   if (s->pixels)
     c_release_owned(s->pixels, at);
-  sdl_format_count(s->f, UINT32_MAX, name, at); /* - 1 */
+  if (s->palette)
+    sdl_free_palette(s, at);
+  else
+    sdl_format_count(s->f, UINT32_MAX, name, at); /* - 1 */
   free(s);
   sdl_retire(sdl_find(a));
 }
@@ -3228,17 +3347,46 @@ void rt_sdl_SDL_UnlockSurface(guest_cpu *cpu, uint64_t at)
     g_st32(locked, n - 1u, at);
 }
 
-/* The pixel value of a colour in the guest SDL_PixelFormat at fmt, which must be one of the runtime's; an X byte
- * is 0. */
+/* The format of the guest SDL_PixelFormat at fmt, which must be one of the runtime's: a shared one, or a live INDEX8
+ * surface's own, which goes to *s (else NULL). */
+static sdl_format *sdl_find_format(uint64_t fmt, const sdl_surface **s, const char *name, uint64_t at)
+{
+  *s = NULL;
+  for (size_t i = 0; fmt && i < SDL_NFORMATS; i++)
+    if (sdl_formats[i].addr == fmt)
+      return &sdl_formats[i];
+  if (fmt && sdl_bgr24.addr == fmt)
+    return &sdl_bgr24;
+  for (const sdl_surface *o = sdl_indexed; o; o = o->next)
+    if (o->fmt == fmt) {
+      *s = o;
+      return o->f;
+    }
+  sdl_unsupported(name, "a pixel format that is not a surface's", at);
+}
+
+/* The pixel value of a colour in the guest SDL_PixelFormat at fmt; an X byte is 0. For INDEX8 the first of the nearest
+ * colours: every A is 255, so the given one adds the same to each distance. */
 static uint32_t sdl_map(uint64_t fmt, uint8_t r, uint8_t g, uint8_t b, uint8_t a, const char *name, uint64_t at)
 {
-  for (size_t i = 0; fmt && i < SDL_NFORMATS; i++) {
-    const sdl_format *f = &sdl_formats[i];
-    if (f->addr == fmt)
-      return (uint32_t)r << (8 * f->r) | (uint32_t)g << (8 * f->g) | (uint32_t)b << (8 * f->b) |
-             (f->alpha ? (uint32_t)a << 24 : 0);
+  const sdl_surface *s;
+  const sdl_format *f = sdl_find_format(fmt, &s, name, at);
+  if (!s)
+    return (uint32_t)r << (8 * f->r) | (uint32_t)g << (8 * f->g) | (uint32_t)b << (8 * f->b) |
+           (f->alpha ? (uint32_t)a << 24 : 0);
+  sdl_colors pal;
+  sdl_read_colors(s, &pal, name, at);
+  uint32_t best = 0;
+  int32_t nearest = INT32_MAX;
+  for (uint32_t i = 0; i < pal.n; i++) {
+    const int32_t dr = pal.c[i][0] - r, dg = pal.c[i][1] - g, db = pal.c[i][2] - b;
+    const int32_t distance = dr * dr + dg * dg + db * db;
+    if (distance < nearest) {
+      nearest = distance;
+      best = i;
+    }
   }
-  sdl_unsupported(name, "a pixel format that is not a surface's", at);
+  return best;
 }
 
 /* Uint32 SDL_MapRGB(const SDL_PixelFormat *format, Uint8 r, Uint8 g, Uint8 b): alpha 255. */
@@ -3254,8 +3402,46 @@ void rt_sdl_SDL_MapRGBA(guest_cpu *cpu, uint64_t at)
                       "SDL_MapRGBA", at);
 }
 
+/* Reads the colour of a pixel value in the guest SDL_PixelFormat at fmt into c: R, G, B, and A, 255 without one. An index
+ * without a colour gives 0, 0, 0, 0. */
+static void sdl_unmap(uint32_t pixel, uint64_t fmt, uint8_t c[4], const char *name, uint64_t at)
+{
+  const sdl_surface *s;
+  const sdl_format *f = sdl_find_format(fmt, &s, name, at);
+  if (s) {
+    sdl_colors pal;
+    sdl_read_colors(s, &pal, name, at);
+    memset(c, 0, 4);
+    if (pixel < pal.n)
+      memcpy(c, pal.c[pixel], 4);
+    return;
+  }
+  c[0] = (uint8_t)(pixel >> (8 * f->r));
+  c[1] = (uint8_t)(pixel >> (8 * f->g));
+  c[2] = (uint8_t)(pixel >> (8 * f->b));
+  c[3] = f->alpha ? (uint8_t)(pixel >> 24) : 255;
+}
+
+/* void SDL_GetRGB(Uint32 pixel, const SDL_PixelFormat *format, Uint8 *r, Uint8 *g, Uint8 *b) (039) */
+void rt_sdl_SDL_GetRGB(guest_cpu *cpu, uint64_t at)
+{
+  uint8_t c[4];
+  sdl_unmap((uint32_t)cpu->x[0], cpu->x[1], c, "SDL_GetRGB", at);
+  for (unsigned i = 0; i < 3; i++)
+    g_st8(cpu->x[2 + i], c[i], at);
+}
+
+/* void SDL_GetRGBA(Uint32 pixel, const SDL_PixelFormat *format, Uint8 *r, Uint8 *g, Uint8 *b, Uint8 *a) (039) */
+void rt_sdl_SDL_GetRGBA(guest_cpu *cpu, uint64_t at)
+{
+  uint8_t c[4];
+  sdl_unmap((uint32_t)cpu->x[0], cpu->x[1], c, "SDL_GetRGBA", at);
+  for (unsigned i = 0; i < 4; i++)
+    g_st8(cpu->x[2 + i], c[i], at);
+}
+
 /* int SDL_FillRect(SDL_Surface *dst, const SDL_Rect *rect, Uint32 color): the clipped rect (NULL: the whole surface)
- * gets color as it is, the X byte included. A locked surface is accepted. Returns 0. */
+ * gets color as it is, the X byte included: a pixel's low bytes. A locked surface is accepted. Returns 0. */
 void rt_sdl_SDL_FillRect(guest_cpu *cpu, uint64_t at)
 {
   const sdl_surface *s = sdl_get_surface(cpu->x[0], "SDL_FillRect", at);
@@ -3269,16 +3455,20 @@ void rt_sdl_SDL_FillRect(guest_cpu *cpu, uint64_t at)
     return;
   for (int32_t y = 0; y < c.h; y++) {
     uint8_t *d = sdl_row(s, c.x, c.y + y, c.w, at);
-    for (int32_t x = 0; x < c.w; x++, d += 4)
-      memcpy(d, bytes, 4);
+    for (int32_t x = 0; x < c.w; x++, d += s->f->bytes)
+      memcpy(d, bytes, s->f->bytes);
   }
 }
 
 /* int SDL_SetColorKey(SDL_Surface *surface, int flag, Uint32 key): flag 0 turns the key off, any other on.
- * Returns 0. */
+ * Returns 0; or -1, and changes nothing, for an INDEX8 surface and a key that is no colour of its palette. */
 void rt_sdl_SDL_SetColorKey(guest_cpu *cpu, uint64_t at)
 {
   sdl_surface *s = sdl_get_surface(cpu->x[0], "SDL_SetColorKey", at);
+  if (s->palette && (uint32_t)cpu->x[2] >= sdl_ncolors(s, "SDL_SetColorKey", at)) {
+    cpu->x[0] = UINT32_MAX;
+    return;
+  }
   s->keyed = (uint32_t)cpu->x[1] != 0;
   s->key = (uint32_t)cpu->x[2];
   cpu->x[0] = 0;
@@ -3310,24 +3500,27 @@ void rt_sdl_SDL_SetSurfaceColorMod(guest_cpu *cpu, uint64_t at)
   cpu->x[0] = 0;
 }
 
-/* One row of a blit: n pixels of surface s's format, from p, over n of format df at d. A pixel that matches the key (by
- * R, G and B in a format with alpha, by all 32 bits in an X format) is skipped; the others are multiplied by the mods
- * and written with the source's blend mode. An X byte reads as 255 and is written as 0. */
-static void sdl_blit_row(const sdl_surface *s, const uint8_t *p, const sdl_format *df, uint8_t *d, int64_t n)
+/* One row of a blit: n pixels of surface s's format, from p, with its colours pal, over n of format df at d. A pixel that
+ * matches the key (by R, G and B in a format with alpha, by its whole value in another, by its index in INDEX8) is
+ * skipped; the others are multiplied by the mods and written with the source's blend mode. An X byte reads as 255 and is
+ * written as 0; BGR24 has none, and reads as 255 too. */
+static void sdl_blit_row(const sdl_surface *s, const uint8_t *p, const sdl_colors *pal, const sdl_format *df, uint8_t *d,
+                         int64_t n)
 {
   const sdl_format *sf = s->f;
   const uint32_t compared = sf->alpha ? 0x00ffffffu : 0xffffffffu;
-  const unsigned sx = sf->alpha ? 0 : 255, dx = df->alpha ? 0 : 255;
-  for (int64_t i = 0; i < n; i++, p += 4, d += 4) {
-    if (s->keyed && !((sdl_pixel_value(p) ^ s->key) & compared))
+  for (int64_t i = 0; i < n; i++, p += sf->bytes, d += df->bytes) {
+    const uint8_t *c = sf->bytes == 1 ? pal->c[*p] : p;
+    if (s->keyed && !(((sf->bytes == 1 ? *p : sdl_pixel_value(p, sf->bytes)) ^ s->key) & compared))
       continue;
-    uint8_t o[4] = {d[df->r], d[df->g], d[df->b], (uint8_t)(d[3] | dx)};
-    sdl_put(o, (unsigned)p[sf->r] * s->cmod[0] / 255u, (unsigned)p[sf->g] * s->cmod[1] / 255u,
-            (unsigned)p[sf->b] * s->cmod[2] / 255u, (p[3] | sx) * s->mod / 255u, s->blend);
+    uint8_t o[4] = {d[df->r], d[df->g], d[df->b], df->alpha ? d[3] : 255};
+    sdl_put(o, (unsigned)c[sf->r] * s->cmod[0] / 255u, (unsigned)c[sf->g] * s->cmod[1] / 255u,
+            (unsigned)c[sf->b] * s->cmod[2] / 255u, (sf->alpha ? c[3] : 255u) * s->mod / 255u, s->blend);
     d[df->r] = o[0];
     d[df->g] = o[1];
     d[df->b] = o[2];
-    d[3] = df->alpha ? o[3] : 0;
+    if (df->bytes == 4)
+      d[3] = df->alpha ? o[3] : 0;
   }
 }
 
@@ -3353,7 +3546,8 @@ static void sdl_blit_axis(int64_t *s, int64_t *d, int64_t *size, int32_t src_siz
 
 /* int SDL_UpperBlit(SDL_Surface *src, const SDL_Rect *srcrect, SDL_Surface *dst, SDL_Rect *dstrect): what the
  * SDL_BlitSurface macro names. dstrect gets the clipped position and size, 0 by 0 when nothing is left. A locked
- * surface stops. A surface may be blitted to itself: the source is copied first. Returns 0. */
+ * surface stops, and so does an INDEX8 destination. A surface may be blitted to itself: the source is copied first.
+ * Returns 0. */
 void rt_sdl_SDL_UpperBlit(guest_cpu *cpu, uint64_t at)
 {
   static const char name[] = "SDL_UpperBlit";
@@ -3361,6 +3555,8 @@ void rt_sdl_SDL_UpperBlit(guest_cpu *cpu, uint64_t at)
   const sdl_surface *s = sdl_get_surface(cpu->x[0], name, at), *d = sdl_get_surface(cpu->x[2], name, at);
   if (g_ld32(cpu->x[0] + SDL_S_LOCKED, at) || g_ld32(cpu->x[2] + SDL_S_LOCKED, at))
     sdl_unsupported(name, "a blit from or to a locked surface", at);
+  if (d->f == &sdl_index8)
+    sdl_unsupported(name, "a blit to an INDEX8 surface", at);
   sdl_rect from = {0, 0, s->w, s->h}, to = {0, 0, 0, 0};
   if (srcrect)
     from = sdl_read_rect(srcrect, at);
@@ -3379,7 +3575,10 @@ void rt_sdl_SDL_UpperBlit(guest_cpu *cpu, uint64_t at)
   cpu->x[0] = 0;
   if (!any)
     return;
-  const size_t row = (size_t)w * 4;
+  sdl_colors pal;
+  sdl_read_colors(s, &pal, name, at);
+  sdl_check_indexes(s, &pal, sx, sy, w, h, name, at);
+  const size_t row = (size_t)w * s->f->bytes;
   uint8_t *copy = NULL;
   if (s == d) {
     copy = sdl_host_alloc(row * (size_t)h, name, at);
@@ -3387,40 +3586,860 @@ void rt_sdl_SDL_UpperBlit(guest_cpu *cpu, uint64_t at)
       memcpy(copy + (size_t)y * row, sdl_row(s, sx, sy + y, w, at), row);
   }
   for (int64_t y = 0; y < h; y++)
-    sdl_blit_row(s, copy ? copy + (size_t)y * row : sdl_row(s, sx, sy + y, w, at), d->f, sdl_row(d, dx, dy + y, w, at),
-                 w);
+    sdl_blit_row(s, copy ? copy + (size_t)y * row : sdl_row(s, sx, sy + y, w, at), &pal, d->f,
+                 sdl_row(d, dx, dy + y, w, at), w);
   free(copy);
 }
 
+/* Reads a surface's row y as R, G, B, A: 255 without alpha, and 0 for a pixel that matches the colour key (by its index in
+ * INDEX8, else by R, G and B). No mods. */
+static void sdl_row_rgba(const sdl_surface *s, const sdl_colors *pal, int32_t y, uint8_t *o, uint64_t at)
+{
+  const sdl_format *f = s->f;
+  const uint8_t *p = sdl_row(s, 0, y, s->w, at);
+  const uint8_t r = (uint8_t)(s->key >> (8 * f->r)), g = (uint8_t)(s->key >> (8 * f->g)),
+                b = (uint8_t)(s->key >> (8 * f->b));
+  for (int32_t x = 0; x < s->w; x++, p += f->bytes, o += 4) {
+    const uint8_t *c = f->bytes == 1 ? pal->c[*p] : p;
+    o[0] = c[f->r];
+    o[1] = c[f->g];
+    o[2] = c[f->b];
+    o[3] = f->alpha ? c[3] : 255;
+    if (s->keyed && (f->bytes == 1 ? *p == s->key : o[0] == r && o[1] == g && o[2] == b))
+      o[3] = 0;
+  }
+}
+
 /* SDL_Texture *SDL_CreateTextureFromSurface(SDL_Renderer *renderer, SDL_Surface *surface): a static texture with the
- * surface's pixels, mods, blend mode and format. With a colour key, an X format becomes the one with alpha, the pixels
- * whose R, G and B are the key's get alpha 0, and the blend mode is BLEND. */
+ * surface's pixels, mods, blend mode and format (XRGB8888 for BGR24 and INDEX8). With a colour key, an X format becomes
+ * the one with alpha, the pixels that match it get alpha 0, and the blend mode is BLEND. */
 void rt_sdl_SDL_CreateTextureFromSurface(guest_cpu *cpu, uint64_t at)
 {
   static const char name[] = "SDL_CreateTextureFromSurface";
   const uint64_t rh = cpu->x[0];
   sdl_get(rh, SDL_K_RENDERER, name, at);
   const sdl_surface *s = sdl_get_surface(cpu->x[1], name, at);
-  uint32_t format = s->f->format;
+  uint32_t format = s->f->bytes == 4 ? s->f->format : SDL_FORMAT_XRGB8888;
   if (s->keyed && !s->f->alpha)
     format = format == SDL_FORMAT_XRGB8888 ? SDL_FORMAT_ARGB8888 : SDL_FORMAT_ABGR8888;
+  sdl_colors pal;
+  sdl_read_colors(s, &pal, name, at);
+  sdl_check_indexes(s, &pal, 0, 0, s->w, s->h, name, at);
   const uint64_t th = sdl_new_texture(rh, format, SDL_ACCESS_STATIC, s->w, s->h, name, at);
   sdl_texture *t = sdl_get(th, SDL_K_TEXTURE, name, at);
   t->mod = s->mod;
   memcpy(t->cmod, s->cmod, sizeof t->cmod);
   t->blend = s->keyed ? SDL_BLEND_BLEND : s->blend;
-  const sdl_rect all = {0, 0, s->w, s->h};
-  sdl_convert(t, all, s->pixels, (uint64_t)s->w * 4, at);
-  if (s->keyed) {
-    const uint8_t r = (uint8_t)(s->key >> (8 * s->f->r)), g = (uint8_t)(s->key >> (8 * s->f->g)),
-                  b = (uint8_t)(s->key >> (8 * s->f->b));
-    uint8_t *p = t->rgba;
-    for (size_t n = (size_t)s->w * (size_t)s->h; n; n--, p += 4) {
-      if (p[0] == r && p[1] == g && p[2] == b)
-        p[3] = 0;
-      else if (!s->f->alpha)
-        p[3] = 255;
+  for (int32_t y = 0; y < s->h; y++)
+    sdl_row_rgba(s, &pal, y, t->rgba + (size_t)y * (size_t)s->w * 4, at);
+  cpu->x[0] = th;
+}
+
+/* A new surface with s's pixels in one of the four 32-bit formats, and its mods (039). A colour key becomes alpha 0 in a
+ * format with alpha, and the converted colour as a key in an X one. */
+static uint64_t sdl_convert_surface(const sdl_surface *s, sdl_format *f, const char *name, uint64_t at)
+{
+  sdl_colors pal;
+  sdl_read_colors(s, &pal, name, at);
+  sdl_check_indexes(s, &pal, 0, 0, s->w, s->h, name, at);
+  if (s->keyed && s->palette && s->key >= pal.n)
+    sdl_unsupported(name, "a colour key at or above ncolors", at);
+  const uint64_t a = sdl_new_surface(s->w, s->h, f, name, at);
+  sdl_surface *n = sdl_get_surface(a, name, at);
+  if (n->pixels) {
+    uint8_t *row = sdl_host_alloc((size_t)s->w * 4, name, at);
+    for (int32_t y = 0; y < s->h; y++) {
+      sdl_row_rgba(s, &pal, y, row, at);
+      uint8_t *d = sdl_row(n, 0, y, n->w, at);
+      for (int32_t x = 0; x < s->w; x++, d += 4) {
+        const uint8_t *o = row + (size_t)x * 4;
+        d[f->r] = o[0];
+        d[f->g] = o[1];
+        d[f->b] = o[2];
+        d[3] = f->alpha ? o[3] : 0;
+      }
+    }
+    free(row);
+  }
+  n->mod = s->mod;
+  memcpy(n->cmod, s->cmod, sizeof n->cmod);
+  n->blend = (f->alpha && (s->f->alpha || s->keyed)) || s->mod != 255 ? SDL_BLEND_BLEND : SDL_BLEND_NONE;
+  if (s->keyed && !f->alpha) {
+    const uint8_t key[4] = {(uint8_t)(s->key >> (8 * s->f->r)), (uint8_t)(s->key >> (8 * s->f->g)),
+                            (uint8_t)(s->key >> (8 * s->f->b)), 0};
+    const uint8_t *c = s->palette ? pal.c[s->key] : key;
+    n->keyed = 1;
+    n->key = (uint32_t)c[0] << (8 * f->r) | (uint32_t)c[1] << (8 * f->g) | (uint32_t)c[2] << (8 * f->b);
+  }
+  return a;
+}
+
+/* SDL_Surface *SDL_ConvertSurface(SDL_Surface *src, const SDL_PixelFormat *fmt, Uint32 flags): the flags are ignored. */
+void rt_sdl_SDL_ConvertSurface(guest_cpu *cpu, uint64_t at)
+{
+  static const char name[] = "SDL_ConvertSurface";
+  const uint64_t src = cpu->x[0], fmt = cpu->x[1];
+  cpu->x[0] = 0;
+  if (!src || !fmt)
+    return;
+  const sdl_surface *s = sdl_get_surface(src, name, at), *indexed;
+  sdl_format *f = sdl_find_format(fmt, &indexed, name, at);
+  if (f->bytes != 4)
+    sdl_bad_format(name, f->format, at);
+  cpu->x[0] = sdl_convert_surface(s, f, name, at);
+}
+
+/* SDL_Surface *SDL_ConvertSurfaceFormat(SDL_Surface *src, Uint32 pixel_format, Uint32 flags): the flags are ignored. */
+void rt_sdl_SDL_ConvertSurfaceFormat(guest_cpu *cpu, uint64_t at)
+{
+  static const char name[] = "SDL_ConvertSurfaceFormat";
+  const uint64_t src = cpu->x[0];
+  sdl_format *f = sdl_format_of((uint32_t)cpu->x[1]);
+  cpu->x[0] = 0;
+  if (!src)
+    return;
+  const sdl_surface *s = sdl_get_surface(src, name, at);
+  if (!f)
+    sdl_bad_format(name, (uint32_t)cpu->x[1], at);
+  cpu->x[0] = sdl_convert_surface(s, f, name, at);
+}
+
+/* ---- Streams (039): SDL_RWops over a file of romfs:/, read whole when it is opened, or over the program's memory */
+
+#ifndef RT_SDL_HOST_FILES
+/* No files. */
+int rt_sdl_host_file(const char *path, uint8_t **data, uint32_t *size)
+{
+  (void)path;
+  (void)data;
+  (void)size;
+  return 0;
+}
+#endif
+
+/* SDL_RWops' type, at offset 40 of its guest block. */
+enum { SDL_RW_FILE = 2, SDL_RW_MEMORY = 4, SDL_RW_CONST = 5, SDL_RW_TYPE = 40 };
+
+typedef struct {
+  int type;
+  uint8_t *data; /* a file's bytes, in host memory; else NULL */
+  uint64_t mem;  /* the guest address of a memory stream's; else 0 */
+  uint64_t size;
+  uint64_t pos;  /* past size only in a file */
+} sdl_rwops;
+
+static uint64_t sdl_new_rwops(int type, uint8_t *data, uint64_t mem, uint64_t size, const char *name, uint64_t at)
+{
+  sdl_rwops *rw = sdl_host_alloc(sizeof *rw, name, at);
+  rw->type = type;
+  rw->data = data;
+  rw->mem = mem;
+  rw->size = size;
+  const uint64_t a = sdl_new_handle(SDL_K_RWOPS, rw, name, at);
+  g_st32(a + SDL_RW_TYPE, (uint32_t)type, at);
+  return a;
+}
+
+static void sdl_close(uint64_t a, const char *name, uint64_t at)
+{
+  sdl_rwops *rw = sdl_get(a, SDL_K_RWOPS, name, at);
+  free(rw->data);
+  free(rw);
+  sdl_retire(sdl_find(a));
+}
+
+/* The bytes from pos to the stream's end. */
+static uint64_t sdl_rw_left(const sdl_rwops *rw, uint64_t pos)
+{
+  return pos < rw->size ? rw->size - pos : 0;
+}
+
+/* The n bytes (1 or more) at pos, or NULL when they are not all in the stream. Good until the guest runs again. */
+static const uint8_t *sdl_rw_bytes(const sdl_rwops *rw, uint64_t pos, uint64_t n, uint64_t at)
+{
+  if (sdl_rw_left(rw, pos) < n)
+    return NULL;
+  return rw->data ? rw->data + pos : c_ptr(rw->mem + pos, n, at);
+}
+
+/* Copies the next bytes, at most n, and moves on by as many; returns how many. */
+static uint64_t sdl_rw_take(sdl_rwops *rw, uint8_t *to, uint64_t n, uint64_t at)
+{
+  const uint64_t left = sdl_rw_left(rw, rw->pos);
+  if (n > left)
+    n = left;
+  if (n)
+    memmove(to, sdl_rw_bytes(rw, rw->pos, n, at), (size_t)n); /* the guest's buffer may overlap its stream */
+  rw->pos += n;
+  return n;
+}
+
+/* Moves a stream; returns the new position, or -1. A memory stream stays within its bytes. A file cannot go below 0, and
+ * may go past its end. */
+static int64_t sdl_rw_seek(sdl_rwops *rw, int64_t offset, int32_t whence)
+{
+  if (whence < 0 || whence > 2)
+    return -1;
+  const int64_t base = whence == 0 ? 0 : (int64_t)(whence == 1 ? rw->pos : rw->size);
+  const int over = offset > INT64_MAX - base; /* base is 0 or more */
+  int64_t pos = over ? INT64_MAX : base + offset;
+  if (rw->type == SDL_RW_FILE) {
+    if (over || pos < 0)
+      return -1;
+  } else {
+    if (pos < 0)
+      pos = 0;
+    if (pos > (int64_t)rw->size)
+      pos = (int64_t)rw->size;
+  }
+  rw->pos = (uint64_t)pos;
+  return pos;
+}
+
+/* The path the host is asked for, from what follows the first colon of a romfs: path: libnx's rules (docs/translator.md,
+ * "SDL2 files and images (039)", "Paths"). Returns 0 when it names no file. joined has room for n + 1 bytes. */
+static int sdl_romfs_path(const uint8_t *path, uint64_t n, char *joined)
+{
+  uint64_t i = n && path[0] == '/' ? 1 : 0;
+  size_t len = 0;
+  for (;;) {
+    uint64_t end = i;
+    while (end < n && path[end] != '/')
+      end++;
+    const size_t part = (size_t)(end - i);
+    const int dot = part == 1 && path[i] == '.', up = part == 2 && path[i] == '.' && path[i + 1] == '.';
+    const int last = end == n;
+    if (!part || (last && (dot || up)))
+      return 0;
+    if (up) { /* drops the part before it, and its slash */
+      while (len && joined[len - 1] != '/')
+        len--;
+      if (len)
+        len--;
+    } else if (!dot) {
+      if (len)
+        joined[len++] = '/';
+      memcpy(joined + len, path + i, part);
+      len += part;
+    }
+    if (last)
+      break;
+    i = end + 1;
+  }
+  joined[len] = 0;
+  return 1;
+}
+
+/* A stream over the file at a guest path, or 0. */
+static uint64_t sdl_open_file(uint64_t file, const char *mode, const char *name, uint64_t at)
+{
+  const uint64_t n = file ? c_strlen(file, at) : 0;
+  if (!n || (mode[0] != 'r' && mode[0] != 'w' && mode[0] != 'a'))
+    return 0;
+  const uint8_t *path = c_str(file);
+  if (n < 6 || memcmp(path, "romfs:", 6) != 0) {
+    if (mode[0] != 'r')
+      sdl_unsupported(name, "writing files", at);
+    return 0;
+  }
+  if (!nx_romfs_mounted || mode[0] != 'r' || strchr(mode, '+'))
+    return 0;
+  char *joined = sdl_host_alloc((size_t)n, name, at); /* n - 6 bytes at most, and a 0 */
+  uint8_t *data = NULL;
+  uint32_t size = 0;
+  int got = sdl_romfs_path(path + 6, n - 6, joined);
+  if (got) {
+    if (strlen(joined) > SDL_PATH_MAX_)
+      sdl_unsupported(name, "a path over 255 bytes", at);
+    got = rt_sdl_host_file(joined, &data, &size);
+    if (got < 0) {
+      fprintf(stderr, "recomp: %s: romfs:/%s cannot be read, is over 64 MiB or does not fit in memory (call at 0x%llx)\n",
+              name, joined, (unsigned long long)at);
+      rt_fatal();
     }
   }
-  cpu->x[0] = th;
+  free(joined);
+  return got ? sdl_new_rwops(SDL_RW_FILE, data, 0, size, name, at) : 0;
+}
+
+/* SDL_RWops *SDL_RWFromFile(const char *file, const char *mode) */
+void rt_sdl_SDL_RWFromFile(guest_cpu *cpu, uint64_t at)
+{
+  const uint64_t mode = cpu->x[1];
+  if (mode && c_strlen(mode, at))
+    cpu->x[0] = sdl_open_file(cpu->x[0], (const char *)c_str(mode), "SDL_RWFromFile", at);
+  else
+    cpu->x[0] = 0;
+}
+
+static uint64_t sdl_open_memory(int type, uint64_t mem, int32_t size, const char *name, uint64_t at)
+{
+  return mem && size > 0 ? sdl_new_rwops(type, NULL, mem, (uint64_t)size, name, at) : 0;
+}
+
+/* SDL_RWops *SDL_RWFromMem(void *mem, int size) */
+void rt_sdl_SDL_RWFromMem(guest_cpu *cpu, uint64_t at)
+{
+  cpu->x[0] = sdl_open_memory(SDL_RW_MEMORY, cpu->x[0], (int32_t)(uint32_t)cpu->x[1], "SDL_RWFromMem", at);
+}
+
+/* SDL_RWops *SDL_RWFromConstMem(const void *mem, int size) */
+void rt_sdl_SDL_RWFromConstMem(guest_cpu *cpu, uint64_t at)
+{
+  cpu->x[0] = sdl_open_memory(SDL_RW_CONST, cpu->x[0], (int32_t)(uint32_t)cpu->x[1], "SDL_RWFromConstMem", at);
+}
+
+/* Sint64 SDL_RWsize(SDL_RWops *context) */
+void rt_sdl_SDL_RWsize(guest_cpu *cpu, uint64_t at)
+{
+  const sdl_rwops *rw = sdl_get(cpu->x[0], SDL_K_RWOPS, "SDL_RWsize", at);
+  cpu->x[0] = rw->size;
+}
+
+/* Sint64 SDL_RWseek(SDL_RWops *context, Sint64 offset, int whence) */
+void rt_sdl_SDL_RWseek(guest_cpu *cpu, uint64_t at)
+{
+  sdl_rwops *rw = sdl_get(cpu->x[0], SDL_K_RWOPS, "SDL_RWseek", at);
+  cpu->x[0] = (uint64_t)sdl_rw_seek(rw, (int64_t)cpu->x[1], (int32_t)(uint32_t)cpu->x[2]);
+}
+
+/* Sint64 SDL_RWtell(SDL_RWops *context) */
+void rt_sdl_SDL_RWtell(guest_cpu *cpu, uint64_t at)
+{
+  const sdl_rwops *rw = sdl_get(cpu->x[0], SDL_K_RWOPS, "SDL_RWtell", at);
+  cpu->x[0] = rw->pos;
+}
+
+/* size_t SDL_RWread(SDL_RWops *context, void *ptr, size_t size, size_t maxnum): the whole items read; the bytes of a last
+ * one cut short are copied too. */
+void rt_sdl_SDL_RWread(guest_cpu *cpu, uint64_t at)
+{
+  sdl_rwops *rw = sdl_get(cpu->x[0], SDL_K_RWOPS, "SDL_RWread", at);
+  const uint64_t to = cpu->x[1], size = cpu->x[2], num = cpu->x[3];
+  cpu->x[0] = 0;
+  if (!size || !num || num > UINT64_MAX / size)
+    return;
+  const uint64_t left = sdl_rw_left(rw, rw->pos), n = size * num < left ? size * num : left;
+  if (n)
+    cpu->x[0] = sdl_rw_take(rw, c_ptr(to, n, at), n, at) / size;
+}
+
+/* size_t SDL_RWwrite(SDL_RWops *context, const void *ptr, size_t size, size_t num): only an SDL_RWFromMem stream can be
+ * written, whole items only. */
+void rt_sdl_SDL_RWwrite(guest_cpu *cpu, uint64_t at)
+{
+  sdl_rwops *rw = sdl_get(cpu->x[0], SDL_K_RWOPS, "SDL_RWwrite", at);
+  const uint64_t from = cpu->x[1], size = cpu->x[2];
+  uint64_t num = cpu->x[3];
+  cpu->x[0] = 0;
+  if (rw->type != SDL_RW_MEMORY)
+    return;
+  if (size && num > sdl_rw_left(rw, rw->pos) / size)
+    num = sdl_rw_left(rw, rw->pos) / size;
+  const uint64_t n = size * num;
+  if (n)
+    memmove(c_ptr(rw->mem + rw->pos, n, at), c_ptr(from, n, at), (size_t)n);
+  rw->pos += n;
+  cpu->x[0] = num;
+}
+
+/* int SDL_RWclose(SDL_RWops *context) */
+void rt_sdl_SDL_RWclose(guest_cpu *cpu, uint64_t at)
+{
+  sdl_close(cpu->x[0], "SDL_RWclose", at);
+  cpu->x[0] = 0;
+}
+
+/* A number of n bytes read from the stream in x0, whose missing bytes count as 0; big says whether the first is the
+ * highest. */
+static void sdl_read_number(guest_cpu *cpu, unsigned n, int big, const char *name, uint64_t at)
+{
+  sdl_rwops *rw = sdl_get(cpu->x[0], SDL_K_RWOPS, name, at);
+  uint8_t b[8] = {0};
+  uint64_t v = 0;
+  sdl_rw_take(rw, b, n, at);
+  for (unsigned i = 0; i < n; i++)
+    v |= (uint64_t)b[i] << 8 * (big ? n - 1 - i : i);
+  cpu->x[0] = v;
+}
+
+/* Uint8 SDL_ReadU8(SDL_RWops *src), and the like. */
+void rt_sdl_SDL_ReadU8(guest_cpu *cpu, uint64_t at)
+{
+  sdl_read_number(cpu, 1, 0, "SDL_ReadU8", at);
+}
+
+void rt_sdl_SDL_ReadLE16(guest_cpu *cpu, uint64_t at)
+{
+  sdl_read_number(cpu, 2, 0, "SDL_ReadLE16", at);
+}
+
+void rt_sdl_SDL_ReadLE32(guest_cpu *cpu, uint64_t at)
+{
+  sdl_read_number(cpu, 4, 0, "SDL_ReadLE32", at);
+}
+
+void rt_sdl_SDL_ReadLE64(guest_cpu *cpu, uint64_t at)
+{
+  sdl_read_number(cpu, 8, 0, "SDL_ReadLE64", at);
+}
+
+void rt_sdl_SDL_ReadBE16(guest_cpu *cpu, uint64_t at)
+{
+  sdl_read_number(cpu, 2, 1, "SDL_ReadBE16", at);
+}
+
+void rt_sdl_SDL_ReadBE32(guest_cpu *cpu, uint64_t at)
+{
+  sdl_read_number(cpu, 4, 1, "SDL_ReadBE32", at);
+}
+
+void rt_sdl_SDL_ReadBE64(guest_cpu *cpu, uint64_t at)
+{
+  sdl_read_number(cpu, 8, 1, "SDL_ReadBE64", at);
+}
+
+/* ---- Whole files, memory and paths (039) */
+
+/* A block of n bytes of the program's own heap, which the program frees. A full heap stops: a game would silently lose
+ * its music. */
+static uint64_t sdl_program_alloc(uint64_t n, const char *name, uint64_t at)
+{
+  const uint64_t a = c_alloc(n, at);
+  if (!a) {
+    fprintf(stderr, "recomp: %s: out of guest heap for %llu bytes (call at 0x%llx)\n", name, (unsigned long long)n,
+            (unsigned long long)at);
+    rt_fatal();
+  }
+  return a;
+}
+
+/* The rest of the stream src in a new block with a 0 after it, its length to the guest's size_t at datasize; 0 without
+ * src. */
+static uint64_t sdl_load_file(uint64_t src, uint64_t datasize, int freesrc, const char *name, uint64_t at)
+{
+  if (!src)
+    return 0;
+  sdl_rwops *rw = sdl_get(src, SDL_K_RWOPS, name, at);
+  const uint64_t n = sdl_rw_left(rw, rw->pos), a = sdl_program_alloc(n + 1, name, at);
+  uint8_t *p = c_ptr(a, n + 1, at);
+  sdl_rw_take(rw, p, n, at);
+  p[n] = 0;
+  if (datasize)
+    g_st64(datasize, n, at);
+  if (freesrc)
+    sdl_close(src, name, at);
+  return a;
+}
+
+/* void *SDL_LoadFile_RW(SDL_RWops *src, size_t *datasize, int freesrc) */
+void rt_sdl_SDL_LoadFile_RW(guest_cpu *cpu, uint64_t at)
+{
+  cpu->x[0] = sdl_load_file(cpu->x[0], cpu->x[1], (uint32_t)cpu->x[2] != 0, "SDL_LoadFile_RW", at);
+}
+
+/* void *SDL_LoadFile(const char *file, size_t *datasize): opened with "rb". */
+void rt_sdl_SDL_LoadFile(guest_cpu *cpu, uint64_t at)
+{
+  static const char name[] = "SDL_LoadFile";
+  cpu->x[0] = sdl_load_file(sdl_open_file(cpu->x[0], "rb", name, at), cpu->x[1], 1, name, at);
+}
+
+/* The C library's four (023), with SDL's sizes for 0. */
+void rt_sdl_SDL_malloc(guest_cpu *cpu, uint64_t at)
+{
+  if (!cpu->x[0])
+    cpu->x[0] = 1;
+  rt_c_malloc(cpu, at);
+}
+
+void rt_sdl_SDL_calloc(guest_cpu *cpu, uint64_t at)
+{
+  if (!cpu->x[0] || !cpu->x[1])
+    cpu->x[0] = cpu->x[1] = 1;
+  rt_c_calloc(cpu, at);
+}
+
+void rt_sdl_SDL_realloc(guest_cpu *cpu, uint64_t at)
+{
+  if (!cpu->x[0] && !cpu->x[1])
+    cpu->x[1] = 1;
+  rt_c_realloc(cpu, at);
+}
+
+void rt_sdl_SDL_free(guest_cpu *cpu, uint64_t at)
+{
+  rt_c_free(cpu, at);
+}
+
+/* char *SDL_GetBasePath(void) and char *SDL_GetPrefPath(const char *org, const char *app): NULL, as on a Switch. */
+void rt_sdl_SDL_GetBasePath(guest_cpu *cpu, uint64_t at)
+{
+  (void)at;
+  cpu->x[0] = 0;
+}
+
+void rt_sdl_SDL_GetPrefPath(guest_cpu *cpu, uint64_t at)
+{
+  (void)at;
+  cpu->x[0] = 0;
+}
+
+/* ---- Pictures (039). Every size and offset of a file is untrusted: 64-bit sums, checked before they are used. */
+
+static uint32_t sdl_le16(const uint8_t *p)
+{
+  return p[0] | (uint32_t)p[1] << 8;
+}
+
+static uint32_t sdl_le32(const uint8_t *p)
+{
+  return sdl_pixel_value(p, 4);
+}
+
+/* What a BMP file's headers say. */
+typedef struct {
+  sdl_format *f;
+  unsigned bits;
+  int32_t w, h;
+  int down;         /* the first row is the top one */
+  int fix_alpha;    /* 32 bits without masks: alpha 0 in every pixel means none */
+  uint32_t ncolors; /* INDEX8's */
+  uint64_t colors;  /* where they start in the stream, and the bytes each takes */
+  unsigned color_size;
+  uint64_t rows;    /* where the first row starts */
+  uint64_t used;    /* the bytes a row must have */
+  uint64_t stride;  /* from a row to the next */
+} sdl_bmp;
+
+/* Reads the headers at the stream's position into b, its checks in SDL's order; 0 when it is no BMP file that SDL loads.
+ * What the runtime does not support stops. */
+static int sdl_bmp_headers(const sdl_rwops *rw, sdl_bmp *b, const char *name, uint64_t at)
+{
+  const uint64_t start = rw->pos;
+  char what[80];
+  const uint8_t *p = sdl_rw_bytes(rw, start, 2, at);
+  if (!p || p[0] != 'B' || p[1] != 'M')
+    return 0;
+  p = sdl_rw_bytes(rw, start, 18, at);
+  if (!p)
+    return 0;
+  const uint32_t header = sdl_le32(p + 14);
+  if (header < 40 && header != 12)
+    return 0;
+  p = sdl_rw_bytes(rw, start, 14 + (uint64_t)header, at);
+  if (!p)
+    return 0;
+  int64_t w, h;
+  uint32_t compression = 0;
+  b->rows = start + sdl_le32(p + 10);
+  b->ncolors = 0;
+  if (header == 12) {
+    w = sdl_le16(p + 18);
+    h = sdl_le16(p + 20);
+    b->bits = sdl_le16(p + 24);
+  } else {
+    w = (int32_t)sdl_le32(p + 18);
+    h = (int32_t)sdl_le32(p + 22);
+    b->bits = sdl_le16(p + 28);
+    compression = sdl_le32(p + 30);
+    b->ncolors = sdl_le32(p + 46);
+  }
+  b->down = h < 0;
+  if (h < 0)
+    h = -h;
+  if (w <= 0 || h == 0)
+    return 0;
+  switch (b->bits) {
+  case 1: case 2: case 4: case 8:
+    b->f = &sdl_index8;
+    break;
+  case 24:
+    b->f = &sdl_bgr24;
+    break;
+  case 32:
+    b->f = sdl_format_of(SDL_FORMAT_ARGB8888);
+    break;
+  case 15: case 16:
+    snprintf(what, sizeof what, "a BMP file of %u bits", b->bits);
+    sdl_unsupported(name, what, at);
+  default:
+    return 0;
+  }
+  b->fix_alpha = b->bits == 32 && !compression;
+  if (compression && (compression != 3 || b->bits != 32 || header == 64)) {
+    snprintf(what, sizeof what, "BMP compression %lu with %u bits and a header of %lu bytes",
+             (unsigned long)compression, b->bits, (unsigned long)header);
+    sdl_unsupported(name, what, at);
+  }
+  if (compression) { /* the masks are in the header, or right after one of 40 bytes: the same place */
+    p = sdl_rw_bytes(rw, start + 54, header >= 56 ? 16 : 12, at);
+    if (!p)
+      return 0;
+    const uint32_t rm = sdl_le32(p), gm = sdl_le32(p + 4), bm = sdl_le32(p + 8), am = header >= 56 ? sdl_le32(p + 12) : 0;
+    b->f = sdl_format_of_masks(rm, gm, bm, am);
+    if (!b->f) {
+      snprintf(what, sizeof what, "a BMP file with the masks 0x%08x, 0x%08x, 0x%08x, 0x%08x", (unsigned)rm, (unsigned)gm,
+               (unsigned)bm, (unsigned)am);
+      sdl_unsupported(name, what, at);
+    }
+  }
+  if (w > SDL_SURFACE_MAX || h > SDL_SURFACE_MAX) {
+    snprintf(what, sizeof what, "a picture of %lldx%lld", (long long)w, (long long)h);
+    sdl_unsupported(name, what, at);
+  }
+  b->w = (int32_t)w;
+  b->h = (int32_t)h;
+  if (!b->ncolors || b->ncolors > SDL_COLORS_MAX)
+    b->ncolors = SDL_COLORS_MAX;
+  b->colors = start + 14 + header;
+  b->color_size = header == 12 ? 3 : 4;
+  b->used = ((uint64_t)w * b->bits + 7) / 8;
+  b->stride = (b->used + 3) & ~UINT64_C(3);
+  if (b->bits >= 8) /* SDL reads these rows whole, with their padding */
+    b->used = b->stride;
+  return 1;
+}
+
+/* The index of pixel x in a row of 1, 2, 4 or 8 bits a pixel, the first in the top bits. */
+static uint8_t sdl_bmp_index(const uint8_t *row, unsigned bits, int32_t x)
+{
+  const unsigned bit = (unsigned)x * bits;
+  return (uint8_t)(row[bit / 8] >> (8 - bits - bit % 8) & ((1u << bits) - 1));
+}
+
+/* Copies the file's colours into a new surface's palette; those past the file's end stay 255. */
+static void sdl_bmp_colors(const sdl_rwops *rw, const sdl_bmp *b, const sdl_surface *s, uint64_t at)
+{
+  uint8_t *c = c_ptr(s->colors, SDL_COLORS_MAX * 4, at);
+  for (uint32_t i = 0; i < b->ncolors; i++)
+    for (unsigned j = 0; j < 3; j++) { /* B, G, R */
+      const uint8_t *p = sdl_rw_bytes(rw, b->colors + (uint64_t)i * b->color_size + j, 1, at);
+      if (p)
+        c[4 * i + 2 - j] = *p;
+    }
+  g_st32(s->palette + SDL_P_NCOLORS, b->ncolors, at);
+}
+
+/* The surface of the BMP file at the stream's position, which then moves behind its last row; or 0, and it stays. All
+ * of the file is checked before the surface is made. */
+static uint64_t sdl_load_bmp(sdl_rwops *rw, const char *name, uint64_t at)
+{
+  sdl_bmp b;
+  if (!sdl_bmp_headers(rw, &b, name, at))
+    return 0;
+  const uint64_t all = (uint64_t)(b.h - 1) * b.stride + b.used;
+  const uint8_t *rows = sdl_rw_bytes(rw, b.rows, all, at);
+  if (!rows)
+    return 0;
+  const int indexed = b.f == &sdl_index8;
+  for (int32_t y = 0; indexed && y < b.h; y++)
+    for (int32_t x = 0; x < b.w; x++)
+      if (sdl_bmp_index(rows + (uint64_t)y * b.stride, b.bits, x) >= b.ncolors)
+        return 0;
+  const uint64_t a = sdl_new_surface(b.w, b.h, b.f, name, at);
+  const sdl_surface *s = sdl_get_surface(a, name, at);
+  uint8_t *px = c_ptr(s->pixels, (uint64_t)s->pitch * (uint64_t)s->h, at);
+  uint8_t alpha = 0;
+  if (indexed)
+    sdl_bmp_colors(rw, &b, s, at);
+  for (int32_t y = 0; y < b.h; y++) {
+    const uint8_t *p = rows + (uint64_t)y * b.stride;
+    uint8_t *d = px + (size_t)(b.down ? y : b.h - 1 - y) * s->pitch;
+    if (b.bits >= 8) {
+      memcpy(d, p, s->pitch);
+      for (int32_t x = 0; b.fix_alpha && x < b.w; x++)
+        alpha |= p[4 * (size_t)x + 3];
+    } else {
+      for (int32_t x = 0; x < b.w; x++)
+        d[x] = sdl_bmp_index(p, b.bits, x);
+    }
+  }
+  if (b.fix_alpha && !alpha)
+    for (size_t i = 3; i < (size_t)s->pitch * (size_t)b.h; i += 4)
+      px[i] = 255;
+  rw->pos = b.rows + (uint64_t)b.h * b.stride;
+  if (rw->pos > rw->size) /* the last row's padding is missing */
+    rw->pos = rw->size;
+  return a;
+}
+
+/* SDL_Surface *SDL_LoadBMP_RW(SDL_RWops *src, int freesrc): what the SDL_LoadBMP macro calls. */
+void rt_sdl_SDL_LoadBMP_RW(guest_cpu *cpu, uint64_t at)
+{
+  static const char name[] = "SDL_LoadBMP_RW";
+  const uint64_t src = cpu->x[0];
+  const int freesrc = (uint32_t)cpu->x[1] != 0;
+  cpu->x[0] = 0;
+  if (!src)
+    return;
+  const uint64_t a = sdl_load_bmp(sdl_get(src, SDL_K_RWOPS, name, at), name, at);
+  if (freesrc)
+    sdl_close(src, name, at);
+  cpu->x[0] = a;
+}
+
+/* ---- Sounds (039): WAV files */
+
+/* A chunk of a WAV file: where its bytes start, and how many it says it has. */
+typedef struct {
+  int found;
+  uint64_t pos;
+  uint32_t length;
+} sdl_wave_chunk;
+
+/* What a WAV file holds. */
+typedef struct {
+  uint32_t freq, format, channels;
+  unsigned bits;     /* a sample's, in the file */
+  uint32_t block;    /* the bytes of a frame */
+  uint64_t frames;   /* the whole ones in the file */
+  uint64_t data;     /* where the first starts */
+  uint64_t end;      /* where the stream is left */
+} sdl_wave;
+
+/* Finds the first "fmt " and "data" chunks of the WAV file at the stream's position; 0 without both, in this order. *end
+ * is where the stream is left after a load. */
+static int sdl_wave_chunks(const sdl_rwops *rw, sdl_wave_chunk *fmt, sdl_wave_chunk *data, uint64_t *end, uint64_t at)
+{
+  const uint64_t start = rw->pos;
+  uint32_t length = 0; /* the RIFF chunk's; 0: unknown */
+  uint64_t next;
+  const uint8_t *p = sdl_rw_bytes(rw, start, 4, at);
+  if (p && !memcmp(p, "WAVE", 4)) {
+    next = 4; /* from the stream's start, as SDL does */
+  } else {
+    p = sdl_rw_bytes(rw, start, 12, at);
+    if (!p || memcmp(p, "RIFF", 4) || memcmp(p + 8, "WAVE", 4))
+      return 0;
+    length = sdl_le32(p + 4);
+    next = start + 12;
+  }
+  const uint64_t riff_end = start + 8 + (length ? length : UINT32_MAX);
+  *fmt = *data = (sdl_wave_chunk){0, 0, 0};
+  for (unsigned tries = 0; next < riff_end; tries++) {
+    if (tries >= SDL_WAVE_CHUNKS)
+      return 0;
+    p = sdl_rw_bytes(rw, next, 8, at);
+    if (!p)
+      break;
+    const sdl_wave_chunk c = {1, next + 8, sdl_le32(p + 4)};
+    if (!memcmp(p, "fmt ", 4) && !fmt->found)
+      *fmt = c;
+    if (!memcmp(p, "data", 4) && !data->found)
+      *data = c;
+    if (fmt->found && data->found)
+      break;
+    next = c.pos + c.length + (c.length & 1);
+  }
+  if (!fmt->found || !data->found || fmt->pos > data->pos)
+    return 0;
+  *end = length ? riff_end : data->pos + data->length;
+  return 1;
+}
+
+/* Reads a WAV file's format, its checks in SDL's order; 0 when SDL does not load it. What the runtime does not support
+ * stops. */
+static int sdl_wave_open(const sdl_rwops *rw, sdl_wave *v, const char *name, uint64_t at)
+{
+  /* The end of the GUID that stands for a tag, after the tag's 2 bytes. */
+  static const uint8_t guid[14] = {0, 0, 0, 0, 0x10, 0, 0x80, 0, 0, 0xaa, 0, 0x38, 0x9b, 0x71};
+  sdl_wave_chunk fmt, data;
+  char what[64];
+  if (!sdl_wave_chunks(rw, &fmt, &data, &v->end, at) || fmt.length < 16)
+    return 0;
+  const uint8_t *p = sdl_rw_bytes(rw, fmt.pos, fmt.length, at);
+  if (!p)
+    return 0;
+  uint32_t tag = sdl_le16(p);
+  v->channels = sdl_le16(p + 2);
+  v->freq = sdl_le32(p + 4);
+  v->bits = sdl_le16(p + 14);
+  v->block = sdl_le16(p + 12);
+  if (tag == 0xfffe) {
+    if (fmt.length < 40 || sdl_le16(p + 16) < 22)
+      return 0;
+    tag = memcmp(p + 26, guid, sizeof guid) ? 0 : sdl_le16(p + 24);
+  }
+  if (v->channels < 1 || v->channels > 255 || v->freq < 1 || v->freq > INT32_MAX || !v->bits)
+    return 0;
+  if (tag == 2 || tag == 6 || tag == 7 || tag == 17) {
+    snprintf(what, sizeof what, "a WAV file with format tag %lu", (unsigned long)tag);
+    sdl_unsupported(name, what, at);
+  }
+  if (tag == 1 && v->bits == 8)
+    v->format = 0x0008;
+  else if (tag == 1 && v->bits == 16)
+    v->format = SDL_AUDIO_S16LSB;
+  else if (tag == 1 && (v->bits == 24 || v->bits == 32))
+    v->format = SDL_AUDIO_SIGNED | 32;
+  else if (tag == 3 && v->bits == 32)
+    v->format = SDL_AUDIO_SIGNED | SDL_AUDIO_FLOAT | 32;
+  else
+    return 0;
+  const uint32_t frame = v->channels * v->bits / 8;
+  if (!v->block)
+    v->block = 1;
+  if (v->block != frame) {
+    if (frame % v->block)
+      return 0;
+    snprintf(what, sizeof what, "a WAV file with a block size of %lu, not %lu,", (unsigned long)v->block,
+             (unsigned long)frame);
+    sdl_unsupported(name, what, at);
+  }
+  const uint64_t left = sdl_rw_left(rw, data.pos);
+  v->data = data.pos;
+  v->frames = (data.length < left ? data.length : left) / frame;
+  return 1;
+}
+
+/* SDL_AudioSpec *SDL_LoadWAV_RW(SDL_RWops *src, int freesrc, SDL_AudioSpec *spec, Uint8 **audio_buf, Uint32
+ * *audio_len): what the SDL_LoadWAV macro calls. The samples go to a block of the program's heap, 24 bits as 32. */
+void rt_sdl_SDL_LoadWAV_RW(guest_cpu *cpu, uint64_t at)
+{
+  static const char name[] = "SDL_LoadWAV_RW";
+  const uint64_t src = cpu->x[0], spec = cpu->x[2], buf = cpu->x[3], len = cpu->x[4];
+  const int freesrc = (uint32_t)cpu->x[1] != 0;
+  sdl_wave v;
+  cpu->x[0] = 0;
+  if (!src || !spec || !buf || !len)
+    return;
+  g_st64(buf, 0, at);
+  g_st32(len, 0, at);
+  sdl_rwops *rw = sdl_get(src, SDL_K_RWOPS, name, at);
+  if (sdl_wave_open(rw, &v, name, at)) {
+    const uint64_t bytes = v.frames * v.block, samples = bytes / 3;
+    const uint64_t size = v.bits == 24 ? samples * 4 : bytes;
+    if (size) {
+      const uint64_t a = sdl_program_alloc(size, name, at);
+      const uint8_t *p = sdl_rw_bytes(rw, v.data, bytes, at);
+      uint8_t *d = c_ptr(a, size, at);
+      if (v.bits == 24) {
+        for (uint64_t i = 0; i < samples; i++, p += 3, d += 4) {
+          d[0] = 0;
+          memcpy(d + 1, p, 3);
+        }
+      } else {
+        memcpy(d, p, (size_t)bytes);
+      }
+      g_st64(buf, a, at);
+      g_st32(len, (uint32_t)size, at);
+    }
+    memset(c_ptr(spec, SDL_AUDIO_SPEC_SIZE, at), 0, SDL_AUDIO_SPEC_SIZE);
+    g_st32(spec + SDL_A_FREQ, v.freq, at);
+    g_st16(spec + SDL_A_FORMAT, v.format, at);
+    g_st8(spec + SDL_A_CHANNELS, v.channels, at);
+    g_st8(spec + SDL_A_SILENCE, v.bits == 8 ? 0x80 : 0, at);
+    g_st16(spec + SDL_A_SAMPLES, 4096, at);
+    sdl_rw_seek(rw, (int64_t)v.end, 0);
+    cpu->x[0] = spec;
+  }
+  if (freesrc)
+    sdl_close(src, name, at);
+}
+
+/* void SDL_FreeWAV(Uint8 *audio_buf) */
+void rt_sdl_SDL_FreeWAV(guest_cpu *cpu, uint64_t at)
+{
+  rt_c_free(cpu, at);
 }

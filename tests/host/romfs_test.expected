@@ -1,0 +1,16 @@
+ok   an empty file
+ok   1 byte
+ok   1,000 bytes, in a folder
+ok   one read's size
+ok   one read's size and 1
+ok   several reads
+ok   the limit
+ok   the limit and 1: -1
+ok   far over the limit: -1
+ok   a missing file: 0
+ok   a missing folder: 0
+ok   another letter case: 0
+ok   a folder: 0
+ok   a file used as a folder: 0
+ok   another error (a link to itself): -1
+ok   nothing is left behind

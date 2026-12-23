@@ -14,8 +14,8 @@ faster: switch cases only where control can enter, guest registers and flags in 
 SIMD forms; ticket 031 added threads, atomics and thread-local storage for C library programs (see "Threads (031)").
 Ticket 034 added SDL2 programs' video and render calls, by symbol (see "SDL2 video and render (034)"), ticket 035 the
 rest of the ordinary 2D renderer calls (see "SDL2 render part 2 (035)"), ticket 036 surfaces (see "SDL2 surfaces
-(036)"), ticket 037 events, controllers and time (see "SDL2 events, controllers and timers (037)"), and ticket 038
-audio (see "SDL2 audio (038)").
+(036)"), ticket 037 events, controllers and time (see "SDL2 events, controllers and timers (037)"), ticket 038
+audio (see "SDL2 audio (038)"), and ticket 039 files, pictures and sounds (see "SDL2 files and images (039)").
 It handles
 only the `write` and `exit` system calls. N64Recomp and XenonRecomp are the models (decision D7 in `docs/plan.md`).
 The tool uses only Python 3's standard library, so nothing is vendored and `docs/third-party.md` has no row for it.
@@ -702,7 +702,7 @@ Since ticket 025 the pad script and `appletMainLoop`'s result come from the runt
 `consoleUpdate` and `consoleExit` call hooks that do nothing by default (see "Host hooks (025)").
 
 `python3 translator/recomp.py --nx-list` prints the list; it must equal the lines below. Ticket 026 added the six
-framebuffer functions at its end (see "Framebuffer (026)").
+framebuffer functions (see "Framebuffer (026)"), and ticket 039 the last two (see "SDL2 files and images (039)").
 
 <!-- nx-list -->
 ```
@@ -719,6 +719,8 @@ framebufferMakeLinear
 framebufferBegin
 framebufferEnd
 framebufferClose
+romfsMountSelf
+romfsUnmount
 ```
 <!-- /nx-list -->
 
@@ -747,8 +749,8 @@ Ticket 025 runs the hello world on the PS3 (`apps/nxhello`, see [nxhello.md](nxh
 Unless `RT_NX_HOST_HOOKS` is defined, `nx.c` defines the defaults, so 024's `switch-host` test is unchanged. A
 program that defines `RT_NX_HOST_HOOKS` before including `runtime.c` defines the four hooks itself
 (`apps/nxhello/source/guest.c` and `main.c`). Since 037 `rt_nx_host_running` also tells SDL2 programs to quit, and SDL's
-pads, clock and (038) sound device have hooks of their own (see "SDL2 events, controllers and timers (037)", "Host
-hooks").
+pads, clock, (038) sound device and (039) files have hooks of their own (see "SDL2 events, controllers and timers
+(037)", "Host hooks").
 
 **The output hook.** `rt_out_hook`, a function pointer `void (*)(const unsigned char *bytes, size_t len)` defined in
 `runtime.c`, is NULL by default, which changes nothing. When it is set, every byte the runtime writes for the
@@ -1371,6 +1373,37 @@ SDL_GetQueuedAudioSize
 SDL_ClearQueuedAudio
 SDL_MixAudio
 SDL_MixAudioFormat
+SDL_RWFromFile
+SDL_RWFromMem
+SDL_RWFromConstMem
+SDL_RWsize
+SDL_RWseek
+SDL_RWtell
+SDL_RWread
+SDL_RWwrite
+SDL_RWclose
+SDL_ReadU8
+SDL_ReadLE16
+SDL_ReadLE32
+SDL_ReadLE64
+SDL_ReadBE16
+SDL_ReadBE32
+SDL_ReadBE64
+SDL_LoadFile
+SDL_LoadFile_RW
+SDL_malloc
+SDL_calloc
+SDL_realloc
+SDL_free
+SDL_GetBasePath
+SDL_GetPrefPath
+SDL_LoadBMP_RW
+SDL_ConvertSurface
+SDL_ConvertSurfaceFormat
+SDL_GetRGB
+SDL_GetRGBA
+SDL_LoadWAV_RW
+SDL_FreeWAV
 ```
 <!-- /sdl-list -->
 
@@ -1379,8 +1412,8 @@ renderers `SDL_CreateRenderer` and `SDL_DestroyRenderer`; textures `SDL_CreateTe
 `SDL_UpdateTexture`, `SDL_LockTexture`, `SDL_UnlockTexture`, `SDL_SetTextureBlendMode` and `SDL_SetTextureAlphaMod`;
 drawing `SDL_SetRenderDrawColor`, `SDL_SetRenderDrawBlendMode`, `SDL_RenderClear`, `SDL_RenderFillRect`,
 `SDL_RenderFillRects`, `SDL_RenderCopy` and `SDL_RenderPresent`. The 15 after them are in "SDL2 render part 2 (035)",
-the next 14 in "SDL2 surfaces (036)", the next 37 in "SDL2 events, controllers and timers (037)" and the last 22 in
-"SDL2 audio (038)", which also extend some of the rules below.
+the next 14 in "SDL2 surfaces (036)", the next 37 in "SDL2 events, controllers and timers (037)", the next 22 in
+"SDL2 audio (038)" and the last 31 in "SDL2 files and images (039)", which also extend some of the rules below.
 
 **Arguments.** The caller leaves the register bits above a parameter's C type undefined (GCC passes
 `SDL_SetRenderDrawColor(r, f, 2 * f, 3 * f, 255)` with 357 in `w3` and `0xffffffff` in `w4`), so each argument is
@@ -1399,8 +1432,9 @@ wrong-kind or destroyed handle stops the program with `recomp: SDL_<name>: 0x<ad
 `SDL_Quit` destroys everything left except surfaces.
 
 **What each wrapper accepts.** Anything else stops with `recomp: SDL_<name>: <what> is not supported (call at
-0x<addr>)` (exit 3), never a silent wrong picture. No supported call but the audio ones (038) fails, so every other
-supported call returns 0 (or a handle), and `SDL_GetError` returns an empty guest string.
+0x<addr>)` (exit 3), never a silent wrong picture. No supported call but the audio ones (038), the file ones (039) and
+`SDL_SetColorKey` with an index (039) fails, so every other supported call returns 0 (or a handle), and `SDL_GetError`
+returns an empty guest string.
 - `SDL_Init(flags)`: every subsystem since 038 (034 had `SDL_INIT_VIDEO` and `_EVENTS`, 037 added `_TIMER`,
   `_JOYSTICK` and `_GAMECONTROLLER`), and `_NOPARACHUTE`, which is ignored. `SDL_Quit()`.
 - `SDL_CreateWindow(title, x, y, w, h, flags)`: one window at a time, 1280x720 only, after `SDL_Init(SDL_INIT_VIDEO)`.
@@ -1454,10 +1488,11 @@ matched bit for bit):
   memory on the little-endian guest, `ARGB8888` is B, G, R, A. Each texture keeps its converted copy in host memory,
   freed on destroy; a streaming texture's guest buffer goes back to the guest heap then.
 
-**Limits.** One window, 1280x720 only, one renderer, four pixel formats, two blend modes. Not supported: what "SDL2
+**Limits.** One window, 1280x720 only, one renderer, four pixel formats (and two more in surfaces loaded from a file,
+039), two blend modes. Not supported: what "SDL2
 render part 2 (035)" and "SDL2 surfaces (036)" list.
 Events, game controllers and time are in "SDL2 events, controllers and timers (037)" and audio in "SDL2 audio (038)";
-files come in a later ticket.
+files, pictures and sounds in "SDL2 files and images (039)".
 
 **Library data.** `--nx-map` keeps every library input section except code (023's rule), so SDL's, Mesa's, newlib's
 and libstdc++'s data sections (tables, strings) are copied into the generated C: about 3.1 MB of C for a `main` of a
@@ -1570,10 +1605,11 @@ pictures.
 
 ## SDL2 surfaces (036)
 
-Ticket 036 adds 32-bit `SDL_Surface`s: pictures in guest memory that the program makes, reads and writes directly,
+Ticket 036 adds 32-bit `SDL_Surface`s (039 added two formats, for pictures loaded from a file): pictures in guest memory that the program makes, reads and writes directly,
 fills, blits and turns into textures. The wrappers are in the same `translator/runtime/sdl.c`, and the rules of 034 and
 035 stay: masked arguments, and a stop with a message for anything unsupported or invalid, a NULL surface included
-unless a rule below says otherwise. Functions that return an `int` return 0. The 14 functions:
+unless a rule below says otherwise. Functions that return an `int` return 0 (but see 039's INDEX8 rule for
+`SDL_SetColorKey`). The 14 functions:
 - surfaces: `SDL_CreateRGBSurface`, `SDL_CreateRGBSurfaceWithFormat`, `SDL_FreeSurface`, `SDL_LockSurface`,
   `SDL_UnlockSurface`;
 - colours and fills: `SDL_MapRGB`, `SDL_MapRGBA`, `SDL_FillRect`;
@@ -1581,7 +1617,8 @@ unless a rule below says otherwise. Functions that return an `int` return 0. The
   `SDL_SetSurfaceAlphaMod`, `SDL_SetSurfaceColorMod`;
 - textures: `SDL_CreateTextureFromSurface`.
 
-**Formats.** Four, all 4 bytes a pixel:
+**Formats.** Four that a program can ask for, all 4 bytes a pixel ("SDL2 files and images (039)", "Two more surface
+formats", has the others, BGR24 and INDEX8, and what differs for them):
 
 | Format | Value | Bytes in guest memory |
 |---|---|---|
@@ -1599,11 +1636,11 @@ unless a rule below says otherwise. Functions that return an `int` return 0. The
 guest memory with libSDL2.a's layout. Offsets in bytes:
 - `SDL_Surface` (96): `flags` 0, `format` 8, `w` 16, `h` 20, `pitch` 24, `pixels` 32, `userdata` 40, `locked` 48,
   `list_blitmap` 56, `clip_rect` 64, `map` 80, `refcount` 88. A new one has `flags` 8 (`SDL_SIMD_ALIGNED`, as on a
-  Switch) with pixels and 0 without, so `SDL_MUSTLOCK` is false; `pitch` is `w * 4`, `clip_rect` the whole surface,
+  Switch) with pixels and 0 without, so `SDL_MUSTLOCK` is false; `pitch` is `w * 4` (`w * bytes` rounded up to 4 for 039's formats), `clip_rect` the whole surface,
   `refcount` 1, and everything not named here 0.
-- `SDL_PixelFormat` (56): `format` 0, `palette` 8, `BitsPerPixel` 16, `BytesPerPixel` 17, the R, G, B and A masks 20 to
+- `SDL_PixelFormat` (56): `format` 0, `palette` 8 (0, but for INDEX8), `BitsPerPixel` 16, `BytesPerPixel` 17, the R, G, B and A masks 20 to
   32, losses 36 to 39 and shifts 40 to 43, `refcount` 44, `next` 48. There is one block per format, made with its first
-  surface and never freed. For the X formats `Amask` and `Ashift` are 0 and `Aloss` 8. `refcount` is the number of live
+  surface and never freed (039's INDEX8 surfaces have one each, freed with them). For the X formats `Amask` and `Ashift` are 0 and `Aloss` 8. `refcount` is the number of live
   surfaces with that format.
 - The runtime keeps its own record of a surface's format, size and pixel address. Every call on a surface stops if the
   program changed `format`, `w`, `h`, `pitch`, `pixels` or `clip_rect`. `userdata` is the program's.
@@ -1677,9 +1714,9 @@ sometimes copies the source's, keeps the destination's or leaves 255); `map` in 
 `BLEND` blit from XRGB8888 to ARGB8888, or from XBGR8888 to ABGR8888, with an alpha mod below 255, no colour mod and no
 key blends the destination's alpha like any other, where SDL sets it to 255.
 
-**Not supported:** `SDL_LoadBMP` and `SDL_RWops`, `SDL_BlitScaled`, `SDL_ConvertSurface` and its variants,
-`SDL_SetClipRect`, the surface getters, `SDL_CreateRGBSurfaceFrom`, palettes, any depth but 32, RLE, other blend modes,
-SDL_image and SDL_ttf.
+**Not supported:** `SDL_BlitScaled`, `SDL_SetClipRect`, the surface getters, `SDL_CreateRGBSurfaceFrom`, the palette
+functions, making a surface of any depth but 32, RLE, other blend modes, SDL_image and SDL_ttf. `SDL_LoadBMP`, `SDL_RWops`
+and `SDL_ConvertSurface` came with 039.
 
 **Tests.** `tests/switch/sdlsurface` is an SDL2 program written for this project that calls all 14.
 `tests/switch-host/xlat_sdlsurface` and `tests/switch-ps3-emulator/sdlsurface_frames` run its 120 frames and print the
@@ -1810,7 +1847,7 @@ Guide and every other button or axis read 0.
   no controller event either.
 - The update inside `SDL_GameControllerOpen` comes before the controller counts as open.
 
-**Host hooks.** Two more groups of 025's kind (038 added the third), declared in `guest.h`, each with its own define, so
+**Host hooks.** Two more groups of 025's kind (038 added the third and 039 the fourth), declared in `guest.h`, each with its own define, so
 that programs written before still link:
 
 | Define | Hook | Default (the lanes) |
@@ -1822,6 +1859,7 @@ that programs written before still link:
 | `RT_SDL_HOST_AUDIO` | `uint32_t rt_sdl_host_audio_wanted(void)`: how many frames to write now; the runtime writes them all before it asks again | what keeps the simulated device 3,584 frames ahead |
 | `RT_SDL_HOST_AUDIO` | `void rt_sdl_host_audio_write(const int16_t *lr, uint32_t frames)`: left, right, in the host's byte order, at most 256 frames a call | throws them away |
 | `RT_SDL_HOST_AUDIO` | `void rt_sdl_host_audio_close(void)` | nothing |
+| `RT_SDL_HOST_FILES` | `int rt_sdl_host_file(const char *path, uint8_t **data, uint32_t *size)`: the bytes of a file of `romfs:/` (039, "Host hook") | 0: no files |
 
 - The runtime makes buttons 16 to 23 from the axes (at least 16384 from the centre: this project's choice), masks other
   bits, and limits axes to -32767.
@@ -1986,7 +2024,7 @@ PS3 a real audio port is behind the hooks (see [sdlrender.md](sdlrender.md), "So
 - A stop where SDL goes on: 3 to 8 channels, a freq or a block size outside the limits, a full guest heap or no memory for
   the queue (errors in SDL), and a close inside the callback.
 
-**Not supported:** `SDL_LoadWAV_RW` and `SDL_FreeWAV`, `SDL_AudioCVT`, `SDL_AudioStream`, recording and
+**Not supported:** `SDL_AudioCVT`, `SDL_AudioStream`, recording and
 `SDL_DequeueAudio`, `SDL_GetAudioDeviceSpec`, `SDL_GetDefaultAudioInfo`, `SDL_AudioInit`, `SDL_AudioQuit`, `SDL_mixer`. Audio
 calls from two threads are not locked.
 
@@ -1997,6 +2035,186 @@ both print the same lines, an `audio` line at each close, and the hashes at 034'
 `tests/host/sdl_audio_test.c` checks values worked out by hand from the rules above, with a device of its own, and each
 stop in a child process; `tests/host/sdl_input_test.c` checks the default device. `tests/host/sdl_audioblocks_test.c` checks
 the PS3 port's block arithmetic with a simulated reader. `tests/big-endian` runs all three too.
+
+## SDL2 files and images (039)
+
+Ticket 039 lets SDL2 programs load their own pictures (BMP), sounds (WAV) and data files with SDL's functions, from the
+program's `romfs:/`. The wrappers are in the same `translator/runtime/sdl.c`, two of them in `nx.c`, and the rules of 034 to
+038 stay. The behaviour was read from devkitPro's `libSDL2.a` (2.28.5) and `libnx.a`. The 31 SDL functions:
+- streams: `SDL_RWFromFile`, `SDL_RWFromMem`, `SDL_RWFromConstMem`, `SDL_RWsize`, `SDL_RWseek`, `SDL_RWtell`, `SDL_RWread`,
+  `SDL_RWwrite`, `SDL_RWclose`;
+- numbers: `SDL_ReadU8`, `SDL_ReadLE16`, `SDL_ReadLE32`, `SDL_ReadLE64`, `SDL_ReadBE16`, `SDL_ReadBE32`, `SDL_ReadBE64`;
+- whole files: `SDL_LoadFile`, `SDL_LoadFile_RW`;
+- memory: `SDL_malloc`, `SDL_calloc`, `SDL_realloc`, `SDL_free`;
+- paths: `SDL_GetBasePath`, `SDL_GetPrefPath`;
+- pictures: `SDL_LoadBMP_RW` (what the `SDL_LoadBMP` macro calls), `SDL_ConvertSurface`, `SDL_ConvertSurfaceFormat`,
+  `SDL_GetRGB`, `SDL_GetRGBA`;
+- sounds: `SDL_LoadWAV_RW` (what the `SDL_LoadWAV` macro calls), `SDL_FreeWAV`.
+
+And 2 libnx functions, `romfsMountSelf` and `romfsUnmount`, which libnx's inline `romfsInit` and `romfsExit` call.
+
+**A program's `romfs:/` is a folder named `romfs` next to the PS3 program** (decision D26), inside the package's `USRDIR`. On a
+Switch the files are appended to the NRO; they are not in the ELF, so whoever builds the package supplies the folder. A
+file is read whole into host memory when it is opened, so every seek and read after that is the same code on every lane.
+The cost is memory: a file may have at most 64 MiB, and it is held until its stream is closed. While it is
+read, up to one and a half times the block it ends in is needed.
+
+**Errors.** A missing or damaged file is normal, so these calls fail as SDL's do (NULL, 0 or -1). `SDL_GetError` stays empty.
+What SDL can do and this runtime cannot stops with a message.
+
+**Paths, `SDL_RWFromFile(file, mode)`.**
+- NULL if either is NULL or empty, or if the mode does not start with `r`, `w` or `a`.
+- A path that starts with `romfs:`, while it is mounted. A mode that starts with `w` or `a`, or has a `+` anywhere, gives
+  NULL: romfs is read-only. Other characters after the first are ignored, as newlib does: `rw` reads. After the first colon
+  one `/` is skipped if there is one, and the rest is split at `/`:
+  - an empty part gives NULL, so a doubled slash or one at the end does;
+  - the last part is the file's name; `.` or `..` there gives NULL;
+  - in the parts before it, `.` is dropped, and `..` drops the part before it, or nothing at the root.
+
+  The host is asked for the parts joined with `/`. A folder or a missing file gives NULL. A joined path over 255 bytes
+  stops. Letter case counts, on the Switch and on the PS3's disk. **Deviation:** a folder that is named and left again by
+  `..` is not checked: `none/../a.bmp` opens.
+- `romfs:` while it is not mounted gives NULL. Every other path is a file that is not there: NULL for a mode that starts with
+  `r`; one that starts with `w` or `a` stops (`writing files`). **Deviation:** a file the author ships beside the NRO or on
+  the SD card is reported as missing. **Move such files into `romfs:/`.**
+- `romfsMountSelf(name)`: `romfs` only, another name stops. It gives 0, and adds 1 to a count. `romfsUnmount("romfs")` gives
+  `0x1359` (libnx's "not found") if the count is 0. Else it takes 1 off, gives 0, and `romfs:` is not mounted until the next
+  `romfsMountSelf`, whatever the count. Another name gives `0x1359`. **Deviations:** open streams stay usable, a program with no
+  files still gets 0, and there is no limit of 32 mounts.
+
+**Streams.** A stream is a handle like 034's, of the kind `rwops`, with a 72-byte guest block: `type`, at 40, is 2 for a file, 4
+for `SDL_RWFromMem` and 5 for `SDL_RWFromConstMem`; all else is 0. **Deviation:** its function pointers cannot be called. A
+NULL, closed or wrong handle stops. `SDL_Quit` leaves streams alone.
+- `SDL_RWFromMem(mem, size)` and `SDL_RWFromConstMem`: NULL if `mem` is NULL or `size` (an `int`) is 0 or less. The bytes
+  stay the program's: reads see its later changes.
+- `SDL_RWread(rw, ptr, size, n)`, in 64 bits: 0 if `size` or `n` is 0, or if `size * n` does not fit. It copies
+  `min(size * n, bytes left)` bytes, moves on by as many, and returns the whole items among them.
+- `SDL_RWwrite`: 0 for a file and for const memory. For memory: `n` items, or as many whole ones as fit; it copies them, moves
+  on and returns the number. A `size` of 0 returns `n`.
+- `SDL_RWseek(rw, offset, whence)`: 0 from the start, 1 from the position, 2 from the end; another gives -1. In memory the
+  position is limited to 0 and the size. In a file a position below 0 (or beyond 63 bits) gives -1 and moves nothing; one
+  past the end is kept, and reads there give 0. It returns the position.
+- `SDL_RWtell` is `SDL_RWseek(rw, 0, 1)`. `SDL_RWsize` is the size. `SDL_RWclose` ends the handle and returns 0.
+- `SDL_ReadU8` to `SDL_ReadBE64` read their bytes at once; bytes that are missing count as 0. The result is zero-extended.
+
+**Whole files.** `SDL_LoadFile_RW(src, datasize, freesrc)` gives NULL if `src` is NULL. Else it reads from the position to the end
+into a block of the program's heap, puts a 0 byte after it, stores the length (a `size_t`) if `datasize` is not NULL, and
+closes `src` if `freesrc` is not 0. `SDL_LoadFile(file, datasize)` opens with `rb` and closes. **A full heap stops, with the
+number of bytes in the message** (deviation: SDL gives NULL): the largest block is 16 MiB, and a game would silently lose
+its music.
+
+**Memory.** The four are 023's `malloc`, `calloc`, `realloc` and `free`, with SDL's sizes: `SDL_malloc(0)` asks for 1 byte,
+`SDL_calloc` with either 0 for 1 by 1, `SDL_realloc(NULL, 0)` for 1. Blocks from any of these, `SDL_LoadFile` and
+`SDL_LoadWAV_RW` may be freed by any of them, or by `free`. `SDL_FreeWAV` is `SDL_free`. `SDL_GetBasePath` and
+`SDL_GetPrefPath` give NULL, as on a Switch.
+
+**Two more surface formats,** made only by `SDL_LoadBMP_RW`: `SDL_CreateTexture` and `SDL_CreateRGBSurfaceWithFormat` still
+stop for both.
+
+| Format | Value | Bytes a pixel | Struct |
+|---|---|---|---|
+| `SDL_PIXELFORMAT_BGR24` | `0x17401803` | 3: B, G, R | bits 24, bytes 3, masks and shifts as XRGB8888, `Aloss` 8; one block for the format, as in 036 |
+| `SDL_PIXELFORMAT_INDEX8` | `0x13000801` | 1: a palette index | bits 8, bytes 1, masks and shifts 0, losses 8; its own block for each surface, `refcount` 1 |
+
+- `pitch` is `w * bytes` rounded up to 4. Everything 036 says about surfaces holds with this pitch.
+- An `INDEX8` surface's format has a `palette` (offset 8), an `SDL_Palette` of 24 bytes: `ncolors` 0, `colors` 8, `version` 16
+  (1), `refcount` 20 (1). `colors` is a block of 256 `SDL_Color`s (R, G, B, A bytes), all 255 at first. The runtime reads
+  the palette from guest memory at each call, so what the program writes there counts. Every call that reads the colours
+  stops if one below `ncolors` has an A other than 255 (`the palette's alpha`): SDL may make such colours transparent. The
+  palette, its colours and the format block are the runtime's, freed with the surface. Every call on the surface stops if
+  the program changed `palette` or `colors`, or set `ncolors` outside 1 to 256.
+- A pixel whose index is at or above `ncolors` stops `SDL_UpperBlit`, `SDL_CreateTextureFromSurface` and the conversions; in a
+  conversion, so does a colour key there.
+- Neither format has alpha: pixels read as alpha 255, and the blend mode starts as `NONE`.
+- `SDL_FillRect` writes the low 3 bytes, or the low byte, of the colour.
+- `SDL_MapRGB` and `SDL_MapRGBA`: BGR24 as XRGB8888. INDEX8: the first entry with the smallest sum of squared differences in R,
+  G, B and A, where every entry's A is 255.
+- Colour key: BGR24 compares the pixel's 24 bits with the whole key; INDEX8 compares the index. `SDL_SetColorKey` with an
+  INDEX8 key at or above `ncolors` returns -1 and changes nothing, whatever the flag.
+- `SDL_UpperBlit`: both may be a source, for any destination but INDEX8. BGR24 may be a destination: its alpha reads as 255 and
+  is not written. An INDEX8 destination stops.
+- `SDL_CreateTextureFromSurface`: the texture is `XRGB8888`, or `ARGB8888` with a colour key; pixels that match the key (by
+  index in INDEX8, by R, G and B in BGR24) get alpha 0 and keep their colour. The rest is as in 036.
+- `SDL_GetRGB(pixel, format, &r, &g, &b)` and `SDL_GetRGBA`, for all six formats: the bytes at the shifts; alpha 255 without
+  one. INDEX8: the entry, with alpha 255; 0, 0, 0 (and 0) for an index at or above `ncolors`.
+
+**`SDL_ConvertSurface(src, format, flags)`** and **`SDL_ConvertSurfaceFormat(src, format, flags)`** make a new surface of the same
+size in one of the four 32-bit formats; another stops. The flags are ignored. NULL for a NULL `src` or format.
+- A format pointer, here and in `SDL_GetRGB` and `SDL_GetRGBA`, must be the `format` of a live surface or one of the shared
+  blocks; an INDEX8 format whose surface was freed stops.
+- Pixels are copied without mods, key or blending; without a source alpha it is 255; an X byte is 0. A locked source is
+  accepted. The mods are copied. `userdata` is 0.
+- With a key, to a format with alpha: matching pixels get alpha 0 and keep their colour, and the new surface has no key.
+  Matching is by index for INDEX8, by R, G and B otherwise.
+- With a key, to an X format: the new surface has a key, the converted colour.
+- The blend mode is `BLEND` if the new format has alpha and either the source has it or there was a key; also if the alpha
+  mod is not 255; else `NONE`.
+
+**`SDL_LoadBMP_RW(src, freesrc)`.** The file starts at the stream's position. NULL for a NULL `src`, a file that does not start
+with `BM`, a header that ends early, a header size below 40 other than 12, a width of 0 or less, or a height of 0.
+- Header size 12: 16-bit width, height and bits. Else 32-bit width and height (below 0: rows from the top down), bits,
+  compression and number of colours used. Rows otherwise go from the bottom up. The number of planes is ignored.
+- Compression 0: 1, 2, 4 and 8 bits give INDEX8; 24 BGR24; 32 `ARGB8888`, and if every pixel's alpha is 0 all become 255;
+  15 and 16 stop. Any other count gives NULL, whatever the compression.
+- Compression 3 with 32 bits: the red, green and blue masks after a 40-byte header, or in a header of 52 or more, and alpha
+  in one of 56 or more (else 0), must be one of the four 32-bit formats'; pixels are kept as they are. Any other mask or
+  compression stops.
+- Colours, for INDEX8, right after the header: B, G, R and one ignored byte (no such byte with header size 12). The number
+  is the header's; 0 or over 256 is 256 (also for fewer bits, as SDL does). It becomes `ncolors`. Colours past the file's
+  end stay 255.
+- Pixels, at the offset the file header gives, in rows padded to 4 bytes; 1, 2 and 4 bits are taken from the top of each
+  byte. A row that ends early gives NULL; for 1, 2 and 4 bits the last padding may be missing. An index at or above the
+  number of colours gives NULL.
+- The checks come in this order: `BM`, header size, a header that ends early, width and height (in 64 bits), then bits,
+  compression and masks, then 036's limit of 16384 a side, then the rows. The first that fails decides, and the surface is
+  only made after all of them: a damaged file never asks for memory. A picture that fits no heap block stops, as 036's
+  surfaces do.
+- For 8, 24 and 32 bits the padding bytes are copied into the surface's. On success the stream stays after the last row
+  read, with its padding. On failure it goes back to where it was. In every case it is closed if `freesrc` is not 0.
+- **Deviations:** NULL for a header that ends early even if the pixel offset points into it, and for 12-bit files; a 64-byte
+  header with compression 3 stops.
+
+**`SDL_LoadWAV_RW(src, freesrc, spec, audio_buf, audio_len)`** returns `spec`, or NULL. NULL without closing `src` if any pointer
+is NULL. First `*audio_buf` is NULL and `*audio_len` 0.
+- `RIFF`, a length, `WAVE`, then chunks; a chunk of odd length has a padding byte. Also a file that starts with `WAVE` and
+  no `RIFF`: its first chunk is at byte 4 of the stream, right after those letters, even if the stream did not start at 0;
+  its length is unknown. A RIFF length of 0 also means unknown.
+- The RIFF end is `start + 8 + length`; unknown, `start + 8 + 0xffffffff`. Another chunk is read only while the end of the
+  last one, padding byte included, is below it (the first is at `start + 12`). A chunk that starts below it is used even
+  if it goes past it. The search also ends at the file's end, or once `fmt ` and `data` are found; it uses the first of
+  each. `fmt ` after `data`, or a missing one, gives NULL. So does a 10,001st try.
+- The checks come in this order: chunks, `fmt ` size, channels, rate, bits of 0, then the tag, then bits and block size. The
+  first that fails decides; a stop is only reached when all before it pass. On NULL, `spec` is not written.
+- `fmt `, at least 16 bytes: tag, channels (1 to 255), rate (1 to 2^31 - 1), byte rate (ignored), block size, bits. Tag
+  0xFFFE (at least 40 bytes, extra size 22 or more) takes the tag from its GUID, `<tag> 0000 0010 8000 00AA00389B71`.
+- Tag 1 with 8, 16, 24 or 32 bits, or tag 3 with 32. Tags 2, 6, 7 and 17 (ADPCM, A-law, mu-law) stop. Any other tag or
+  bits gives NULL. A block size of 0 counts as 1. It must then be `channels * bits / 8`; another stops if it divides that,
+  and gives NULL otherwise.
+- The sound is the data chunk's bytes that are in the file, whole blocks only, in a block of the program's heap: 24 bits
+  become 32, with 0 in the low byte. With no whole block it is NULL and 0, and the call still succeeds. The size asked for
+  comes from the bytes in the file, never from a length it claims (**deviation:** SDL asks for the claimed length, and can
+  fail). A full heap stops, as for `SDL_LoadFile`.
+- `spec`, 32 bytes, all 0 but freq, format (`AUDIO_U8`, `AUDIO_S16LSB`, `AUDIO_S32LSB`, `AUDIO_F32LSB`), channels, silence (0x80
+  for `AUDIO_U8`) and samples (4096). `size` stays 0, as in SDL.
+- `src` is closed if `freesrc` is not 0. If not, it is left at the end the RIFF length gives, or after the data chunk if that is
+  unknown; after a failure its position is not defined (**deviation**).
+
+**Host hook** (`guest.h`), one define, `RT_SDL_HOST_FILES`: `int rt_sdl_host_file(const char *path, uint8_t **data, uint32_t
+*size)`. `path` is the joined path, such as `img/a.bmp`. It returns 1, with a `malloc`ed block (never NULL) of `*size` bytes in
+`*data`, which the runtime frees; 0 when there is no such file; or -1 when it is there but cannot be read, or is over
+64 MiB: then the runtime stops, with the path in the message. The default returns 0. `apps/sdlrender/source/romfs.h` reads
+a folder on the PS3 and in the lanes ([sdlrender.md](sdlrender.md), "Files").
+
+**Not supported:** writing files, `sdmc:/`, saved games, the C library's `fopen` family and `chdir`; `SDL_AllocRW` and streams the
+program makes itself, `SDL_RWFromFP`, the `SDL_Write*` helpers, `SDL_SaveBMP`; RLE and 16-bit BMP files; ADPCM, A-law and
+mu-law WAV files; the palette functions; SDL_image, SDL_ttf and SDL_mixer.
+
+**Tests.** `tests/switch/sdlfiles` is an SDL2 program written for this project that calls all 33; `assets.py` beside it makes its
+files. `tests/switch-host/xlat_sdlfiles` and `tests/switch-ps3-emulator/sdlfiles_frames` run it for 120 frames and print the
+same lines: each picture's size, format and hash, each sound's spec and hash, a text, what missing and damaged files give,
+an `audio` line and the hashes at 034's checkpoints. `tests/host/sdl_files_test.c` checks values worked out by hand from the
+rules above, on files it makes byte by byte, and each stop, with its message, in a child process;
+`tests/big-endian/sdl_files_test.c` includes it. `tests/host/romfs_test.c` checks `romfs.h` on real files.
 
 ## System calls
 

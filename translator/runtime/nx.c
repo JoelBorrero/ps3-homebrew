@@ -15,7 +15,10 @@
  * Ticket 026 adds the framebuffer functions switch-breakout calls (docs/translator.md, "Framebuffer (026)"): one
  * linear 1280x720 RGBA8888 buffer in guest memory, handed to a fifth host hook, rt_nx_host_framebuffer, at each
  * framebufferEnd. Its default (does nothing) is defined here unless RT_NX_HOST_FRAMEBUFFER is defined, apart from
- * the other four, so a program that defines only those four (apps/nxhello) still links. */
+ * the other four, so a program that defines only those four (apps/nxhello) still links.
+ *
+ * Ticket 039 adds romfsMountSelf and romfsUnmount, which libnx's inline romfsInit and romfsExit call. The program's
+ * files are read only through SDL (sdl.c, SDL_RWFromFile), from the host hook rt_sdl_host_file. */
 
 /* libnx 4.12.0's PadState (switch/runtime/pad.h): 56 bytes, buttons_cur at 0x10 and buttons_old at 0x18. */
 #define NX_PAD_STATE_SIZE 0x38
@@ -238,4 +241,43 @@ void rt_nx_framebufferClose(guest_cpu *cpu, uint64_t at)
     c_release(nx_fb_buf, c_block(nx_fb_buf), at);
   nx_fb_buf = 0;
   nx_fb = 0;
+}
+
+/* ---- romfs:/ (039; docs/translator.md, "SDL2 files and images (039)") */
+
+#define NX_ROMFS_NOT_FOUND 0x1359u /* libnx's "not found" */
+
+static uint64_t nx_romfs_mounts; /* the mounts not unmounted yet */
+static int nx_romfs_mounted;     /* whether romfs: can be opened */
+
+/* Whether the guest string at name is "romfs". */
+static int nx_is_romfs(uint64_t name, uint64_t at)
+{
+  return c_strnlen(name, 6, at) == 5 && memcmp(c_str(name), "romfs", 5) == 0;
+}
+
+/* Result romfsMountSelf(const char *name): "romfs" only. Returns 0, also for a program without files. */
+void rt_nx_romfsMountSelf(guest_cpu *cpu, uint64_t at)
+{
+  if (!nx_is_romfs(cpu->x[0], at)) {
+    fprintf(stderr, "recomp: romfsMountSelf of a name other than romfs at 0x%llx is not supported\n",
+            (unsigned long long)at);
+    rt_fatal();
+  }
+  nx_romfs_mounts++;
+  nx_romfs_mounted = 1;
+  cpu->x[0] = 0;
+}
+
+/* Result romfsUnmount(const char *name): one unmount ends romfs: whatever the number of mounts, as in libnx, where every
+ * mount replaces the device of that name. */
+void rt_nx_romfsUnmount(guest_cpu *cpu, uint64_t at)
+{
+  if (!nx_is_romfs(cpu->x[0], at) || !nx_romfs_mounts) {
+    cpu->x[0] = NX_ROMFS_NOT_FOUND;
+    return;
+  }
+  nx_romfs_mounts--;
+  nx_romfs_mounted = 0;
+  cpu->x[0] = 0;
 }

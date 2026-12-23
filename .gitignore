@@ -9,6 +9,8 @@ build/
 *.pkg
 *.pup
 *.PUP
+# apps/sdlrender's files of the Switch program, copied next to the .self
+/apps/sdlrender/romfs/
 # Switch binaries and images
 *.nro
 *.nacp

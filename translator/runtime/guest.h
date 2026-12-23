@@ -206,6 +206,9 @@ void rt_nx_framebufferMakeLinear(guest_cpu *cpu, uint64_t at);
 void rt_nx_framebufferBegin(guest_cpu *cpu, uint64_t at);
 void rt_nx_framebufferEnd(guest_cpu *cpu, uint64_t at);
 void rt_nx_framebufferClose(guest_cpu *cpu, uint64_t at);
+/* The program's files (ticket 039; docs/translator.md, "SDL2 files and images (039)"). */
+void rt_nx_romfsMountSelf(guest_cpu *cpu, uint64_t at);
+void rt_nx_romfsUnmount(guest_cpu *cpu, uint64_t at);
 
 /* ---- SDL2 by symbol, video and render (ticket 034; docs/translator.md, "SDL2 video and render (034)"). With
  * --nx-map, a call to a function on recomp.py's SDL list goes to rt_sdl_<name> (sdl.c), with the same conventions
@@ -324,6 +327,38 @@ void rt_sdl_SDL_GetQueuedAudioSize(guest_cpu *cpu, uint64_t at);
 void rt_sdl_SDL_ClearQueuedAudio(guest_cpu *cpu, uint64_t at);
 void rt_sdl_SDL_MixAudio(guest_cpu *cpu, uint64_t at);
 void rt_sdl_SDL_MixAudioFormat(guest_cpu *cpu, uint64_t at);
+/* Files, images and sounds (ticket 039; docs/translator.md, "SDL2 files and images (039)"). */
+void rt_sdl_SDL_RWFromFile(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_RWFromMem(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_RWFromConstMem(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_RWsize(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_RWseek(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_RWtell(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_RWread(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_RWwrite(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_RWclose(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_ReadU8(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_ReadLE16(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_ReadLE32(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_ReadLE64(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_ReadBE16(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_ReadBE32(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_ReadBE64(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_LoadFile(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_LoadFile_RW(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_malloc(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_calloc(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_realloc(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_free(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_GetBasePath(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_GetPrefPath(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_LoadBMP_RW(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_ConvertSurface(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_ConvertSurfaceFormat(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_GetRGB(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_GetRGBA(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_LoadWAV_RW(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_FreeWAV(guest_cpu *cpu, uint64_t at);
 
 /* The host hooks (ticket 025; docs/translator.md, "Host hooks (025)"): what the platform does for the libnx
  * wrappers. nx.c defines them as the lanes' behaviour (the scripted pad, always running, no output) unless
@@ -339,9 +374,9 @@ void rt_nx_host_exit(void);        /* consoleExit */
  * the four hooks above, still links. */
 void rt_nx_host_framebuffer(const uint8_t *rgba, uint32_t stride);
 
-/* The SDL2 wrappers' hooks (tickets 037 and 038), each group with its own define, so that the programs above still
+/* The SDL2 wrappers' hooks (tickets 037 to 039), each group with its own define, so that the programs above still
  * link. The defaults in sdl.c: no pads; a virtual clock from 0, which a read moves on by 1,000 ns after returning it, a
- * delay by its length and SDL_RenderPresent by 16,666,667 ns; and a simulated sound device. */
+ * delay by its length and SDL_RenderPresent by 16,666,667 ns; a simulated sound device; and no files. */
 typedef struct {
   /* Bits 0 to 15: A, B, X, Y, stick clicks left and right, L, R, ZL, ZR, +, -, left, up, right, down. */
   uint32_t buttons;
@@ -361,6 +396,12 @@ int rt_sdl_host_audio_open(void);
 uint32_t rt_sdl_host_audio_wanted(void);
 void rt_sdl_host_audio_write(const int16_t *lr, uint32_t frames);
 void rt_sdl_host_audio_close(void);
+/* RT_SDL_HOST_FILES (039): the bytes of a file of the program's romfs:/, by its path from there, such as "img/a.bmp": no
+ * "." or "..", 255 bytes at most.
+ * - 1: *data is a malloced block (never NULL) of *size bytes, which the runtime frees;
+ * - 0: no such file, or a folder;
+ * - -1: it is there but cannot be read, is over 64 MiB or does not fit in memory: the runtime stops. */
+int rt_sdl_host_file(const char *path, uint8_t **data, uint32_t *size);
 
 /* The simulated sound device's timing: sdl.c's default, and the lanes' device that hashes the samples
  * (tests/switch-host/xlat_sdlaudio/audio.h). It plays 48,000 frames a second from what it holds, never below 0, and
