@@ -44,6 +44,16 @@ test "$(grep -cE '^audio [0-9]+ frames [1-9][0-9]* loud [1-9][0-9]* hash [0-9a-f
 test "$(sed -nE 's/^audio [0-9]+ frames [0-9]+ loud [0-9]+ hash //p' "$E" | sort -u | wc -l | tr -d ' ')" = 3 || bad "$E: the 3 audio hashes are not all different"
 grep -q HSDL00038 apps/sdlrender/Makefile || bad "apps/sdlrender has no HSDL00038"
 
+# The slow parts, three at a time, each with its own temporary folders and log. Their results are asserted in 4 and 5.
+run() { local n=$1 t=$SECONDS rc=0; shift; "$@" > "$L/$n.log" 2>&1 || rc=$?; echo "$rc" > "$L/$n.rc"; echo "$n: exit $rc after $((SECONDS - t)) s"; }
+mkdir -p "$L/app" && printf 'include %s/apps/sdlrender/Makefile\n' "$(printf '%s' "$PWD" | sed 's/ /\\ /g')" > "$L/app/Makefile"
+package() { source tools/ps3dev-env.sh > /dev/null 2>&1; cd "$L/app" && make pkg SDLRENDER_PROGRAM=sdlaudio; }
+S=tests/switch-ps3-emulator
+( run host bash tools/host-lane.sh; ( run app package ) ) &
+( run be bash tools/big-endian-lane.sh; run swhost env HOST_TESTS_DIR=tests/switch-host bash tools/host-lane.sh ) &
+( run ps3 env PS3_TESTS_DIR=$S PS3_TIMEOUT=180 bash tools/ps3-emulator-lane.sh \
+  $S/sdlaudio_frames $S/sdlinput_frames $S/sdlsurface_frames $S/sdlrender_frames $S/sdlview_frames ) &
+
 # 2. Expected outputs unchanged (added files allowed); committed test files are what regenerate.sh makes
 changed=$(git diff --name-only --diff-filter=a "$BASE" -- 'tests/translator/expected' 'tests/translator/generated' 'tests/host/*.expected' \
   'tests/big-endian/*.expected' 'tests/switch-host/*.expected' 'tests/switch-ps3-emulator/*.expected' 'tests/ps3-emulator/*.expected' ':(exclude)tests/host/sdl_input_test.expected' ':(exclude)tests/big-endian/sdl_input_test.expected' | tr '\n' ' ')
@@ -74,25 +84,21 @@ else
   bad "generate.sh left no ELF and map in its out dir"
 fi
 
-# 4. Lanes, one at a time
+# 4. Lanes, started above
+wait
 n=$( { find tests/host -mindepth 1 -maxdepth 1 -type f -name '*.c'; find tests/host -mindepth 1 -maxdepth 1 -type d; } | wc -l | tr -d ' ')
-bash tools/host-lane.sh > "$L/host.log" 2>&1
 tail -n 1 "$L/host.log" | grep -qx "host lane: $n passed, 0 failed" || bad "the host lane does not end 'host lane: $n passed, 0 failed' (log: $L/host.log)"
 for t in sdl_wrappers_test sdl_view_test sdl_surface_test sdl_input_test sdl_padmap_test sdl_audio_test sdl_audioblocks_test; do grep -qE "^PASS .*$t(\.c)?\$" "$L/host.log" || bad "the host lane did not pass $t"; done
-bash tools/big-endian-lane.sh > "$L/be.log" 2>&1 || bad "the big-endian lane failed (log: $L/be.log)"
+test "$(cat "$L/be.rc")" = 0 || bad "the big-endian lane failed (log: $L/be.log)"
 for t in sdl_input_test sdl_audio_test sdl_audioblocks_test; do grep -qE "^PASS .*$t(\.c)?\$" "$L/be.log" || bad "the big-endian lane did not pass $t"; done
 ns=$( { find tests/switch-host -mindepth 1 -maxdepth 1 -type f -name '*.c'; find tests/switch-host -mindepth 1 -maxdepth 1 -type d; } | wc -l | tr -d ' ')
-HOST_TESTS_DIR=tests/switch-host bash tools/host-lane.sh > "$L/swhost.log" 2>&1
 tail -n 1 "$L/swhost.log" | grep -qx "host lane: $ns passed, 0 failed" || bad "the switch-host lane does not end 'host lane: $ns passed, 0 failed' (log: $L/swhost.log)"
 for t in xlat_sdlrender xlat_sdlview xlat_sdlsurface xlat_sdlinput xlat_sdlaudio; do grep -qE "^PASS .*$t\$" "$L/swhost.log" || bad "the switch-host lane did not pass $t"; done
-PS3_TESTS_DIR=tests/switch-ps3-emulator PS3_TIMEOUT=180 bash tools/ps3-emulator-lane.sh \
-  tests/switch-ps3-emulator/sdlaudio_frames tests/switch-ps3-emulator/sdlinput_frames tests/switch-ps3-emulator/sdlsurface_frames tests/switch-ps3-emulator/sdlrender_frames tests/switch-ps3-emulator/sdlview_frames > "$L/ps3.log" 2>&1
 tail -n 1 "$L/ps3.log" | grep -qx "ps3-emulator lane: 5 passed, 0 failed" || bad "the switch-ps3-emulator lane failed (log: $L/ps3.log)"
 
 # 5. The PS3 program builds a package; nothing built in the repo
 git diff --quiet "$BASE" -- engine || bad "engine/ changed"
-mkdir -p "$L/app" && printf 'include %s/apps/sdlrender/Makefile\n' "$(printf '%s' "$PWD" | sed 's/ /\\ /g')" > "$L/app/Makefile"
-( source tools/ps3dev-env.sh > /dev/null 2>&1; cd "$L/app" && make pkg SDLRENDER_PROGRAM=sdlaudio > "$L/app.log" 2>&1 ) || bad "apps/sdlrender does not build its package (log: $L/app.log)"
+test "$(cat "$L/app.rc")" = 0 || bad "apps/sdlrender does not build its package (log: $L/app.log)"
 (
   source tools/ps3dev-env.sh > /dev/null 2>&1
   g=$L/app/build/guest.o; m=$L/app/build/main.o # not build/gen/src/build/main.o, the Switch program's own
@@ -129,4 +135,5 @@ changed=$( { git diff --name-only "$BASE" -- . ":(exclude)$T"; git ls-files --ot
 out=$(printf '%s\n' "$changed" | grep -vE "$allowed" | tr '\n' ' ' | sed 's/ *$//')
 test -z "$out" || bad "files outside scope: $out"
 
+grep -hE "lane: [0-9]+ passed" "$L"/{host,be,swhost,ps3}.log
 if test "$fail" = 0; then echo "ALL CHECKS PASSED"; rm -rf "$L"; else echo "CHECKS FAILED (logs in $L)"; exit 1; fi
