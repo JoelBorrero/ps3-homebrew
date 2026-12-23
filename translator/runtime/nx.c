@@ -18,7 +18,8 @@
  * the other four, so a program that defines only those four (apps/nxhello) still links.
  *
  * Ticket 039 adds romfsMountSelf and romfsUnmount, which libnx's inline romfsInit and romfsExit call. The program's
- * files are read only through SDL (sdl.c, SDL_RWFromFile), from the host hook rt_sdl_host_file. */
+ * files are read through SDL (sdl.c, SDL_RWFromFile) and, since 041, fopen (files.c, which also keeps whether romfs: can
+ * be opened), from the host hook rt_sdl_host_file. */
 
 /* libnx 4.12.0's PadState (switch/runtime/pad.h): 56 bytes, buttons_cur at 0x10 and buttons_old at 0x18. */
 #define NX_PAD_STATE_SIZE 0x38
@@ -248,7 +249,6 @@ void rt_nx_framebufferClose(guest_cpu *cpu, uint64_t at)
 #define NX_ROMFS_NOT_FOUND 0x1359u /* libnx's "not found" */
 
 static uint64_t nx_romfs_mounts; /* the mounts not unmounted yet */
-static int nx_romfs_mounted;     /* whether romfs: can be opened */
 
 /* Whether the guest string at name is "romfs". */
 static int nx_is_romfs(uint64_t name, uint64_t at)

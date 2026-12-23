@@ -8,11 +8,17 @@
  * - 2100: L2 again: the next wave hits the ship three times. It dies at 2656; START in the pause that follows (2690)
  *   does nothing.
  * - about 2730: GAME OVER, a new high score, the fanfare and then the funeral march. 2760: SELECT does nothing here.
- * - 2860: START, back to the title. 2890: SELECT quits. */
+ * - 2860: START, back to the title. 2890: SELECT quits.
+ *
+ * The second game (041, starfall_title_only) shows the title 60 times, and SELECT quits. */
 #ifndef XLAT_STARFALL_BOSS_SCRIPT_H
 #define XLAT_STARFALL_BOSS_SCRIPT_H
 
 #include <stdint.h>
+
+#define STARFALL_TITLE 60 /* the title's frame that is compared */
+
+static int starfall_title_only; /* whether this process plays the second game */
 
 static inline int starfall_script_pad(uint32_t frames, int index, rt_sdl_pad *pad) {
   enum { B = 1, L = 6, ZL = 8, PLUS = 10, MINUS = 11, UP = 13, DOWN = 15 };
@@ -28,6 +34,10 @@ static inline int starfall_script_pad(uint32_t frames, int index, rt_sdl_pad *pa
   };
   const int n = (int)frames;
   if (index != 0) return 0;
+  if (starfall_title_only) {
+    if (n >= STARFALL_TITLE && n < STARFALL_TITLE + 5) pad->buttons = 1u << MINUS;
+    return 1;
+  }
   for (unsigned i = 0; i < sizeof script / sizeof script[0]; i++)
     if (n >= script[i].from && n < script[i].to) pad->buttons |= 1u << script[i].button;
   return 1;

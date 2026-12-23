@@ -162,6 +162,19 @@ void rt_c_rand(guest_cpu *cpu, uint64_t at);
 void rt_c_sin(guest_cpu *cpu, uint64_t at);
 void rt_c_sinf(guest_cpu *cpu, uint64_t at);
 void rt_c_cosf(guest_cpu *cpu, uint64_t at);
+/* Ticket 041, for libnx programs too: newlib's files (files.c; docs/translator.md, "Files (041)"). */
+void rt_c_fopen(guest_cpu *cpu, uint64_t at);
+void rt_c_fclose(guest_cpu *cpu, uint64_t at);
+void rt_c_fread(guest_cpu *cpu, uint64_t at);
+void rt_c_fgets(guest_cpu *cpu, uint64_t at);
+void rt_c_fgetc(guest_cpu *cpu, uint64_t at);
+void rt_c_getc(guest_cpu *cpu, uint64_t at);
+void rt_c_putc(guest_cpu *cpu, uint64_t at);
+void rt_c_fseek(guest_cpu *cpu, uint64_t at);
+void rt_c_ftell(guest_cpu *cpu, uint64_t at);
+void rt_c_rewind(guest_cpu *cpu, uint64_t at);
+void rt_c_remove(guest_cpu *cpu, uint64_t at);
+void rt_c_getreent(guest_cpu *cpu, uint64_t at);
 _Noreturn void rt_c_exit(guest_cpu *cpu, uint64_t at);
 void rt_c_errno_location(guest_cpu *cpu, uint64_t at);
 
@@ -412,6 +425,17 @@ void rt_sdl_host_audio_close(void);
  * - 0: no such file, or a folder;
  * - -1: it is there but cannot be read, is over 64 MiB or does not fit in memory: the runtime stops. */
 int rt_sdl_host_file(const char *path, uint8_t **data, uint32_t *size);
+
+/* The files a program saves (ticket 041; docs/translator.md, "Files (041)"), for the C library's and SDL's calls alike.
+ * path is like rt_sdl_host_file's; no part of it is over 248 bytes, or ends in .ps3new or .ps3old. files.c defines the three
+ * as keeping the files in host memory until the program ends, unless RT_HOST_SAVES is defined.
+ * - load: rt_sdl_host_file's results;
+ * - store: saves a whole file, size bytes, at most 64 MiB, making the folders of its path; 0, or -1 when it could not, and
+ *   then the file is as it was;
+ * - remove: 0, or -1 when there was no such file or it could not be deleted. */
+int rt_host_save_load(const char *path, uint8_t **data, uint32_t *size);
+int rt_host_save_store(const char *path, const uint8_t *data, uint32_t size);
+int rt_host_save_remove(const char *path);
 
 /* The simulated sound device's timing: sdl.c's default, and the lanes' device that hashes the samples
  * (tests/switch-host/xlat_sdlaudio/audio.h). It plays 48,000 frames a second from what it holds, never below 0, and

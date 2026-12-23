@@ -43,8 +43,8 @@ ok   SDL_GetError stays empty
 ok   SDL_GetBasePath and SDL_GetPrefPath give NULL
 ok   stops: romfsMountSelf of a name other than romfs
 ok   stops: romfsMountSelf of a name other than romfs
-ok   stops: SDL_RWFromFile: writing files is not supported
-ok   stops: SDL_RWFromFile: writing files is not supported
+ok   a write mode opens: save.dat, wb
+ok   a write mode opens: sdmc:/save.dat, a
 ok   stops: SDL_RWFromFile: a path over 255 bytes
 ok   stops: SDL_RWFromFile: romfs:/snd/a.wav cannot be read, is over 64 MiB or does not fit in memory
 ok   a file: 72 bytes, only the type, 2

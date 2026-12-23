@@ -5,10 +5,12 @@
 # Another Makefile can include this one (tests/switch-ps3-emulator/sdlrender_frames does): sources are found from
 # this file's own folder, and the target is named after the folder make runs in.
 # SDLRENDER_PROGRAM=<name> (environment or make argument) picks the Switch program: sdlrender (034, the default),
-# sdlview (035), sdlsurface (036), sdlinput (037), sdlaudio (038) or sdlfiles (039). Each has its own title, APPID and
-# CONTENTID, so all the packages can be installed. sdlfiles also has files, made by its assets.py: they go to romfs/ next
-# to the .self and to USRDIR/romfs in the package. starfall (040) is a game, third_party/starfall with ports/starfall's
-# patch and Makefile, and has its own folder, apps/starfall, which includes this file (docs/starfall.md).
+# sdlview (035), sdlsurface (036), sdlinput (037), sdlaudio (038), sdlfiles (039) or sdlsave (041). Each has its own title,
+# APPID and CONTENTID, so all the packages can be installed. sdlfiles also has files, made by its assets.py: they go to
+# romfs/ next to the .self and to USRDIR/romfs in the package. What a program saves goes to save/ next to the .self
+# (USRDIR/save once installed): the program makes it when it saves, and make clean leaves it. starfall (040) is a game,
+# third_party/starfall with ports/starfall's patch and Makefile, and has its own folder, apps/starfall, which includes this
+# file (docs/starfall.md).
 # First runs tests/switch-host/xlat_<name>/generate.sh, which builds tests/switch/<name> with devkitA64 and devkitPro's
 # SDL2 portlib in the build folder and translates it into $(CURDIR)/build/gen/<name>.c: always in the folder make
 # runs in, never next to the sources, and never committed (it carries library data and build paths). Then builds
@@ -62,12 +64,15 @@ APPID		:=	HSDL00038
 else ifeq ($(strip $(SDLRENDER_PROGRAM)),sdlfiles)
 TITLE		:=	SDL2 files test
 APPID		:=	HSDL00039
+else ifeq ($(strip $(SDLRENDER_PROGRAM)),sdlsave)
+TITLE		:=	SDL2 save test
+APPID		:=	HSDL00041
 else ifeq ($(strip $(SDLRENDER_PROGRAM)),starfall)
 TITLE		:=	Starfall
 APPID		:=	HSTF00040
 STARFALLFLAGS	:=	-DSDLRENDER_STARFALL
 else
-$(error "SDLRENDER_PROGRAM must be sdlrender, sdlview, sdlsurface, sdlinput, sdlaudio, sdlfiles or starfall, not '$(SDLRENDER_PROGRAM)'")
+$(error "SDLRENDER_PROGRAM must be sdlrender, sdlview, sdlsurface, sdlinput, sdlaudio, sdlfiles, sdlsave or starfall, not '$(SDLRENDER_PROGRAM)'")
 endif
 CONTENTID	:=	UP0001-$(APPID)_00-0000000000000000
 PROGRAM		:=	$(strip $(SDLRENDER_PROGRAM))

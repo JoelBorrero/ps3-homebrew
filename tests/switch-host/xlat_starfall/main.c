@@ -4,7 +4,9 @@
  * wave, a hit and a power-up; at each checkpoint this prints "frame <n> hash <FNV-1a 64 of the frame's bytes>" (R, G, B,
  * A per pixel) and picture.h's check, at the end the "audio" line with the hash of the samples (audio.h), and "frames
  * <n>". The PS3's test build (tests/switch-ps3-emulator/starfall_frames) prints the same lines.
- * xlat_starfall_boss/main.c includes this file with another script. */
+ * What the game saves stays in host memory here (guest.h, RT_HOST_SAVES): this script ends before it saves anything.
+ * xlat_starfall_boss/main.c includes this file with another script, STARFALL_SCRIPT, whose starfall_shown sees every frame
+ * when it defines STARFALL_SHOWN. */
 #define RT_NX_HOST_HOOKS
 #define RT_NX_HOST_FRAMEBUFFER
 #define RT_SDL_HOST_PAD
@@ -61,6 +63,9 @@ void rt_nx_host_framebuffer(const uint8_t *rgba, uint32_t stride)
   if (starfall_checkpoint(frames))
     printf("frame %u hash %016llx, %s\n", (unsigned)frames,
            (unsigned long long)sdlrender_fnv1a64(rgba, (size_t)stride * FRAME_HEIGHT), starfall_picture(rgba, stride));
+#ifdef STARFALL_SHOWN
+  starfall_shown(frames, rgba, stride);
+#endif
 }
 
 #include "starfall.c"

@@ -1,9 +1,10 @@
 # Starfall
 
-Written by ticket 040. Starfall, an open-source space shooter in C and SDL2 (MIT, `third_party/starfall/` at commit
-`f4f8f10`), is built for the Switch with devkitA64 and devkitPro's SDL2, translated to C by `translator/recomp.py` and runs
-on the PS3 as "Starfall" (`HSTF00040`), with a PS3 controller and sound. It is the first SDL2 game not written for this
-project to go through the translator. The game makes all its pictures and sounds in code, so it has no files.
+Written by ticket 040; ticket 041 saves the high score. Starfall, an open-source space shooter in C and SDL2 (MIT,
+`third_party/starfall/` at commit `f4f8f10`), is built for the Switch with devkitA64 and devkitPro's SDL2, translated to
+C by `translator/recomp.py` and runs on the PS3 as "Starfall" (`HSTF00040`), with a PS3 controller and sound. It is the
+first SDL2 game not written for this project to go through the translator. The game makes all its pictures and sounds in
+code, so it comes with no files.
 
 SDL2's own code is never translated: the game's SDL calls go to the runtime's wrappers, and the program around them is
 `apps/sdlrender`'s ([sdlrender.md](sdlrender.md)), which `apps/starfall/Makefile` includes.
@@ -21,7 +22,10 @@ Every plugged-in controller plays the same ship: a press counts from any of them
 Pulling a controller out only lets its buttons go. The press that starts a game does not fire until it is let go
 (upstream's rule).
 
-The high score lasts until the program quits.
+The high score is saved when a game ends with a new one, and the title shows it the next time. It is upstream's own code and
+file: `highscore.dat`, the number as text, in the folder `save` next to the program, `/dev_hdd0/game/HSTF00040/USRDIR/save` once
+installed ([sdlrender.md](sdlrender.md), "Saved files"). Deleting the game from the XMB deletes it. If it cannot be saved the game
+goes on, with a line on the TTY.
 
 ## What differs from upstream
 
@@ -29,7 +33,7 @@ The high score lasts until the program quits.
   title plays the boss's theme. See `UPSTREAM.md` in that folder.
 - Everything else is in `ports/starfall/starfall.patch`, applied in build folders only; its header says what each hunk
   does, and `ports/starfall/README.md` how to work on it. In short: controllers instead of a keyboard, texts that name the
-  buttons, a high score in memory, and the picture's placing.
+  buttons, and the picture's placing.
 - **The picture.** The game draws 160x120 pixels. The port draws them into a texture and copies that, 6 times larger, to
   the middle 960x720 of the 1280x720 screen, between two black bars. Upstream lets SDL scale with a logical size
   instead. But its screen shake sets the viewport every frame, which drops the logical size's side bars, so on a wide
@@ -65,9 +69,11 @@ vendored source, applies the patch, builds it with `ports/starfall/Makefile`, ch
   files are the same file, so both machines draw and play exactly the same.
 - `tests/switch-host/xlat_starfall_boss` (x86-64 only) builds the game with its developer tools and plays the boss wave:
   the three phases, the boss's end, the next wave, the ship's death, START ignored in the pause that follows, GAME OVER
-  with a new high score, SELECT ignored there, the title again with that score, and SELECT to quit.
-- After each hash both print `bars black, both halves drawn`: columns 0 to 159 and 1120 to 1279 of that frame are black, and
-  both halves of the middle show something (`picture.h`).
+  with a new high score, SELECT ignored there, the title again with that score, and SELECT to quit. Then it prints the bytes of
+  `highscore.dat`, starts the game again in a new process on the same folder, and checks that the title's 60th frame differs from
+  one without a file only inside the high score's line.
+- After each hash of these games both print `bars black, both halves drawn`: columns 0 to 159 and 1120 to 1279 of that
+  frame are black, and both halves of the middle show something (`picture.h`).
 
 ## The time lines
 

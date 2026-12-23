@@ -868,6 +868,8 @@ void rt_v_fmul_elem_4s(uint64_t *d, const uint64_t *n, const uint64_t *m, unsign
 
 /* The C library by symbol (ticket 023). */
 #include "libc.c"
+/* Its files, for libnx programs (ticket 041). */
+#include "files.c"
 
 #ifdef RT_THREADS
 #if defined(__lv2ppu__)

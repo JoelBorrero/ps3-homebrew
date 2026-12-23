@@ -1398,7 +1398,10 @@ LIB_COMMON = ['printf', 'fprintf', 'snprintf', 'sprintf', 'puts', 'putchar', 'fp
               'itoa']  # ticket 026: newlib's itoa, which switch-breakout calls
 # With --nx-map only (ticket 040): newlib's rand sequence and this project's sin, sinf and cosf, which would not be
 # glibc's rand and need not be glibc's last bit. The other names here also serve the glibc programs of --map.
-LIB_NEWLIB = ['rand', 'sin', 'sinf', 'cosf']
+# Then newlib's files (ticket 041), whose FILE is newlib's (translator/runtime/files.c).
+LIB_NEWLIB = ['rand', 'sin', 'sinf', 'cosf',
+              'fopen', 'fclose', 'fread', 'fgets', 'fgetc', 'getc', 'putc', 'fseek', 'ftell', 'rewind', 'remove',
+              '__getreent']
 # The names that belong to one C library: the stream objects whose addresses are the guest's stdout and stderr, and
 # the function that returns errno's address. Ticket 024 adds newlib's here.
 LIBC = {'glibc': {'stdout': '_IO_2_1_stdout_', 'stderr': '_IO_2_1_stderr_', 'errno': '__errno_location'}}

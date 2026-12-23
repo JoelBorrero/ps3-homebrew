@@ -1,0 +1,172 @@
+the guest program:
+ok   names a file: a
+ok   names a file: /a
+ok   names a file: sdmc:/a
+ok   names a file: sdmc:a
+ok   names a file: //a
+ok   names a file: sdmc://a
+ok   names a file: ./a
+ok   names a file: ../a
+ok   names a file: /../../a
+ok   names a file: d/a
+ok   names a file: d//a
+ok   names a file: /d///e/./a
+ok   names a file: d/../a
+ok   names a file: d//../a
+ok   names a file: a/
+ok   names a file: a.old
+ok   names a file: a.ps3new.txt
+ok   names a file: a.PS3NEW
+ok   names a file: ps3old
+ok   names a file: sdmc:/b:c
+ok   names a file: romfs
+ok   names none: an empty path
+ok   names none: /
+ok   names none: //
+ok   names none: .
+ok   names none: ..
+ok   names none: d/.
+ok   names none: d/..
+ok   names none: d/../
+ok   names none: sdmc:
+ok   names none: sdmc:/
+ok   names none: SDMC:/a
+ok   names none: sd:/a
+ok   names none: host:a
+ok   names none: a:b
+ok   names none: :a
+ok   names none: /sdmc:/a
+ok   names none: romfs:/d/r
+ok   letter case counts
+ok   a path of 255 bytes
+ok   a name of 248 bytes
+ok   a longer path whose .. leave few bytes
+ok   stops: fopen: a path over 255 bytes is not supported
+ok   stops: fopen: a name over 248 bytes is not supported
+ok   stops: fopen: a name that ends in .ps3new or .ps3old is not supported
+ok   stops: fopen: a name that ends in .ps3new or .ps3old is not supported
+ok   stops: remove: a name that ends in .ps3new or .ps3old is not supported
+ok   stops: SDL_RWFromFile: a name that ends in .ps3new or .ps3old is not supported
+ok   r: reads, and gives NULL without a file
+ok   r+: reads and writes, NULL without a file
+ok   w: writes only, from nothing
+ok   w+: from nothing
+ok   a: writes only, at the end
+ok   a+: starts at the end
+ok   b anywhere, and other letters, change nothing
+ok   rw only reads
+ok   x with w or a: NULL when the file is there, which stays
+ok   x with r changes nothing
+ok   another first letter gives NULL
+ok   a+: starts at 3; reads after a seek
+ok   a+: every write goes to the end, and leaves the position there
+ok   and nothing else was changed
+ok   fgets: a line with its newline, and a 0
+ok   fgets: a longer line in parts
+ok   and its end; an empty line
+ok   fgets: sizes below 2 give NULL and read nothing
+ok   fgets: exactly the last bytes: not the end yet
+ok   then NULL, the end's flag, and nothing written
+ok   fgets: a last line without a newline sets the flag
+ok   fread: 2 items of 5: all, not the end yet
+ok   then 0 and the end's flag
+ok   fread: an item cut short is copied and not counted
+ok   fread: nothing asked for
+ok   fgetc and getc
+ok   the end's flag stops every read
+ok   until clearerr
+ok   or a seek, to the same place too
+ok   a byte 0xff is 255, not the end
+ok   a file read twice: two positions
+ok   from the start, the position and the end
+ok   before the start, beyond 63 bits, another whence: -1, and nothing moves
+ok   past the end: nothing there
+ok   and the file is no longer for it
+ok   a write there
+ok   fills the gap with zeros
+ok   rewind: the start, without either flag
+ok   fputs gives 0; fputc and putc a byte
+ok   fprintf gives the length
+ok   fwrite: the items; n for a size of 0
+ok   nothing is saved yet
+ok   fclose saves it all
+ok   a write after a read lands at the position, and so does a read
+ok   a write clears the end's flag
+ok   and so does an fprintf of nothing
+ok   the file grew by one
+ok   a+: the end, a write, a seek, and all of it is read
+ok   reads of a file open for writing: the error value and flag
+ok   w alone leaves an empty file
+ok   a file open for reading: fputc
+ok   a file open for reading: fputs
+ok   a file open for reading: fwrite
+ok   a file open for reading: fprintf
+ok   a file open for reading: an fprintf of nothing
+ok   nothing to write is no error there
+ok   and it stays as it was
+ok   fclose(NULL) gives 0
+ok   opening and writing save nothing
+ok   fflush saves one file
+ok   fflush(NULL) saves all, also one that a only created
+ok   unchanged files are not saved again
+ok   nor one that was only read and moved
+ok   a failed fflush: -1, the flag, the old file
+ok   fprintf gives -1 while the error flag is set
+ok   and it is written: the next fflush tries again
+ok   the program goes on, and fclose saves it
+ok   after a failed fflush fclose tries again
+ok   a failed fclose: -1, the old file
+ok   fflush(NULL): -1 if one fails; the others are saved
+ok   remove: 0, then -1
+ok   a write past 64 MiB writes nothing
+ok   an fprintf neither
+ok   the file is still empty
+ok   64 MiB fit
+ok   and not a byte more
+ok   nor far away
+ok   without host memory a write writes nothing
+ok   it asks for less before it gives up
+ok   and the rest is there
+ok   300 files opened and closed: a closed FILE rests for 64, and the heap stays
+ok   __getreent gives one block
+through __getreent: 41
+fputs
+
+ok   its stdout prints
+ok   its stderr prints
+ok   stops: recomp: unsupported stream 0x
+ok   stops: recomp: unsupported stream 0x
+ok   stops: recomp: unsupported stream 0x
+ok   stops: recomp: unsupported stream 0x
+ok   stops: recomp: unsupported stream 0x
+ok   stops: recomp: unsupported stream 0x0 at 0x10000
+ok   stops: recomp: unsupported stream 0x11000 at 0x10000
+ok   stops: recomp: fclose: stdout or stderr is not supported
+ok   stops: recomp: fclose: stdout or stderr is not supported
+ok   stops: recomp: fseek: stdout or stderr is not supported
+ok   stops: recomp: fopen: o is open already
+ok   stops: recomp: fopen: o is open already
+ok   stops: recomp: fopen: o is open already
+ok   stops: recomp: SDL_RWFromFile: o is open already
+ok   stops: recomp: remove: o is open
+ok   stops: recomp: fopen: o cannot be read, is over 64 MiB or does not fit in memory
+ok   romfs:/ opens with fopen while it is mounted, apart from the save folder
+ok   not for writing
+ok   and is not saved
+ok   SDL: writes whole items; a size of 0 gives the number
+ok   a product beyond 64 bits writes nothing
+ok   a seek past the end, then a write
+ok   nothing is read from a file open for writing
+ok   SDL_RWclose saves it
+ok   r+: reads and writes
+ok   a failed save: SDL_RWclose gives -1
+ok   a: at the end
+ok   SDL_LoadFile reads it
+ok   nothing is written to one open for reading
+ok   NULL as fopen gives it
+ok   the same files as fopen's
+ok   no file is left open
+ok   exit saves a file left open
+ok   a stop with an error does not
+ok   a save that fails at the end changes nothing, the status neither
+ok   a return from main saves the file left open

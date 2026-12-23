@@ -22,3 +22,5 @@ frame 2850 hash 57aecc27be504a8d, bars black, both halves drawn
 frame 2880 hash 9ffe85ecb8079535, bars black, both halves drawn
 audio 1 frames 2324480 loud 1561703 hash e24be3167be664f1
 frames 2891
+highscore.dat: 35 30 30 0a, 500
+the title of a second process: frame 60 hash e7a7c3a31a393145, only the high score's line differs from a title without a file
