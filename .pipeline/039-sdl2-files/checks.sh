@@ -81,6 +81,7 @@ if test -s "$elf" && test -s "$map"; then
   grep -q 'SDL_RenderPresent' "$L/libcalls.txt" || bad "--lib-calls shows no SDL_RenderPresent (log: $L/libcalls.txt)"
   for nm in $(grep -oE 'SDL_[A-Za-z0-9_]+' "$L/libcalls.txt" | sort -u); do grep -qx "$nm" "$L/sdllist.txt" || bad "$nm is called but not on --sdl-list"; done
   for nm in $(cat "$L/new.txt"); do grep -qw "$nm" "$L/libcalls.txt" || bad "the test program does not call $nm"; done
+  for nm in romfsMountSelf romfsUnmount; do grep -qw "$nm" "$L/libcalls.txt" || bad "the test program does not call $nm"; done
   for nm in $(cat "$L/sdllist.txt"); do grep -q "\`$nm\`" docs/translator.md || bad "$nm is on --sdl-list but not in docs/translator.md"; done
   python3 translator/recomp.py --stats "$elf" --nx-map "$map" > "$L/stats.txt" 2>&1
   grep -qx 'unsupported: 0' "$L/stats.txt" || bad "the test program has unsupported instructions (log: $L/stats.txt)"
