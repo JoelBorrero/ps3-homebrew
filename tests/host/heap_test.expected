@@ -38,6 +38,7 @@ ok   all of it comes back
 ok   20,000 small blocks freed: fewer than 512 wait at any time
 ok   and no call reads more headers than 512 of them need
 ok   300 blocks freed and taken again, five times: they wait each time
+ok   then 600 freed: 512 are joined, and the rest waits
 ok   all of it comes back
 ok   5,000 holes that are too small, on one list
 ok   with room above the top, malloc reads at most 32 headers

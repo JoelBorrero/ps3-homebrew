@@ -667,6 +667,8 @@ as newlib does on the Switch. Addresses differ from glibc's; the tests never pri
   when no free block, nor the space above the top, holds it.
 - **The longest call.** While there is room above the top, a `malloc` that joins nothing reads at most 32 headers. One call joins at most 512 blocks, and
   reads at most 11 headers for each: about 250,000 PowerPC instructions. That is 0.1 ms on a PS3 at one instruction a cycle (an estimate: cache misses are not counted).
+  A program that frees more than 512 small blocks and then takes them again, as for all its particles in each frame, pays for the joins: about 1,000
+  instructions for one `malloc` and `free`, 4 times as many as below 512.
 - **`realloc`** stays in place when it shrinks, when the block is the last and there is room, and when the block after it is free, not
   waiting, and large enough. Otherwise it copies. If there is no place for the copy, it looks behind the block once more, now that no block waits, before it
   gives NULL. It never grows into a free block *before* it, so it can be refused although the two together would do.

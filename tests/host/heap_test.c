@@ -252,8 +252,7 @@ static int step(guest_cpu *cpu, unsigned *refused, unsigned *moved)
   ++*refused;
   if (guest_errno() != ENOMEM_GUEST)
     return wrong("refused without ENOMEM", c_heap_lo);
-  /* More than the whole heap is refused at once; anything else only after the waiting blocks were joined. */
-  if (w.ok && ((w.waiting && n <= c_heap_end - c_heap_lo) || w.largest >= size_of(zeroed ? n / 8 * 8 : n ? n : s->p ? 1 : 0)))
+  if (w.ok && (w.waiting || w.largest >= size_of(zeroed ? n / 8 * 8 : n ? n : s->p ? 1 : 0)))
     return wrong("refused with room", c_heap_lo);
   if (w.ok && s->p && room_at(s->p) >= size_of(n ? n : 1))
     return wrong("a realloc refused with room behind the block", s->p);
@@ -517,20 +516,30 @@ static void waiting(guest_cpu *cpu)
   expect(ok && p == small[0], "20,000 small blocks freed: fewer than 512 wait at any time");
   expect(most <= 11 * 512 + 32 && at_once <= 11 * 512 + 32 && all <= 11 * 20000, "and no call reads more headers than 512 of them need");
   give(cpu, p);
-  /* The count goes down when a waiting block is used again: 300 at a time never join. */
+  /* The count goes down when a waiting block is used again: 300 at a time never join. Every third is the runtime's, which
+   * count too: so 600 at the end are joined once, at the 512th. */
   for (i = 0; i < 300; i++)
     small[i] = take(cpu, 40);
   settle();
   for (int round = 0; round < 5; round++) {
-    for (i = 0; i < 300; i++)
-      give(cpu, small[i]);
+    for (i = 0; i < 300; i++) {
+      if (i % 3 == 0) {
+        c_own(small[i], 0);
+        c_release_owned(small[i], 0);
+      } else {
+        give(cpu, small[i]);
+      }
+    }
     ok = ok && walk(0).waiting == 300;
     for (i = 0; i < 300; i++)
       small[i] = take(cpu, 40);
   }
   expect(ok && walk(0).waiting == 0, "300 blocks freed and taken again, five times: they wait each time");
-  for (i = 0; i < 300; i++)
+  for (; i < 600; i++)
+    small[i] = take(cpu, 40);
+  for (i = 0; i < 600; i++)
     give(cpu, small[i]);
+  expect(walk(0).waiting == 600 - 512, "then 600 freed: 512 are joined, and the rest waits");
   give(cpu, guard);
   expect(empty(), "all of it comes back");
 }
