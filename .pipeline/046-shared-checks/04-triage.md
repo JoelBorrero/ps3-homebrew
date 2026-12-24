@@ -1,6 +1,6 @@
 ---
-round: 1
-decision: fix
+round: 2
+decision: close
 ---
 # Triage
 
@@ -23,3 +23,12 @@ decision: fix
 1. The blocker with its two cases (a caller's `WORK` survives; a nested run), then the majors, then the minors.
 2. Each fix gets a planted fault that fails without it.
 3. The whole of `tests/tools/run.sh` in a real container, through the real `tools/checks.sh` job and not a stand-in, before the whole run.
+
+# Round 2
+
+The review approved the code: no blocker or major. The accepted fix is small and needs no new round. What is left is one complete run, after 043 is merged.
+
+| Finding | Severity | Decision | Reason |
+|---|---|---|---|
+| A new test with a quote or backslash in its name is not seen as new | minor | accept | A false `ALL CHECKS PASSED`, however unlikely; one case proves the fix |
+| The two nits | nit | accept if a line or two each, else defer | The report says which |
