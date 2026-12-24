@@ -3,7 +3,7 @@ status: draft
 ticket: 043
 base_sha: 66555165bf43cfbecb5312ff765228111e960d6a
 lanes: host, big-endian, ps3-emulator
-round: 1
+round: 2
 ---
 # 043: The lost count in the threads test
 
