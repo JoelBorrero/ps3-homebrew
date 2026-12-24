@@ -239,7 +239,7 @@ void rt_nx_framebufferClose(guest_cpu *cpu, uint64_t at)
   if (!nx_fb || cpu->x[0] != nx_fb)
     return;
   if (nx_fb_buf)
-    c_release(nx_fb_buf, c_block(nx_fb_buf), at);
+    c_release(nx_fb_buf, at);
   nx_fb_buf = 0;
   nx_fb = 0;
 }

@@ -497,6 +497,15 @@ static void defaults(guest_cpu *cpu)
   expect(ok, "the default samples of 4000, 8000, 44100, 48000 and 192000 Hz: 256, 512, 2048, 4096, 16384");
 }
 
+/* Whether the runtime has a heap block at p for n bytes. */
+static int heap_block_holds(uint64_t p, uint32_t n)
+{
+  C_HEAP_LOCK();
+  const uint32_t word = c_head(p);
+  C_HEAP_UNLOCK();
+  return c_live(word, C_OWNED) && c_size(word) - 8 >= n;
+}
+
 static void obtained_specs(guest_cpu *cpu)
 {
   /* F32 mono, 1000 samples: the device has S16LSB and 1024. */
@@ -519,7 +528,7 @@ static void obtained_specs(guest_cpu *cpu)
       mode = WRITES_NOTHING;
       pause_device(cpu, 2, 0);
       serve(cpu, 1);
-      inside &= seen[2] == table[i].size && c_heap_cls[(seen[1] - c_heap_lo) / 16] != 0;
+      inside &= seen[2] == table[i].size && heap_block_holds(seen[1], table[i].size);
     }
   expect(ok, "obtained shows S16LSB only with ALLOW_FORMAT (2) and 1024 samples only with ALLOW_SAMPLES (8)");
   expect(inside, "the callback's buffer has the size obtained says, or would say if it is NULL");
@@ -1308,8 +1317,12 @@ static void pump_wanting(guest_cpu *cpu, uint64_t at)
 /* An open with the guest heap full. */
 static void open_without_heap(guest_cpu *cpu, uint64_t at)
 {
-  c_heap_top = c_heap_end;
-  memset(c_free_head, 0, sizeof c_free_head);
+  uint64_t n = RT_HEAP_SIZE;
+  while (n >= 16 && !c_alloc(n, at)) /* blocks of half the size each time, until not even 16 bytes fit */
+    n /= 2;
+  while (n >= 16)
+    if (!c_alloc(n, at))
+      n /= 2;
   rt_sdl_SDL_OpenAudioDevice(cpu, at);
 }
 

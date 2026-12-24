@@ -13,7 +13,7 @@
 
 #define COMMAND_BUFFER_SIZE 0x80000                  /* 512 KiB */
 #define HOST_ALIGNMENT (1024 * 1024)
-#define HOST_BUFFER_SIZE (128 * 1024 * 1024)
+#define HOST_BUFFER_SIZE (1024 * 1024)               /* main memory the RSX sees: only the command buffer is in it */
 #define BUFFER_COUNT 2
 #define CLEAR_COLOR (GCM_CLEAR_R | GCM_CLEAR_G | GCM_CLEAR_B | GCM_CLEAR_A)
 #define LABEL_INDEX 255

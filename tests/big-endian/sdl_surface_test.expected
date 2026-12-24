@@ -136,9 +136,9 @@ ok   another format: stops
 ok   a negative side: stops
 ok   a side of 16385: stops
 ok   a surface of 1 GiB: stops
-ok   8 surfaces of 1280x720: stops
-ok   4 surfaces of 1920x1080: stops
-ok   a surface over 16 MiB: stops
+ok   28 surfaces of 1280x720: stops
+ok   13 surfaces of 1920x1080: stops
+ok   a surface of 4096x6144, as large as the heap: stops
 ok   SDL_FillRect(NULL): stops
 ok   SDL_LockSurface(NULL): stops
 ok   SDL_UnlockSurface(NULL): stops
@@ -160,7 +160,7 @@ ok   a window passed as a renderer: stops
 ok   a texture from an empty surface: stops
 ok   a texture of 4097 pixels: stops
 ok   sides of 16384, and a texture of 4096, are accepted
-ok   7 surfaces of 1280x720, 3 of 1920x1080 and one of 2048x2048 fit in the heap
+ok   27 surfaces of 1280x720, 12 of 1920x1080, one over 16 MiB and one of 4096x6128 fit in the heap
 ok   surfaces: a destroyed handle stops after 1,000 more, and is not reused before 1,024
 ok   surfaces: after exactly 1,024 more, its address serves a new object, its block zeroed
 ok   textures: a destroyed handle stops after 1,000 more, and is not reused before 1,024

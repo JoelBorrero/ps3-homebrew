@@ -69,7 +69,7 @@ static uint64_t c_guest_alloc(uint64_t n, const char *name, uint64_t at)
             (unsigned long long)at);
     rt_fatal();
   }
-  c_own(a);
+  c_own(a, at);
   memset(c_ptr(a, n, at), 0, (size_t)n);
   return a;
 }
