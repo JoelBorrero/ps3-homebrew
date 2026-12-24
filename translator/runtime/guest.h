@@ -116,7 +116,7 @@ typedef struct {
 } rt_tls;
 void rt_set_tls(const rt_tls *tls);
 
-/* Builds the arena with a 32 MiB heap between the segments and the stack, then calls main(1, {"prog", NULL}) with
+/* Builds the arena with a 96 MiB heap between the segments and the stack, then calls main(1, {"prog", NULL}) with
  * x30 = RT_RET_MAIN, and exits with main's result. */
 _Noreturn void rt_start(guest_cpu *cpu, const rt_program *prog);
 

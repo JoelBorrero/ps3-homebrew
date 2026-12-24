@@ -216,9 +216,9 @@ static void c_obj_remove(uint64_t addr)
 static void c_thread_free_memory(c_thread *t)
 {
   if (t->stack)
-    c_release(t->stack, c_block(t->stack), 0);
+    c_release(t->stack, 0);
   if (t->tls_blk)
-    c_release(t->tls_blk, c_block(t->tls_blk), 0);
+    c_release(t->tls_blk, 0);
   t->stack = t->tls_blk = 0;
 }
 

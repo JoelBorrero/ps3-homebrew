@@ -9,16 +9,13 @@
  * other guest register. Guest memory stays little-endian: every guest value is read and written with the g_ld and
  * g_st helpers, and byte arrays are copied as bytes.
  *
- * The host functions used here are only write, exit, calloc, memcpy, memmove, memset, memchr, strrchr, strstr,
+ * The host functions used here are only write, exit, memcpy, memmove, memset, memchr, strrchr, strstr,
  * snprintf, fwrite, fputc, fflush and fprintf, and stdout and stderr. Format strings handed to the host's snprintf
  * have no length other than ll and no conversion newlib 1.20 lacks (the PS3's C library): the runtime handles the
  * lengths, %p, %c, %s, infinities and NaNs itself. */
 
-#define RT_HEAP_SIZE (UINT64_C(32) * 1024 * 1024) /* 32 MiB */
+#define RT_HEAP_SIZE (UINT64_C(96) * 1024 * 1024) /* 96 MiB */
 #define RT_HEAP_RESERVED 64                       /* errno's word, argv and "prog", before the first block */
-#define C_CLASSES 22                              /* block sizes 16 << 0 to 16 << 21 bytes */
-#define C_FREE 0x80u                              /* in c_heap_cls: the block is free */
-#define C_OWNED 0x40u                             /* in c_heap_cls: the block is the runtime's (c_own) */
 #define C_INT_MAX UINT64_C(0x7fffffff)
 #define C_EOF UINT64_C(0xffffffff) /* the int -1, in w0 */
 
@@ -57,14 +54,33 @@ static void c_threads_start(guest_cpu *cpu);
 #define C_UNLOCK(m) ((void)0)
 #define C_ERRNO_ADDR c_errno_addr
 #endif
-/* The heap: blocks of 16 << class bytes, from c_heap_lo up to the bump pointer c_heap_top, below c_heap_end. Freed
- * blocks go on one list per class, linked through their first 8 bytes (guest memory). c_heap_cls holds, for each
- * 16-byte granule, 0 or the class + 1 of the block that starts there, with C_FREE while it is free; so a free of
- * anything but a live block's start is found. C_OWNED marks a live block the guest may read and write but not free
- * (036: the SDL wrappers' blocks). Deterministic: no host address decides anything. */
+/* The heap (044; docs/translator.md, "Memory allocation"): blocks side by side from c_heap_lo to c_heap_top, the top, below
+ * c_heap_end. A block's address p is what malloc returns, a multiple of 16. Its first 8 bytes are before p: the word at
+ * p - 8 is its size, header included and a multiple of 16, with the C_ flags below; the word at p - 4 is made from p and
+ * the first word, so a wrong pointer or a header the program wrote over is found. All of it is guest memory, little-endian. */
+#define C_USED 1u          /* in use, or waiting; without it the block is free */
+#define C_PREV_USED 2u     /* the block before is not free */
+#define C_OWNED 4u         /* the runtime's: the guest may read and write it but not free it (c_own, 036) */
+#define C_WAITING 8u       /* freed, and kept whole for the next malloc of its size */
+#define C_BLOCK_MIN 32u    /* a free block holds two links and its size again at its end */
+#define C_WAIT_MAX 512u    /* the largest block that waits */
+#define C_JOIN_FROM 65536u /* a request from here on joins the waiting blocks first */
+#define C_WAIT_COUNT 512u  /* so many waiting blocks are joined at once: a longer pause would show in a game */
+#define C_LISTS 256u       /* lists of free blocks: by size below 1 KiB, then 8 for each power of two */
+#define C_LOOK 32u         /* blocks of the request's own list to look at first */
 static uint64_t c_heap_lo, c_heap_top, c_heap_end;
-static unsigned char *c_heap_cls;
-static uint64_t c_free_head[C_CLASSES];
+static uint64_t c_free_list[C_LISTS], c_free_map[C_LISTS / 64]; /* a bit for each list that is not empty */
+static uint64_t c_wait_list[C_WAIT_MAX / 16 + 1];
+static unsigned c_waiting; /* the blocks on them */
+
+/* tests/host/heap_test.c counts with these. C_HEAP_LOCKED is in every function that needs the lock held, and C_HEAP_READ
+ * where a header is read. */
+#ifndef C_HEAP_LOCK
+#define C_HEAP_LOCK() C_LOCK(c_heap_lock)
+#define C_HEAP_UNLOCK() C_UNLOCK(c_heap_lock)
+#define C_HEAP_LOCKED() ((void)0)
+#define C_HEAP_READ() ((void)0)
+#endif
 
 /* ---- Small helpers */
 
@@ -185,11 +201,6 @@ _Noreturn void rt_start(guest_cpu *cpu, const rt_program *prog)
   memcpy(c_ptr(base + 32, 5, 0), "prog", 5);
   c_heap_lo = c_heap_top = base + RT_HEAP_RESERVED;
   c_heap_end = base + RT_HEAP_SIZE;
-  c_heap_cls = calloc((size_t)((c_heap_end - c_heap_lo) / 16), 1);
-  if (!c_heap_cls) {
-    fprintf(stderr, "recomp: out of memory for the heap\n");
-    rt_fatal();
-  }
   cpu->sp = top;
   cpu->x[0] = 1;
   cpu->x[1] = argv;
@@ -213,91 +224,356 @@ _Noreturn void rt_start(guest_cpu *cpu, const rt_program *prog)
 
 /* ---- Memory allocation */
 
-/* A block of at least n bytes, 16-byte aligned, or 0 when the heap has no room. */
-static uint64_t c_alloc_locked(uint64_t n, uint64_t at);
-
-static uint64_t c_alloc(uint64_t n, uint64_t at)
+_Noreturn static void c_damaged(uint64_t at)
 {
-  uint64_t a;
-  C_LOCK(c_heap_lock);
-  a = c_alloc_locked(n, at);
-  C_UNLOCK(c_heap_lock);
-  return a;
+  fprintf(stderr, "recomp: heap damaged (the program wrote outside its blocks or in a freed one) at 0x%llx\n",
+          (unsigned long long)at);
+  rt_fatal();
+}
+
+static uint64_t c_size(uint32_t word)
+{
+  return word & ~15u;
+}
+
+static uint32_t c_check(uint64_t p, uint32_t word)
+{
+  return ((uint32_t)(p >> 4) ^ word ^ 0x5a17c0deu) * 0x9e3779b1u;
+}
+
+/* The first word of the header of the block at p, or 0 when no block starts there. p may be anything. */
+static uint32_t c_head(uint64_t p)
+{
+  uint64_t v;
+  C_HEAP_LOCKED();
+  if (p < c_heap_lo || p >= c_heap_top || p % 16)
+    return 0;
+  C_HEAP_READ();
+  memcpy(&v, rt_mem + (size_t)(p - 8 - rt_mem_start), 8);
+  v = G_LE64(v);
+  return (uint32_t)(v >> 32) == c_check(p, (uint32_t)v) ? (uint32_t)v : 0;
+}
+
+static void c_head_set(uint64_t p, uint32_t word)
+{
+  uint64_t v = (uint64_t)c_check(p, word) << 32 | word;
+  C_HEAP_LOCKED();
+  v = G_LE64(v);
+  memcpy(rt_mem + (size_t)(p - 8 - rt_mem_start), &v, 8);
+}
+
+/* No block starts at p any more. */
+static void c_head_clear(uint64_t p)
+{
+  C_HEAP_LOCKED();
+  memset(rt_mem + (size_t)(p - 8 - rt_mem_start), 0, 8);
+}
+
+/* A free block is on the list of its size, linked both ways: the next one's address at p, the one before at p + 8, and
+ * its size again in its last 8 bytes, where the block after it finds it. */
+static unsigned c_list_of(uint64_t size)
+{
+  const uint64_t units = size / 16;
+  unsigned e;
+  if (units < 64)
+    return (unsigned)units;
+  e = 63u - (unsigned)__builtin_clzll(units);
+  return 64 + (e - 6) * 8 + (unsigned)(units >> (e - 3) & 7);
+}
+
+/* The header of the free block at p, which must follow the block at before (0: none) on its list. */
+static uint32_t c_listed(uint64_t p, uint64_t before, uint64_t at)
+{
+  const uint32_t word = c_head(p);
+  if (!word || (word & C_USED) || g_ld64(p + 8, at) != before)
+    c_damaged(at);
+  return word;
+}
+
+static void c_list_put(uint64_t p, uint64_t size, uint64_t at)
+{
+  const unsigned k = c_list_of(size);
+  const uint64_t next = c_free_list[k];
+  c_head_set(p, (uint32_t)size | C_PREV_USED); /* two free blocks are never side by side */
+  g_st64(p, next, at);
+  g_st64(p + 8, 0, at);
+  g_st64(p + size - 16, size, at);
+  if (next) {
+    c_listed(next, 0, at);
+    g_st64(next + 8, p, at);
+  }
+  c_free_list[k] = p;
+  c_free_map[k / 64] |= UINT64_C(1) << k % 64;
+}
+
+static void c_list_take(uint64_t p, uint32_t word, uint64_t at)
+{
+  const unsigned k = c_list_of(c_size(word));
+  const uint64_t next = g_ld64(p, at), before = g_ld64(p + 8, at);
+  C_HEAP_LOCKED();
+  if (before ? !c_head(before) || (c_head(before) & C_USED) || g_ld64(before, at) != p : c_free_list[k] != p)
+    c_damaged(at);
+  if (next) {
+    c_listed(next, p, at);
+    g_st64(next + 8, before, at);
+  }
+  if (before)
+    g_st64(before, next, at);
+  else if (!(c_free_list[k] = next))
+    c_free_map[k / 64] &= ~(UINT64_C(1) << k % 64);
+}
+
+/* Frees the block at p for good, its header word given: joins it to its free neighbours, or to the space above the top. */
+static void c_join(uint64_t p, uint32_t word, uint64_t at)
+{
+  uint64_t size = c_size(word), next = p + size;
+  uint32_t w;
+  C_HEAP_LOCKED();
+  c_head_clear(p); /* so a second free of p is found, wherever p is by then */
+  if (next != c_heap_top) {
+    if (!(w = c_head(next)))
+      c_damaged(at);
+    if (!(w & C_USED)) {
+      c_list_take(next, w, at);
+      size += c_size(w);
+    }
+  }
+  if (!(word & C_PREV_USED)) {
+    const uint64_t before = p - g_ld64(p - 16, at);
+    w = c_head(before);
+    if (!w || (w & C_USED) || c_size(w) != p - before)
+      c_damaged(at);
+    c_list_take(before, w, at);
+    size += p - before;
+    p = before;
+  }
+  next = p + size;
+  if (next == c_heap_top) {
+    c_heap_top = p;
+    return;
+  }
+  if (!(w = c_head(next)))
+    c_damaged(at);
+  c_head_set(next, w & ~C_PREV_USED);
+  c_list_put(p, size, at);
+}
+
+/* A small freed block first waits on a list of its own size, linked through its first 8 bytes, and for its neighbours it
+ * is still in use. This joins them all; returns whether there were any. */
+static int c_join_waiting(uint64_t at)
+{
+  int any = 0;
+  unsigned k;
+  C_HEAP_LOCKED();
+  for (k = 0; k <= C_WAIT_MAX / 16; k++)
+    while (c_wait_list[k]) {
+      const uint64_t p = c_wait_list[k];
+      const uint32_t word = c_head(p);
+      if (!(word & C_WAITING) || c_size(word) != k * 16)
+        c_damaged(at);
+      c_wait_list[k] = g_ld64(p, at);
+      c_join(p, word, at);
+      any = 1;
+    }
+  c_waiting = 0;
+  return any;
+}
+
+/* A block's size for n bytes; n is at most the heap's size. */
+static uint64_t c_size_for(uint64_t n)
+{
+  const uint64_t size = (n + 8 + 15) & ~UINT64_C(15);
+  return size < C_BLOCK_MIN ? C_BLOCK_MIN : size;
+}
+
+/* A block of size bytes, header included, or 0. First the best of the first C_LOOK blocks of its own list, some of which may
+ * be too small; then any block of the next list that has one; then the space above the top; and only when that is full the
+ * rest of its own list, which can be long. */
+static uint64_t c_find(uint64_t size, uint64_t at)
+{
+  const unsigned own = c_list_of(size);
+  uint64_t p = 0, best = 0, q = c_free_list[own], before = 0;
+  unsigned k, i;
+  uint32_t word;
+  C_HEAP_LOCKED();
+  for (i = 0; q && i < C_LOOK && best != size; i++) {
+    word = c_listed(q, before, at);
+    if (c_size(word) >= size && (!p || c_size(word) < best)) {
+      p = q;
+      best = c_size(word);
+    }
+    before = q;
+    q = g_ld64(q, at);
+  }
+  for (k = own + 1; !p && k < C_LISTS; k = (k / 64 + 1) * 64) {
+    const uint64_t map = c_free_map[k / 64] >> k % 64;
+    if (map)
+      p = c_free_list[k + (unsigned)__builtin_ctzll(map)];
+  }
+  if (!p && size <= c_heap_end - (c_heap_top - 8)) {
+    p = c_heap_top;
+    c_heap_top += size;
+    c_head_set(p, (uint32_t)size | C_USED | C_PREV_USED);
+    return p;
+  }
+  for (; !p && q; before = q, q = g_ld64(q, at))
+    if (c_size(c_listed(q, before, at)) >= size)
+      p = q;
+  if (!p)
+    return 0;
+  word = c_head(p);
+  if (!word || (word & C_USED) || c_size(word) < size)
+    c_damaged(at);
+  c_list_take(p, word, at);
+  best = c_size(word);
+  if (best - size >= C_BLOCK_MIN) {
+    c_list_put(p + size, best - size, at);
+    best = size;
+  } else {
+    if (!(word = c_head(p + best))) /* a free block is never the last */
+      c_damaged(at);
+    c_head_set(p + best, word | C_PREV_USED);
+  }
+  c_head_set(p, (uint32_t)best | C_USED | C_PREV_USED);
+  return p;
 }
 
 static uint64_t c_alloc_locked(uint64_t n, uint64_t at)
 {
-  unsigned k = 0;
-  uint64_t size = 16, a;
+  uint64_t size, p;
+  C_HEAP_LOCKED();
   if (n > c_heap_end - c_heap_lo)
     return 0;
-  while (size < n) {
-    size <<= 1;
-    k++;
+  size = c_size_for(n);
+  if (size <= C_WAIT_MAX && (p = c_wait_list[size / 16])) {
+    const uint32_t word = c_head(p);
+    if (!(word & C_WAITING) || c_size(word) != size)
+      c_damaged(at);
+    c_wait_list[size / 16] = g_ld64(p, at);
+    c_waiting--;
+    c_head_set(p, word & ~C_WAITING);
+    return p;
   }
-  if (k >= C_CLASSES)
-    return 0;
-  a = c_free_head[k];
-  if (a) {
-    uint64_t g = (a - c_heap_lo) / 16, next = g_ld64(a, at);
-    if (next) {
-      uint64_t gn = (next - c_heap_lo) / 16;
-      if (next < c_heap_lo || next >= c_heap_top || (next - c_heap_lo) % 16 || c_heap_cls[gn] != (C_FREE | (k + 1))) {
-        fprintf(stderr, "recomp: heap damaged (a freed block was written) at 0x%llx\n", (unsigned long long)at);
-        rt_fatal();
-      }
-    }
-    c_free_head[k] = next;
-    c_heap_cls[g] = (unsigned char)(k + 1);
-    return a;
-  }
-  if (size > c_heap_end - c_heap_top)
-    return 0;
-  a = c_heap_top;
-  c_heap_top += size;
-  c_heap_cls[(a - c_heap_lo) / 16] = (unsigned char)(k + 1);
-  return a;
+  if (n >= C_JOIN_FROM)
+    c_join_waiting(at);
+  p = c_find(size, at);
+  if (!p && c_join_waiting(at))
+    p = c_find(size, at);
+  return p;
 }
 
-/* The class + 1 of the live block that starts at p, or 0. A block marked by c_own gives 0, so the guest's free and
- * realloc of one stop. */
-static unsigned c_block(uint64_t p)
+/* A block of at least n bytes, 16-byte aligned, or 0 when the heap has no room. */
+static uint64_t c_alloc(uint64_t n, uint64_t at)
 {
-  unsigned c = 0;
-  C_LOCK(c_heap_lock);
-  if (p >= c_heap_lo && p < c_heap_top && (p - c_heap_lo) % 16 == 0) {
-    c = c_heap_cls[(p - c_heap_lo) / 16];
-    if (c & (C_FREE | C_OWNED))
-      c = 0;
-  }
-  C_UNLOCK(c_heap_lock);
-  return c;
+  uint64_t p;
+  C_HEAP_LOCK();
+  p = c_alloc_locked(n, at);
+  C_HEAP_UNLOCK();
+  return p;
 }
 
-static void c_release(uint64_t p, unsigned cls, uint64_t at)
+/* Whether a header is that of a block the program has and may free (owned 0), or of one of the runtime's (C_OWNED). */
+static int c_live(uint32_t word, uint32_t owned)
 {
-  C_LOCK(c_heap_lock);
-  g_st64(p, c_free_head[cls - 1], at);
-  c_free_head[cls - 1] = p;
-  c_heap_cls[(p - c_heap_lo) / 16] = (unsigned char)(C_FREE | cls);
-  C_UNLOCK(c_heap_lock);
+  return (word & (C_USED | C_WAITING | C_OWNED)) == (C_USED | owned);
+}
+
+/* Frees the block at p, in one locked step, so that of two threads freeing it one is told. Returns 0, having done nothing, when
+ * p is not such a block (c_live). */
+static int c_free_live(uint64_t p, uint32_t owned, uint64_t at)
+{
+  uint32_t word;
+  int ok;
+  C_HEAP_LOCK();
+  word = c_head(p);
+  ok = c_live(word, owned);
+  if (ok && c_size(word) <= C_WAIT_MAX) {
+    g_st64(p, c_wait_list[c_size(word) / 16], at);
+    c_wait_list[c_size(word) / 16] = p;
+    c_head_set(p, (word & ~C_OWNED) | C_WAITING);
+    if (++c_waiting == C_WAIT_COUNT)
+      c_join_waiting(at);
+  } else if (ok) {
+    c_join(p, word, at);
+  }
+  C_HEAP_UNLOCK();
+  return ok;
+}
+
+/* Releases a block that the runtime took with c_alloc. */
+static void c_release(uint64_t p, uint64_t at)
+{
+  if (!c_free_live(p, 0, at))
+    c_damaged(at);
 }
 
 /* Marks a block c_alloc has just returned as the runtime's own (036). */
-static void c_own(uint64_t p)
+static void c_own(uint64_t p, uint64_t at)
 {
-  C_LOCK(c_heap_lock);
-  c_heap_cls[(p - c_heap_lo) / 16] |= C_OWNED;
-  C_UNLOCK(c_heap_lock);
+  uint32_t word;
+  C_HEAP_LOCK();
+  if (!(word = c_head(p)))
+    c_damaged(at);
+  c_head_set(p, word | C_OWNED);
+  C_HEAP_UNLOCK();
 }
 
 /* Releases a block marked by c_own, and its mark. */
 static void c_release_owned(uint64_t p, uint64_t at)
 {
-  C_LOCK(c_heap_lock);
-  const unsigned cls = c_heap_cls[(p - c_heap_lo) / 16] & ~C_OWNED;
-  C_UNLOCK(c_heap_lock);
-  c_release(p, cls, at);
+  if (!c_free_live(p, C_OWNED, at))
+    c_damaged(at);
+}
+
+enum { C_NO_BLOCK, C_RESIZED, C_MUST_MOVE };
+
+/* Makes the program's block at p hold n bytes where it is, if it can: a shorter one gives back its rest, a longer one takes
+ * the space above the top or the free block after it. *room is how many bytes it held. As in malloc, a large request joins the
+ * waiting blocks first: one of them may be all that is in the way. */
+static int c_resize(uint64_t p, uint64_t n, uint64_t *room, uint64_t at)
+{
+  uint64_t size, have, next;
+  uint32_t word, w;
+  int done = C_NO_BLOCK;
+  C_HEAP_LOCK();
+  word = c_head(p);
+  if (c_live(word, 0) && n >= C_JOIN_FROM) {
+    c_join_waiting(at);
+    word = c_head(p); /* the block before may be free now */
+  }
+  if (c_live(word, 0)) {
+    done = C_MUST_MOVE;
+    have = c_size(word);
+    *room = have - 8;
+    next = p + have;
+    size = n > c_heap_end - c_heap_lo ? UINT64_MAX : c_size_for(n);
+    if (size > have && next == c_heap_top) {
+      if (size - have <= c_heap_end - (c_heap_top - 8))
+        have = size;
+      c_heap_top = p + have;
+    } else if (size > have) {
+      if (!(w = c_head(next)))
+        c_damaged(at);
+      if (!(w & C_USED) && have + c_size(w) >= size) {
+        c_list_take(next, w, at);
+        have += c_size(w);
+        if (!(w = c_head(p + have)))
+          c_damaged(at);
+        c_head_set(p + have, w | C_PREV_USED);
+      }
+    }
+    if (have >= size) {
+      done = C_RESIZED;
+      if (have - size >= C_BLOCK_MIN) {
+        c_head_set(p, (uint32_t)size | (word & 15));
+        c_join(p + size, (uint32_t)(have - size) | C_USED | C_PREV_USED, at);
+      } else {
+        c_head_set(p, (uint32_t)have | (word & 15));
+      }
+    }
+  }
+  C_HEAP_UNLOCK();
+  return done;
 }
 
 /* ---- Thread-local storage (ticket 031): AArch64's variant 1. TP points to a 16-byte thread control block (zero);
@@ -349,51 +625,54 @@ void rt_c_calloc(guest_cpu *cpu, uint64_t at)
   cpu->x[0] = p;
 }
 
+/* Stops at a free or realloc of what is no block of the program's. */
+_Noreturn static void c_bad_block(const char *what, uint64_t p, uint64_t at)
+{
+  fprintf(stderr, "recomp: bad %s of 0x%llx at 0x%llx (not a block, freed already, or the bytes before it were overwritten)\n",
+          what, (unsigned long long)p, (unsigned long long)at);
+  rt_fatal();
+}
+
 void rt_c_free(guest_cpu *cpu, uint64_t at)
 {
   uint64_t p = cpu->x[0];
-  unsigned cls;
-  if (!p)
-    return;
-  cls = c_block(p);
-  if (!cls) {
-    fprintf(stderr, "recomp: bad free of 0x%llx at 0x%llx\n", (unsigned long long)p, (unsigned long long)at);
-    rt_fatal();
-  }
-  c_release(p, cls, at);
+  if (p && !c_free_live(p, 0, at))
+    c_bad_block("free", p, at);
 }
 
 void rt_c_realloc(guest_cpu *cpu, uint64_t at)
 {
-  uint64_t p = cpu->x[0], n = cpu->x[1], q, cap;
-  unsigned cls;
+  uint64_t p = cpu->x[0], n = cpu->x[1], q, room = 0;
   if (!p) {
+    cpu->x[0] = n;
     rt_c_malloc(cpu, at);
     return;
   }
-  cls = c_block(p);
-  if (!cls) {
-    fprintf(stderr, "recomp: bad realloc of 0x%llx at 0x%llx\n", (unsigned long long)p, (unsigned long long)at);
-    rt_fatal();
-  }
   if (n == 0) { /* glibc 2.39: frees p and returns NULL */
-    c_release(p, cls, at);
+    if (!c_free_live(p, 0, at))
+      c_bad_block("realloc", p, at);
     cpu->x[0] = 0;
     return;
   }
-  cap = UINT64_C(16) << (cls - 1);
-  if (n <= cap) {
-    cpu->x[0] = p;
+  switch (c_resize(p, n, &room, at)) {
+  case C_NO_BLOCK:
+    c_bad_block("realloc", p, at);
+  case C_RESIZED:
     return;
+  default:
+    break;
   }
   q = c_alloc(n, at);
+  /* It has joined the waiting blocks before it gave up, so there may be room behind the block now. */
+  if (!q && c_resize(p, n, &room, at) == C_RESIZED)
+    return;
   if (!q) {
     c_set_errno(GUEST_ENOMEM);
     cpu->x[0] = 0;
     return;
   }
-  memcpy(c_ptr(q, cap, at), c_ptr(p, cap, at), (size_t)cap);
-  c_release(p, cls, at);
+  memcpy(c_ptr(q, room, at), c_ptr(p, room, at), (size_t)room);
+  c_release(p, at);
   cpu->x[0] = q;
 }
 
@@ -832,7 +1111,7 @@ void rt_c_qsort(guest_cpu *cpu, uint64_t at)
     rt_fatal();
   }
   c_msort(&s, base, n);
-  c_release(s.tmp, c_block(s.tmp), at);
+  c_release(s.tmp, at);
   *cpu = saved;
 }
 

@@ -433,7 +433,7 @@ comments in the generated C give the same words). The same for `tests/switch/hel
 `tests/switch-host/xlat_nxhello/generate.sh` builds it (plain `make`, so already upstream's flags). Result before
 030: switch-breakout `unsupported: 18`, exactly the four forms above (7 + 4 + 6 + 1; its `ldr q` and `stur q` were
 already supported); nxhello `unsupported: 0` and no vector instruction. After 030 both report `unsupported: 0`.
-The C library test programs (`clib`, `cheap`, `cstr`) keep `-fno-tree-vectorize` (023's choice; not surveyed).
+The C library test programs (`clib`, `cheap`, `cheapbig`, `cstr`) keep `-fno-tree-vectorize` (023's choice; not surveyed).
 
 ### SIMD forms (040)
 
@@ -483,7 +483,7 @@ function symbols there start the chunks. `--functions` lists those symbols' name
 functions. Without `--map` the translator works as in 022.
 
 **Start and exit.** `_start`, `__libc_start_main` and the library's start-up code are not translated. The generated
-`main` calls `rt_start`, which builds the arena (the segments, then a 32 MiB heap from the highest segment end rounded
+`main` calls `rt_start`, which builds the arena (the segments, then a 96 MiB heap from the highest segment end rounded
 up to 64 KiB, then the 64 KiB gap and the 1 MiB stack, all inside the 192 MiB limit) and calls the program's `main`
 with `argc` = 1 and `argv` = `{"prog", NULL}` in guest memory, SP 16-byte aligned and x30 set to `RT_RET_MAIN`, an
 address no code has. Reaching it ends the dispatch loop, and `main`'s result goes to `exit`: host `stdout` and
@@ -650,14 +650,32 @@ else (`%n`, `%a`, `%ls`, `L`, positional `%1$d`, a float result over 4,095 chara
 return what glibc returns.
 
 **Memory allocation.** Guest pointers must be guest addresses, so `malloc`, `calloc`, `realloc` and `free` are a small
-deterministic allocator over the 32 MiB heap. Blocks are 16-byte aligned with sizes of 16 bytes times a power of two;
-freed blocks go on one list per size, linked through their first 8 bytes, and a host-side byte per 16-byte granule
-records where live and free blocks start. `malloc(0)` returns a unique non-NULL pointer as glibc does; `free(NULL)`
-does nothing; `realloc` keeps the block when it is big enough and otherwise copies (`realloc(p, 0)` with `p` not NULL
-frees `p` and returns NULL, as glibc 2.39 does); `calloc` checks `n * size` for overflow and zeroes. A request that does
-not fit returns NULL and sets the guest `errno` to `ENOMEM` (12). A `free` of a pointer the allocator did not return
-(or of a freed one) stops with `recomp: bad free of 0x<addr> at 0x<call address>`, a `realloc` of one with
-`recomp: bad realloc`. Addresses differ from glibc's; the tests never print them.
+deterministic allocator over the 96 MiB heap (044; 023's had 32 MiB). `malloc(0)` returns a unique non-NULL pointer as glibc
+does; `free(NULL)` does nothing; `realloc(p, 0)` with `p` not NULL frees `p` and returns NULL, as glibc 2.39 does; `calloc`
+checks `n * size` for overflow and zeroes. A request that does not fit returns NULL and sets the guest `errno` to `ENOMEM` (12),
+as newlib does on the Switch. Addresses differ from glibc's; the tests never print them.
+- **Blocks** lie side by side from the heap's start to the *top*; above it nothing was used yet. A block is 16-byte aligned. The 8
+  bytes before it are its header, little-endian: a word with its size (header included, a multiple of 16, at least 32) and four flags
+  in the low bits (1 in use, 2 the block before is not free, 4 the runtime's own, 8 waiting), and a check word made from the
+  address and the first word. So `malloc(24)` takes 32 bytes, and `malloc(3686400)` 3,686,416.
+- **A free block** holds the addresses of the next and the last block on its list, and its size again in its last 8 bytes. There is a
+  list for each size below 1 KiB, and 8 for each power of two above. Freeing joins a block to free neighbours, or to the space above the top.
+- **`malloc`** takes the best of the first 32 blocks of its size's list, then a block of the next list that has one, then the space above
+  the top, and only then looks through the rest of its own list, which can be long. What it does not need, from 32 bytes on, becomes a free block.
+- **Small blocks wait.** A freed block of at most 512 bytes (`malloc` of up to 504) keeps its size on a list of its own, for the next `malloc` of that
+  size. All are joined before a request of 64 KiB or more (`realloc` too), before any refusal, and as soon as 512 wait: a request is refused only
+  when no free block, nor the space above the top, holds it.
+- **The longest call.** While there is room above the top, a `malloc` that joins nothing reads at most 32 headers. One call joins at most 512 blocks, and
+  reads at most 11 headers for each: about 250,000 PowerPC instructions. That is 0.1 ms on a PS3 at one instruction a cycle (an estimate: cache misses are not counted).
+- **`realloc`** stays in place when it shrinks, when the block is the last and there is room, and when the block after it is free, not
+  waiting, and large enough. Otherwise it copies. If there is no place for the copy, it looks behind the block once more, now that no block waits, before it
+  gives NULL. It never grows into a free block *before* it, so it can be refused although the two together would do.
+- **Mistakes of the program.** A `free` of a pointer that is no block, or of a freed one, stops with `recomp: bad free of 0x<addr> at 0x<call
+  address> (not a block, freed already, or the bytes before it were overwritten)`, a `realloc` of one with `recomp: bad realloc`.
+  A write past a block's end changes the next header; the program stops when that is next read, with that message or with
+  `recomp: heap damaged`, which is also what a freed block the program wrote into gives. Every link read from guest memory is checked first.
+  The end of a block is not checked at each write, so the stop can come much later than the mistake.
+- **Cost:** 044's summary has the PowerPC instructions of a `malloc` and `free`.
 
 **Numbers, errno and sorting.** `atoi`, `strtol` and `strtoul` are written in the runtime (C locale, bases 0 and 2 to
 36, as glibc 2.39 does them for C11 programs: no `0b` prefix; `"0x"` with no hex digit converts the `0` and leaves
@@ -751,8 +769,8 @@ devkitA64's debug sections are at address 0, where `.text` is too.
 
 **Load base.** The image is placed at the fixed base `0x10000000` (64 KiB aligned, so the segments keep their
 alignment and `adrp` stays right): every segment, section, symbol and branch target is its link address plus the
-base. The base is not 0 so that a null pointer is never a guest address of the image. With the 32 MiB heap and the
-stack the arena is about 34 MiB, under the 192 MiB limit.
+base. The base is not 0 so that a null pointer is never a guest address of the image. With the 96 MiB heap and the
+stack the arena is the image and about 98 MiB more, under the 192 MiB limit.
 
 **Relocations.** The ELF's relocations are RELR only (`DT_RELR`, `DT_RELRSZ`, `DT_RELRENT` 8). The translator decodes
 the table per the ELF gABI (an even entry is an address and relocates that word, then the word after it starts a
@@ -1088,7 +1106,7 @@ loop barriers.
 
 **Guest threads.** Each guest thread has its own `guest_cpu` (registers, flags, vector registers, `tpidr` =
 `TPIDR_EL0` and the exclusive monitor `excl`) and runs the dispatch loop on its own host thread. `pthread_create`
-(attributes must be NULL, or it stops) takes a 256 KiB stack from the 32 MiB guest heap and, when the program has
+(attributes must be NULL, or it stops) takes a 256 KiB stack from the guest heap and, when the program has
 TLS, a thread-local block; it returns `EAGAIN` when the heap has no room or the host cannot start a thread. The new
 CPU has x0 = the argument, SP 16 bytes below the stack's top (the 4 bytes at SP are the thread's errno word, an `int`), x30 =
 `RT_RET_THREAD` (`0xfffffffffffff020`, an address no code has) and PC = the start routine. Reaching `RT_RET_THREAD`
@@ -1115,7 +1133,7 @@ value set under a deleted key is not seen under a new one. `sched_yield` yields 
 
 **Per-thread runtime state.** errno is per thread: `__errno_location` returns the calling thread's word (the main
 thread's at the heap's start, another's at its stack's top), and the wrappers that set errno set the calling
-thread's. The heap allocator runs under one lock; every output wrapper (the `printf` family, `puts`, `putchar`, `fputs`,
+thread's. Each call of the heap allocator runs under one lock, from the first look at a header to the last change (044); every output wrapper (the `printf` family, `puts`, `putchar`, `fputs`,
 `fputc`, `fwrite`, `fflush`) writes under another, so one call's output is never split by another thread's and the
 output hook (025) is never entered by two threads at once. `printf`'s digit buffer is per call. The dispatch loop, nested runs and
 the translated chunks keep no static state.
@@ -1200,7 +1218,8 @@ libnx program's `PT_TLS` is still refused (024).
 - A nested run (a `qsort` comparator, a `pthread_once` routine, a key destructor) runs on the calling thread's
   stack below its SP.
 - glibc's own internal locking (`stdio`, `malloc`) is not run: the runtime's wrappers lock instead.
-- Thread stacks are fixed at 256 KiB, from the 32 MiB heap, which bounds the number of live threads (about 120).
+- Thread stacks are fixed at 256 KiB, from the 96 MiB heap, which bounds the number of live threads (about 380). On the PS3 each one
+  also takes a 256 KiB host stack, so memory ends sooner there.
 
 **On the PS3 (033).** `thread.h` chooses its platform by `__lv2ppu__`, which PSL1GHT's ppu-gcc defines (not by `__PPU__`: the
 big-endian lane's `powerpc64-linux-gnu-gcc` defines that one too for `-mcpu=cell`): the POSIX types and
@@ -1756,11 +1775,9 @@ guest memory with libSDL2.a's layout. Offsets in bytes:
 - `SDL_CreateRGBSurfaceWithFormat(flags, w, h, depth, format)`: one of the four formats; the depth is ignored. Both
   ignore the flags.
 - Sides from 0 to 16384. With a side of 0, `pixels` is NULL, and fills and blits do nothing.
-- The guest heap is the real limit: 32 MiB, in blocks of a power of two, so a surface takes the next power of two above
-  `w * h * 4`. 7 surfaces of 1280x720 fit (4 MiB each), or 3 of 1920x1080 (8 MiB each), and one surface has at most
-  16 MiB of pixels (2048x2048). That is for a fresh heap: `malloc`, thread stacks and texture lock buffers share it, and
-  a freed block is never split or joined, so it only serves its own size again. After 7 freed surfaces of 1280x720, one
-  of 1920x1080 does not fit. Running out stops, with the number of bytes asked for in the message.
+- The guest heap is the real limit: 96 MiB, of which a surface takes `w * h * 4` bytes and a few more. 27 surfaces of 1280x720 fit,
+  or 12 of 1920x1080. That is for a fresh heap: `malloc`, thread stacks and texture lock buffers share it. Freed surfaces join, so
+  their room serves larger ones (044). Running out stops, with the number of bytes asked for in the message.
 - A new surface has colour and alpha mods 255, no colour key, and blend mode `BLEND` for the formats with alpha, `NONE`
   for the X formats.
 - `SDL_FreeSurface(surface)` takes 1 off `refcount` in the guest's struct, and frees the surface, locked or not, when
@@ -2206,8 +2223,8 @@ NULL, closed or wrong handle stops. `SDL_Quit` leaves streams alone.
 **Whole files.** `SDL_LoadFile_RW(src, datasize, freesrc)` gives NULL if `src` is NULL. Else it reads from the position to the end
 into a block of the program's heap, puts a 0 byte after it, stores the length (a `size_t`) if `datasize` is not NULL, and
 closes `src` if `freesrc` is not 0. `SDL_LoadFile(file, datasize)` opens with `rb` and closes. **A full heap stops, with the
-number of bytes in the message** (deviation: SDL gives NULL): the largest block is 16 MiB, and a game would silently lose
-its music.
+number of bytes in the message** (deviation: SDL gives NULL): a game would silently lose its music. How large a file
+can be on a PS3 is in "Memory on the PS3 (044)".
 
 **Memory.** The four are 023's `malloc`, `calloc`, `realloc` and `free`, with SDL's sizes: `SDL_malloc(0)` asks for 1 byte,
 `SDL_calloc` with either 0 for 1 by 1, `SDL_realloc(NULL, 0)` for 1. Blocks from any of these, `SDL_LoadFile` and
@@ -2482,6 +2499,21 @@ of it in software (`tests/switch-host/xlat_sdlcolours`), the PS3's test build ta
 (`tests/switch-ps3-emulator/sdlcolours_frames`). What the RSX makes of a picture only a screen shows ([sdlrender.md](sdlrender.md),
 "The colour test program").
 
+## Memory on the PS3 (044)
+
+A PS3 program shares its memory between the arena (the heap and the image), the RSX's host buffer, and what the host keeps itself:
+the picture, a second copy of each texture, open files, sound and thread stacks. The totals here are RPCS3's, without firmware: 209 MiB for a
+program, its own code included. How much the system takes on a real PS3 is not measured.
+- `engine/ps3/video.c` gives the RSX a host buffer of 1 MiB, which holds only the 512 KiB of commands: every surface, texture and vertex
+  buffer is in the RSX's own memory. Until 044 it was 128 MiB, and a heap of 96 MiB did not fit beside it.
+- The arena is one block, cleared at the start. When it does not fit, the program stops with `recomp: out of memory for guest memory`.
+- `tests/ps3-emulator/heap_budget` takes the RSX's buffer, the arena with an 8 MiB image, 8 threads and 16 MiB of host blocks, and then reads a
+  file of 24 MiB. The least free memory on the way is 33 MiB in RPCS3, while the file's
+  block grows from 16 to 32 MiB.
+- **Files.** A file is read into a host block that doubles, so while it moves the old and the new one are both there; then `SDL_LoadFile` puts
+  a copy into the guest heap. Files up to 24 MiB have room to spare. From 32 MiB on nearly all the memory is in use (3.3 MiB free in
+  RPCS3), and a file of 64 MiB, the limit elsewhere, does not load on a PS3.
+
 ## System calls
 
 `SVC #0` at address `addr` calls `rt_syscall(cpu, addr)`. The number is in `x8`:
@@ -2587,6 +2619,7 @@ of it in software (`tests/switch-host/xlat_sdlcolours`), the PS3's test build ta
     buckets, blocks of many sizes freed and allocated again, `calloc` over a dirty freed block, `malloc(0)`,
     `free(NULL)`, `realloc(NULL, n)`, `realloc(p, 0)`, and requests above `PTRDIFF_MAX` (NULL and `ENOMEM`). It
     prints checksums.
+  - `cheapbig` (044): blocks as large as pictures and music, loaded and freed in turn, and a random mix with 10 MiB of blocks there.
   - `cstr`: every string and memory function with edge cases (empty strings, not found, overlapping `memmove` both
     ways, `strncpy` padding, zero sizes), `atoi`, `strtol` and `strtoul` with bases, signs, `endptr`, overflow and bad
     bases, `qsort` of ints, of 8-byte records with equal keys, of 48-byte records (glibc sorts those indirectly) and of
@@ -2612,6 +2645,9 @@ of it in software (`tests/switch-host/xlat_sdlcolours`), the PS3's test build ta
     counts by object and by helper) are written by hand, since the counts are not QEMU's output.
 - `tests/{host,big-endian}/libm_test.c` (ticket 040): `rand`, `sin`, `sinf` and `cosf`; see "Sine and cosine (040)".
 - `tests/{host,big-endian}/files_test.c` and `tests/host/saves_test.c` (ticket 041): see "Files (041)".
+- `tests/{host,big-endian}/heap_test.c` (ticket 044): random `malloc`, `calloc`, `realloc` and `free` against a model, with walks over the whole
+  heap that read the headers' bytes one by one; exact fits; how many headers a search reads; the lock, counted; and what stops.
+  `tests/ps3-emulator/heap_budget` (044): see "Memory on the PS3 (044)".
 - `tests/host/xlat_entry` (ticket 028) checks the entry points with a program `gen.py` writes in Python; see "Entry
   points (028)". It is not made by `regenerate.sh` and needs no cross tools.
 - The host and big-endian lanes build and run the `xlat_*` tests, so the translation runs on a little-endian and a
@@ -2637,7 +2673,7 @@ of it in software (`tests/switch-host/xlat_sdlcolours`), the PS3's test build ta
   atomics and TLS only as "Threads (031)" says, with its limits.
 - C library programs (see "C library"): static, glibc, only the functions on the wrapper list, only `stdout` and
   `stderr` (libnx programs have files, see "Files (041)"); no `vprintf` or other `va_list` functions, `scanf`, locale, signals, constructors or `atexit`. 128-bit floating point is done by `libgcc` functions, which are library calls not on the list.
-  `qsort` needs a heap block as big as the array. The heap is 32 MiB and its addresses are not glibc's. Matching the
+  `qsort` needs a heap block as big as the array. The heap is 96 MiB and its addresses are not glibc's. Matching the
   PS3's newlib `printf` output (`%g`, NaN spelling) is ticket 025's to check.
 - Before ticket 028 every word was a `switch` case and a label, so GCC could not keep values in registers across
   instructions. Since 028 only entry points are (see "Entry points (028)"); a function holding a `BR` still has a
@@ -2652,7 +2688,7 @@ of it in software (`tests/switch-host/xlat_sdlcolours`), the PS3's test build ta
 - The arena holds only what the segments say: bytes between segments, or after a segment's end in the same 4 KiB
   page, read as zeros. Linux maps whole pages from the file, so there a program reading past a segment's end sees
   the file's next bytes (or faults where nothing is mapped). Compiled code does not do this.
-- The 192 MiB arena limit is above what a PS3 program can allocate (about 213 MiB of its 256 MiB), so on the PS3 a
+- The 192 MiB arena limit is close to all a PS3 program can allocate (see "Memory on the PS3 (044)"), so on the PS3 a
   large arena fails first in `calloc`, with `recomp: out of memory for guest memory`.
 - The pointer-authentication hints (`XPACLRI`, `PACIA1716`, `PACIB1716`, `AUTIA1716`, `AUTIB1716` and the `Z` and
   `SP` forms such as `PACIASP` and `AUTIASP`) are unsupported: under `qemu-aarch64`'s default CPU they change x17 or

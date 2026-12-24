@@ -520,13 +520,21 @@ static void numbers(guest_cpu *cpu)
 
 /* ---- Whole files and memory */
 
+/* Leaves less than 16 MiB of the heap: a request of 2^24 bytes and more does not fit. */
+static void fill_heap(guest_cpu *cpu)
+{
+  call(cpu, rt_c_malloc, RT_HEAP_SIZE - (16u << 20), 0, 0, 0, 0);
+}
+
 static void load_16_mib(guest_cpu *cpu)
 {
+  fill_heap(cpu);
   file_fake = 16u << 20;
   call(cpu, rt_sdl_SDL_LoadFile, text(PATH, "romfs:/big"), 0, 0, 0, 0);
 }
 static void load_rw_16_mib(guest_cpu *cpu)
 {
+  fill_heap(cpu);
   file_fake = 16u << 20;
   call(cpu, rt_sdl_SDL_LoadFile_RW, disk(cpu, 0), 0, 1, 0, 0);
 }
@@ -567,7 +575,7 @@ static void whole_files(guest_cpu *cpu)
   expect(!call(cpu, rt_sdl_SDL_LoadFile, PATH, OUT, 0, 0, 0), "SDL_LoadFile of a missing file");
   file_rc = 1;
   expect(!call(cpu, rt_sdl_SDL_LoadFile, 0, OUT, 0, 0, 0), "SDL_LoadFile of a NULL path");
-  /* 2^24 bytes and a 0 need a block of 2^25, all the heap. */
+  /* 2^24 bytes and a 0, with less than that left. */
   expect_stop(cpu, load_16_mib, "SDL_LoadFile: out of guest heap for 16777217 bytes");
   expect_stop(cpu, load_rw_16_mib, "SDL_LoadFile_RW: out of guest heap for 16777217 bytes");
 }
@@ -575,21 +583,28 @@ static void whole_files(guest_cpu *cpu)
 static void free_surface(guest_cpu *cpu) { call(cpu, rt_sdl_SDL_free, surface, 0, 0, 0, 0); }
 static void free_stream(guest_cpu *cpu) { call(cpu, rt_c_free, disk(cpu, 0), 0, 0, 0, 0); }
 
+/* The bytes the program's or the runtime's block at a holds, or 0 when no block in use starts there. */
+static uint64_t block_holds(uint64_t a)
+{
+  const uint32_t word = c_head(a);
+  return c_live(word & ~C_OWNED, 0) ? c_size(word) - 8 : 0;
+}
+
 static int is_block_free(uint64_t a)
 {
-  return (c_heap_cls[(a - c_heap_lo) / 16] & C_FREE) != 0;
+  return !block_holds(a);
 }
 
 static void blocks(guest_cpu *cpu)
 {
   uint64_t a = call(cpu, rt_sdl_SDL_malloc, 0, 0, 0, 0, 0), b = call(cpu, rt_sdl_SDL_malloc, 100, 0, 0, 0, 0);
-  int ok = a && b && a != b && c_block(a) == 1 && c_block(b) == 4; /* 16 bytes; 128 = 16 << 3 */
+  int ok = a && b && a != b && block_holds(a) == 24 && block_holds(b) == 104; /* 8 less than 32 and 112 */
   expect(ok, "SDL_malloc of 0 and of 100");
   memset(rt_ptr(b, 100), 7, 100);
   b = call(cpu, rt_sdl_SDL_realloc, b, 1000, 0, 0, 0);
-  ok = b && c_block(b) == 7 && g_ld8(b, 0) == 7 && g_ld8(b + 99, 0) == 7;
+  ok = b && block_holds(b) == 1000 && g_ld8(b, 0) == 7 && g_ld8(b + 99, 0) == 7;
   const uint64_t c = call(cpu, rt_sdl_SDL_realloc, 0, 0, 0, 0, 0);
-  expect(ok && c && c_block(c) == 1, "SDL_realloc: a longer block, and NULL with 0");
+  expect(ok && c && block_holds(c) == 24, "SDL_realloc: a longer block, and NULL with 0");
   call(cpu, rt_c_free, a, 0, 0, 0, 0);
   call(cpu, rt_sdl_SDL_free, b, 0, 0, 0, 0);
   memset(rt_ptr(c, 16), 9, 16);
@@ -597,7 +612,7 @@ static void blocks(guest_cpu *cpu)
   expect(is_block_free(c), "SDL_FreeWAV frees");
   a = call(cpu, rt_sdl_SDL_calloc, 0, 9, 0, 0, 0);
   b = call(cpu, rt_sdl_SDL_calloc, 9, 0, 0, 0, 0);
-  ok = a && b && c_block(a) == 1 && c_block(b) == 1 && g_ld8(a, 0) == 0 && g_ld8(b, 0) == 0;
+  ok = a && b && block_holds(a) == 24 && block_holds(b) == 24 && g_ld8(a, 0) == 0 && g_ld8(b, 0) == 0;
   uint64_t d = call(cpu, rt_c_malloc, 40, 0, 0, 0, 0);
   memset(rt_ptr(d, 40), 9, 40);
   call(cpu, rt_sdl_SDL_free, d, 0, 0, 0, 0);
@@ -605,9 +620,9 @@ static void blocks(guest_cpu *cpu)
   for (unsigned i = 0; i < 40; i++)
     ok = ok && g_ld8(d + i, 0) == 0;
   expect(ok, "SDL_calloc: a 0 on either side, and 5 by 8 zeroed");
-  ok = !call(cpu, rt_sdl_SDL_malloc, UINT64_C(1) << 25, 0, 0, 0, 0) &&
+  ok = !call(cpu, rt_sdl_SDL_malloc, RT_HEAP_SIZE, 0, 0, 0, 0) &&
        !call(cpu, rt_sdl_SDL_calloc, UINT64_C(1) << 33, UINT64_C(1) << 31, 0, 0, 0) &&
-       !call(cpu, rt_sdl_SDL_realloc, d, UINT64_MAX, 0, 0, 0) && c_block(d);
+       !call(cpu, rt_sdl_SDL_realloc, d, UINT64_MAX, 0, 0, 0) && block_holds(d) == 40;
   expect(ok, "a size that does not fit gives NULL");
   call(cpu, rt_sdl_SDL_free, a, 0, 0, 0, 0);
   call(cpu, rt_c_free, b, 0, 0, 0, 0);
@@ -1003,6 +1018,7 @@ static void high(guest_cpu *cpu) { bmp_with(cpu, 22, 16385); }
 static void deepest(guest_cpu *cpu) { bmp_with(cpu, 22, 0x80000000); }
 static void too_big(guest_cpu *cpu) /* 2049x2048 of 4 bytes: 16785408. The file is all there, in a host's block. */
 {
+  fill_heap(cpu);
   bmp(40, 2049, 2048, 32, 0, 0, NULL, 54);
   const uint64_t rw = disk(cpu, 0);
   sdl_rwops *r = sdl_get(rw, SDL_K_RWOPS, "too_big", 0);
@@ -1941,6 +1957,7 @@ static void block_0(guest_cpu *cpu) { wav(1, 1, 8000, 0, 16, 8); load_sound(cpu)
 /* A file of n bytes of sound, in a host's block. */
 static void load_long(guest_cpu *cpu, unsigned bits, uint32_t n)
 {
+  fill_heap(cpu);
   wav(1, 1, 8000, bits / 8, bits, 0);
   w32(40, n);
   const uint64_t rw = disk(cpu, 0);

@@ -805,12 +805,13 @@ static void surfaces_of(guest_cpu *cpu, int n, int w, int h)
   for (int i = 0; i < n; i++)
     make(cpu, w, h, XRGB);
 }
-static void hd_7(guest_cpu *cpu) { surfaces_of(cpu, 7, 1280, 720); }
-static void hd_8(guest_cpu *cpu) { surfaces_of(cpu, 8, 1280, 720); }
-static void full_hd_3(guest_cpu *cpu) { surfaces_of(cpu, 3, 1920, 1080); }
-static void full_hd_4(guest_cpu *cpu) { surfaces_of(cpu, 4, 1920, 1080); }
-static void mib_16(guest_cpu *cpu) { surfaces_of(cpu, 1, 2048, 2048); }
+static void hd_27(guest_cpu *cpu) { surfaces_of(cpu, 27, 1280, 720); }
+static void hd_28(guest_cpu *cpu) { surfaces_of(cpu, 28, 1280, 720); }
+static void full_hd_12(guest_cpu *cpu) { surfaces_of(cpu, 12, 1920, 1080); }
+static void full_hd_13(guest_cpu *cpu) { surfaces_of(cpu, 13, 1920, 1080); }
 static void more_than_16_mib(guest_cpu *cpu) { surfaces_of(cpu, 1, 2049, 2048); }
+static void largest(guest_cpu *cpu) { surfaces_of(cpu, 1, 4096, 6128); }
+static void too_large(guest_cpu *cpu) { surfaces_of(cpu, 1, 4096, 6144); }
 
 static void null_fill(guest_cpu *cpu) { fill_all(cpu, 0, 0); }
 static void null_lock(guest_cpu *cpu) { call(cpu, rt_sdl_SDL_LockSurface, 0, 0, 0, 0, 0); }
@@ -887,9 +888,9 @@ static void stop_cases(guest_cpu *cpu)
       {side_negative, "a surface of 1x-1", "a negative side"},
       {side_large, "a surface of 16385x1", "a side of 16385"},
       {heap_large, "SDL_CreateRGBSurfaceWithFormat: out of guest heap for 1073741824 bytes", "a surface of 1 GiB"},
-      {hd_8, "out of guest heap for 3686400 bytes", "8 surfaces of 1280x720"},
-      {full_hd_4, "out of guest heap for 8294400 bytes", "4 surfaces of 1920x1080"},
-      {more_than_16_mib, "out of guest heap for 16785408 bytes", "a surface over 16 MiB"},
+      {hd_28, "out of guest heap for 3686400 bytes", "28 surfaces of 1280x720"},
+      {full_hd_13, "out of guest heap for 8294400 bytes", "13 surfaces of 1920x1080"},
+      {too_large, "out of guest heap for 100663296 bytes", "a surface of 4096x6144, as large as the heap"},
       {null_fill, "SDL_FillRect: 0x0 is not a surface", "SDL_FillRect(NULL)"},
       {null_lock, "SDL_LockSurface: 0x0 is not a surface", "SDL_LockSurface(NULL)"},
       {null_unlock, "SDL_UnlockSurface: 0x0 is not a surface", "SDL_UnlockSurface(NULL)"},
@@ -913,8 +914,8 @@ static void stop_cases(guest_cpu *cpu)
   for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++)
     expect_for(stops(cpu, cases[i].fn, cases[i].text), cases[i].what, "stops");
   expect(runs(cpu, side_largest) && runs(cpu, texture_widest), "sides of 16384, and a texture of 4096, are accepted");
-  expect(runs(cpu, hd_7) && runs(cpu, full_hd_3) && runs(cpu, mib_16),
-         "7 surfaces of 1280x720, 3 of 1920x1080 and one of 2048x2048 fit in the heap");
+  expect(runs(cpu, hd_27) && runs(cpu, full_hd_12) && runs(cpu, more_than_16_mib) && runs(cpu, largest),
+         "27 surfaces of 1280x720, 12 of 1920x1080, one over 16 MiB and one of 4096x6128 fit in the heap");
   drop(cpu, surf);
   call(cpu, rt_sdl_SDL_DestroyTexture, stream, 0, 0, 0, 0);
 }

@@ -1,0 +1,5 @@
+menu: 7 blocks of 3686400 bytes, checksum 637306352
+race: 3 blocks of 8294400 bytes, checksum 763700006
+music: 1 blocks of 20971520 bytes, checksum 1845166081
+mix: 30251 blocks made, 10700758 bytes in 502 blocks at the end, checksum 2665046716
+menu again: 7 blocks of 3686400 bytes, checksum 637306352

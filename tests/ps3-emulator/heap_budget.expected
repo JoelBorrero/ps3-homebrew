@@ -1,0 +1,8 @@
+ok   video_init
+ok   the arena: an image of 8 MiB and the heap
+ok   8 threads
+ok   the guest fills its heap
+ok   16 MiB of host blocks
+ok   a file of 24 MiB written
+ok   a file of 24 MiB read whole, with its own bytes
+heap_budget: 0 failed
