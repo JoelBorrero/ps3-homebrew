@@ -254,8 +254,8 @@ Findings deferred at ticket close, and questions for later tickets. Add the tick
 - `translator/runtime/sdl.c` grew by over 1,000 lines; move files and images to a file of their own.
 
 ## From 040
-- Owner's check still open: play Starfall (`starfall.pkg`) in RPCS3 with the firmware or on a PS3, with sound and a controller,
-  and copy the TTY's time lines.
+- Played by the owner in RPCS3 with a keyboard, 2026-12-23: passed (040's summary has the times). Still open: a real controller, the
+  boss, and a real PS3.
 - If the time lines show work above 16.7 ms: clear only the bars, and let the RSX scale the 160x120 picture itself.
 - Done in 041: saving the high score.
 - `recomp.py`: say so when a program reads library tables that the translation zeroes (only newlib's `_ctype_` is kept).
@@ -264,7 +264,7 @@ Findings deferred at ticket close, and questions for later tickets. Add the tick
 - Integer-to-float conversions are tested only in round to nearest: the translator supports only the default FPCR.
 
 ## From 041
-- Owner's check still open: get a new high score in Starfall, quit, start it again: the title shows it.
+- The owner's check of the saved high score passed in RPCS3, 2026-12-23.
 - Not supported yet, and translation stops with the name: `mkdir`, `stat`, `rename`, `opendir`, `fscanf`, `ungetc`, `errno` and others
   (`docs/translator.md`, "Files (041)").
 - A save cut off between its two renames, then a save into a folder of the same name, hides the old file (`saves_folders` in

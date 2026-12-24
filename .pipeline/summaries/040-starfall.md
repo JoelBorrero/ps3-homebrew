@@ -39,7 +39,10 @@ installs as a package.
 - Not met as written: the plan asked for the conversions in every rounding mode; only round to nearest is supported and tested.
 
 ## Owner's checks and results
-- Not run yet: install `starfall.pkg`; the title shows moving stars and plays music, START starts, the ship moves, Cross
+- 2026-12-23, in RPCS3 on the owner's Mac, with a keyboard: installed and played, with sound, over several games; "works perfectly".
+  The log has 11 time lines (6,600 frames): work 11.7 ms on average, 394 frames (6%) over 16.7 ms, 4 gaps in the sound, no error from
+  the game. The session stayed in wave 1, so the boss was not reached.
+- Not run: a real controller, a real PS3. The check was: install `starfall.pkg`; the title shows moving stars and plays music, START starts, the ship moves, Cross
   fires, enemies explode with sound, START pauses. Copy the TTY's time lines.
 
 ## Plan doc update
