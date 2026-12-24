@@ -4,7 +4,7 @@ round: 2
 ---
 # Implementation report
 
-**The whole run waits for 043.** Criterion 4 is open. Round 2 answers `03-review.md` as `04-triage.md` decided.
+**The whole run is green**, with 043 merged and `base_sha` c9bb193: see "Lanes run". Round 2 answers `03-review.md` as `04-triage.md` decided.
 
 ## Round 2: the findings
 Every case below was also run on a copy of the script with that one check undone, and then failed ("Undone checks").
@@ -51,7 +51,7 @@ killed. The case now kills the job.
       and the reason. Result: see "Lanes run".
 - [x] **A planted fault in each lane, and four faults of the old lanes**: `tests/tools/lanes_test.sh`, 9 cases. Results below.
 - [x] **`tools/lanes-container.sh`**, by hand on the Mac with bash 3.2. Results below.
-- [ ] **`tools/checks.sh 046-shared-checks` with `--whole`**: not run. It needs 043 merged and `base_sha` set to that `main`.
+- [x] **`tools/checks.sh 046-shared-checks` with `--whole`**: `ALL CHECKS PASSED`, every test of the five lanes, all 12 of `ps3-emulator` included.
 
 ### The old lanes (a copy of `HEAD`, `LANES_REPO`)
 `lanes test: 0 passed, 5 failed`, each for its own reason:
@@ -92,7 +92,7 @@ All of them were run again in round 2, on the final script, but for `last` and `
   a package's translated C is searched for calls of `rt_unsupported`; "nothing written in the repo" also compares contents, not only names. So nobody may edit the worktree during a run, except in `.pipeline/`.
 
 ## Lanes run
-No whole lane was run. Only single tests, in small containers of 3 processors:
+The whole run is the last item. The others are single tests, in small containers of 3 processors:
 
 - `bash tests/tools/lanes_test.sh`: `lanes test: 9 passed, 0 failed`. That is one test per lane, unchanged and with the fault: `host` and `big-endian` `xlat_calls`,
   `switch-host` `xlat_nxhello`, `ps3-emulator` `lane_selftest`, `switch-ps3-emulator` `nxhello_frames`. A first version failed in `switch-host`: my planted line was added after
@@ -103,7 +103,17 @@ No whole lane was run. Only single tests, in small containers of 3 processors:
   A trial before it failed on two time limits (see "The cost of `checks_test.sh`"). This clone still had round 1's stand-in for `regenerate.sh`, so a second, short trial had the
   real one, the package `nxhello`, and a stand-in for `run.sh`: `ALL CHECKS PASSED` in 133 s, `regenerate` 91 s.
 - Round 1's trial on a clone of the real tree: `regenerate.sh` had no difference, `hello` and `nxhello` built and passed.
-- host, switch-host, big-endian, ps3-emulator, switch-ps3-emulator, whole: **not run, they wait for 043**.
+- **The whole run**, on b486869, `bash tools/lanes-container.sh --whole 'bash tools/checks.sh 046-shared-checks'`: exit 0 in 2497 s (42 minutes), 131 jobs, the first try.
+  Slowest: `tests-tools` 1385 s, `sdlfiles_frames` 845 s, `starfall_frames` 737 s. `saves_disk` took 123 s. Its last lines, after the scope and the slowest jobs:
+
+  ```
+  host: 53 passed (53 + 0), 16 by exit code only
+  switch-host: 13 passed (13 + 0)
+  big-endian: 38 passed (38 + 0), 7 by exit code only
+  ps3-emulator: 12 passed (12 + 0)
+  switch-ps3-emulator: 11 passed (11 + 0)
+  ALL CHECKS PASSED
+  ```
 
 ## Known gaps / doubts
 - A file that git ignores but a build needs, and `git update-index --assume-unchanged`, are not seen (rejected in the triage, as in 042).
