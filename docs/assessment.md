@@ -58,8 +58,8 @@ So the game is almost entirely a pixel fill: it clears the whole frame and redra
 ### Host timing (measured, emulated x86-64)
 
 The same run, from C made **without** `--count`, built with `gcc -O2` and timed with the monotonic clock. Each figure
-is the median of the per-frame medians of 3 runs. The guest time includes the runtime's wrappers. The conversion is
-`apps/breakout/source/rgba.c` into a host buffer:
+is the median of the per-frame medians of 3 runs. The guest time includes the runtime's wrappers. The conversion was
+`apps/breakout/source/rgba.c` into a host buffer (042 removed it: the program now times the copy that took its place, as `copy`):
 
 | | Run 1 | Run 2 | Run 3 | Median |
 |---|---|---|---|---|
@@ -359,6 +359,27 @@ its scratch folder (`impl028/breakout-profile.pkg`; see the ticket's implementat
   about 80 PPU instructions per call and return and could cancel the gain. It is not measured yet (backlog: 031 and
   the SDL2 tickets should measure a call-heavy program).
 
+## After 042: no conversion
+
+Ticket 042 did what this report proposed as 029, "Frame upload without conversion": the PS3 copies the guest's bytes as they are, and the
+texture's remap puts the colours in their places ([breakout.md](breakout.md), "How a frame reaches the screen"). For one 1280x720 frame:
+
+| | Before | After |
+|---|---|---|
+| PPU instructions per pixel (measured, PPU code) | 4.75 (`rgba_to_argb`) | 1.4 (newlib's `memcpy`: 11 for 8 pixels) |
+| PPU instructions per frame | 4.4 million | 1.3 million |
+| Bytes written to the RSX's memory | 3,686,400 | 3,686,400 |
+| Estimate: the instructions alone, at a CPI of 1.5, 3 and 4 | 2.1, 4.1 and 5.5 ms | 0.6, 1.2 and 1.6 ms |
+| Estimate: the bytes alone, at 4, 2 and 1 GB/s | 0.9, 1.8 and 3.7 ms | the same |
+| Estimate together, as in "PS3 estimate" (overlapped; added in the high column) | 2, 4 and 9 ms | 1, 2 and 5 ms |
+
+**Which of the two, conversion or copying, makes up most of 027's 2, 4 and 9 ms is not known**: nobody timed it on a PS3. If it is the
+writing to the RSX's memory, this gains little. A texture in main memory that the RSX reads by itself would save that copy too;
+it was not tried. The profiling build's `convert` time is now this copy, so in the owner's check below C should come out lower than the
+estimate there.
+
+Frames that are one scaled picture gain far more, for the RSX scales them: [starfall.md](starfall.md), "After 042".
+
 ## Owner's check on a real PS3
 
 The profiling build splits each frame's time on the PS3 itself.
@@ -394,7 +415,7 @@ Send the lines from play. The TTY gets the same lines, with the frame-time lines
 USB file is the route for a PS3 without one. It was not tried for this ticket, since RPCS3 and a PS3 were out of
 scope. If the file does not appear, say so; the fallback is RPCS3 on the Mac, whose TTY tab shows the lines.
 
-**How to read it.** G is the guest time per frame, C the conversion and upload, both in microseconds. Compare them with
+**How to read it.** G is the guest time per frame, C the upload (until 042 with the conversion), both in microseconds. Compare them with
 the estimate: G from 20,000 to 66,000 us, C from 2,000 to 9,000 us.
 
 | Result | What it means for the verdict |

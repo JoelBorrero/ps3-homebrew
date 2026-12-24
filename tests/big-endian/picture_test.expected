@@ -1,0 +1,105 @@
+ok   the background word of the bytes R 11, G 22, B 33, A 44 is 0x44112233
+ok   the pitch of widths 1, 16, 17, 47, 160, 640 and 1280: 64, 64, 128, 192, 640, 2560 and 5120
+ok   the remap model: the identity 0xaae4 changes nothing
+ok   the remap model: the header's example swaps red and blue, with alpha 0
+ok   the remap word puts the bytes R, G, B, A in their places
+ok   the quad of a 470x600 box at (64, 8): its corners, the whole texture, white
+the guest program:
+random calls, with noting and without
+ok   both ran to the end, and every picture followed guest.h
+     344 frames: 120 through the picture hook, 79 with a picture drawn late, 143 with none noted; hash 5bf714f2510ae7bc
+ok   many of each
+ok   without noting no picture is noted
+ok   every frame and its time are the same in both
+state: nothing
+ok   present, the first frame: the framebuffer hook
+ok   a copy without a clear, present: the framebuffer hook
+ok   a fill, present: the framebuffer hook
+ok   drawing with a texture as the target, present: the framebuffer hook
+ok   a clear and a copy that fits, present: the picture hook
+state: clear noted
+ok   another clear, present: the second colour: the framebuffer hook
+ok   present again: the same: the framebuffer hook
+ok   another clear, a copy that fits, present: the second colour behind it: the picture hook
+ok   a fill with another colour, present: the clear keeps its own: the framebuffer hook
+ok   SDL_RenderCopyEx, present: the framebuffer hook
+ok   drawing with a texture as the target, present: the clear: the framebuffer hook
+ok   drawing with a texture as the target, then the copy, present: the picture hook
+state: picture noted
+ok   a clear, present: the picture is gone: the framebuffer hook
+ok   a clear and another copy that fits, present: only the second picture: the picture hook
+ok   a second copy that fits, present: both: the framebuffer hook
+ok   a fill, present: the picture below it: the framebuffer hook
+ok   present again: the same: the framebuffer hook
+ok   drawing with a texture as the target, present: the picture hook
+state: picture kept
+ok   present: the picture hook
+ok   present again: the picture hook
+ok   and again: the picture hook
+ok   drawing with a texture as the target, present: the picture hook
+ok   a fill, present: the picture below it: the framebuffer hook
+ok   present: the picture hook
+ok   a second copy that fits, present: both: the framebuffer hook
+ok   present: the picture hook
+ok   a clear, present: the picture is gone: the framebuffer hook
+after the copy
+ok   the colour, blending, viewport and clip change: the picture hook
+ok   the logical size changes: the picture hook
+ok   the texture's mods and blending change: the picture hook
+ok   SDL_UpdateTexture: the picture hook
+ok   the texture is locked and unlocked: the picture hook
+ok   the texture is destroyed: the picture hook
+ok   the texture is drawn on: the picture hook
+ok   the colour, blending, viewport and clip change, a fill: the framebuffer hook
+ok   the logical size changes, a fill: the framebuffer hook
+ok   the texture's mods and blending change, a fill: the framebuffer hook
+ok   SDL_UpdateTexture, a fill: the framebuffer hook
+ok   the texture is locked and unlocked, a fill: the framebuffer hook
+ok   the texture is destroyed, a fill: the framebuffer hook
+ok   the texture is drawn on, a fill: the framebuffer hook
+factors
+ok   1 and 1: the framebuffer hook
+ok   2 and 2: the picture hook
+ok   16 and 16: the picture hook
+ok   17 and 17: the framebuffer hook
+ok   2 and 16: the picture hook
+ok   16 and 3: the picture hook
+ok   1 and 2: the framebuffer hook
+ok   2 and 1: the framebuffer hook
+ok   16 and 17: the framebuffer hook
+ok   17 and 16: the framebuffer hook
+ok   7 and 9, an odd width: the picture hook
+ok   2.5 and 2: the framebuffer hook
+ok   2 and 2.5: the framebuffer hook
+ok   2 and 2 for 640x360, the largest picture: the picture hook
+edges
+ok   at the left edge: the picture hook
+ok   one pixel over the left edge: the framebuffer hook
+ok   at the right edge: the picture hook
+ok   one pixel over the right edge: the framebuffer hook
+ok   at the top edge: the picture hook
+ok   one pixel over the top edge: the framebuffer hook
+ok   at the bottom edge: the picture hook
+ok   one pixel over the bottom edge: the framebuffer hook
+the view
+ok   a logical size of 640x360 makes 1 and 1 into 2 and 2: the picture hook
+ok   a scale of 0.5 across makes 2 and 2 into 1 and 2: the framebuffer hook
+ok   the whole of a viewport of 24x24 (dstrect NULL): the picture hook
+ok   the viewport cuts one column off: the framebuffer hook
+ok   a clip rect just as large: the picture hook
+ok   the clip rect cuts one row off: the framebuffer hook
+the texture
+ok   a srcrect that is the whole texture: the picture hook
+ok   a srcrect that is half of it: the framebuffer hook
+ok   ABGR8888: the picture hook
+ok   ARGB8888: the picture hook
+ok   XBGR8888: alpha 255: the framebuffer hook
+ok   XRGB8888: alpha 255: the framebuffer hook
+ok   blending: the framebuffer hook
+ok   an alpha mod of 254: the framebuffer hook
+ok   a colour mod of 254: the framebuffer hook
+ok   none of them any more: the picture hook
+the end of the renderer
+ok   a noted picture is not shown
+ok   a new renderer's first frame: the framebuffer hook
+ok   every picture followed guest.h: alignment, stride, box and factors

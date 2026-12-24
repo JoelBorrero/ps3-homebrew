@@ -11,9 +11,10 @@
  * framebufferEnd and its own.
  *
  * Timing (not run by the lanes): built from C generated WITHOUT --count (026's xlat_breakout/generate.sh) and run
- * with BREAKOUT_TIMING=1, the same program times each frame's guest work and a conversion of the frame to A8R8G8B8
- * with apps/breakout/source/rgba.c (into a host buffer), with the monotonic clock, and prints the medians; the
- * command is in docs/assessment.md. Timing is refused in a --count build (the counters would be timed too).
+ * with BREAKOUT_TIMING=1, the same program times each frame's guest work and the copy of the frame that frame_upload makes
+ * on the PS3 (042: picture_copy in apps/sdlrender/source/picture.c, here into a host buffer), with the monotonic clock,
+ * and prints the medians; the command is in docs/assessment.md. Timing is refused in a --count build (the counters would
+ * be timed too).
  * Without --count and without BREAKOUT_TIMING it prints one line saying so. */
 #define _POSIX_C_SOURCE 200809L
 #define RT_NX_HOST_HOOKS
@@ -22,7 +23,9 @@
 
 #include <time.h>
 
-#include "../../../apps/breakout/source/rgba.c"
+#include "../../../apps/sdlrender/source/picture.c"
+#include "../../../engine/src/font8x8.c"
+#include "../../../engine/src/sprite.c"
 #include "../xlat_breakout/input.h"
 
 #include "breakout.c"
@@ -148,8 +151,8 @@ void rt_nx_host_framebuffer(const uint8_t *rgba, uint32_t stride)
 }
 #else
 static uint64_t last_exit;
-static uint64_t convert_ns[BREAKOUT_SCRIPT_FRAMES + 1];
-static uint32_t texels[FRAME_W * FRAME_H];
+static uint64_t copy_ns[BREAKOUT_SCRIPT_FRAMES + 1];
+static uint8_t texels[FRAME_W * FRAME_H * 4];
 
 static uint64_t now_ns(void)
 {
@@ -175,16 +178,16 @@ void rt_nx_host_framebuffer(const uint8_t *rgba, uint32_t stride)
   t0 = now_ns();
   frames++;
   per_frame[frames] = t0 - last_exit;
-  rgba_to_argb(texels, FRAME_W * 4, rgba, stride, FRAME_W, FRAME_H);
+  picture_copy(texels, FRAME_W * 4, rgba, stride, FRAME_W * 4, FRAME_H);
   t1 = now_ns();
-  convert_ns[frames] = t1 - t0;
+  copy_ns[frames] = t1 - t0;
   if (frames == BREAKOUT_SCRIPT_FRAMES) {
     printf("timing (monotonic clock, this host), %u frames; guest work includes the runtime's wrappers\n",
            (unsigned)frames);
     summary("guest attract", ATTRACT_FIRST, PLAY_FIRST - 1, "ns");
     summary("guest play", PLAY_FIRST, BREAKOUT_SCRIPT_FRAMES, "ns");
-    memcpy(per_frame, convert_ns, sizeof per_frame);
-    summary("conversion", ATTRACT_FIRST, BREAKOUT_SCRIPT_FRAMES, "ns");
+    memcpy(per_frame, copy_ns, sizeof per_frame);
+    summary("copy", ATTRACT_FIRST, BREAKOUT_SCRIPT_FRAMES, "ns");
     fflush(stdout);
   }
   last_exit = now_ns();

@@ -37,7 +37,7 @@ SDL's streams. Starfall keeps its high score with upstream's own code.
 - Not tested: a real PS3, a power cut, a full disk, and Starfall's second start in RPCS3 (it was checked on x86-64).
 
 ## Owner's checks and results
-- Not run yet: get a new high score in Starfall, quit, start it again: the title shows it.
+- Passed, 2026-12-23, in RPCS3 on the owner's Mac: get a new high score in Starfall, quit, start it again: the title shows it.
 
 ## Plan doc update
 The online doc gets this ticket's row, D28 and the "Where we are" changes right after the merge.

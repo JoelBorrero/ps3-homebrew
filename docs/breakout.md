@@ -114,16 +114,20 @@ layout must match; the ball, paddle and score depend on play.
   frame) and calls `framebufferEnd`. In the runtime (`translator/runtime/nx.c`) the buffer is one zeroed linear
   1280x720 buffer of guest memory, as libnx's linear mode has one shadow buffer, and `framebufferEnd` hands its bytes
   to the host's framebuffer hook (see [translator.md](translator.md), "Framebuffer (026)").
-- The hook (`apps/breakout/source/main.c`) converts the bytes, R, G, B, A per pixel as the game wrote them, into
-  A8R8G8B8 texels (`source/rgba.c`, portable C: each pixel's four bytes as one big-endian word, rotated right by 8,
-  so the texel is `0xAARRGGBB` in the PPU's own big-endian order, which the RSX reads), into one of two 1280x720
-  linear textures (pitch 5120) used in turn, so the PPU never writes a texture the RSX may still read.
+- The hook (`apps/breakout/source/main.c`) copies the bytes, R, G, B, A per pixel as the game wrote them, with one `memcpy`
+  into one of two 1280x720 linear textures (pitch 5120) used in turn, so the PPU never writes a texture the RSX may
+  still read.
+- The textures are A8R8G8B8, so the RSX takes the bytes for A, R, G, B. Their **remap** puts them back (042): the shader's A comes
+  from the texel's B, R from A, G from R and B from G. The word is `0xaa93` (the identity is `0xaae4`), worked out from the comment and
+  the example in PSL1GHT's `gcm_sys.h` (`apps/sdlrender/source/picture.h`, shared with the SDL programs). The tests check the word only
+  against a model of that comment: **only a screen confirms it**, and RPCS3's colours do not prove a real PS3's. Until 042 the PPU
+  converted every pixel.
 - `source/frame.c` then draws one quad over the whole screen with Sprites and Text's shaders (nearest sampling) and
   the frame is flipped (`video_flip` waits for the previous flip).
 
 **Play speed and frame skip.** The game updates every third iteration of its loop, so it plays at upstream's speed
 only when the loop runs 60 times a second. The hook paces the loop from the time base: iteration n is due n periods
-(1/59.94 s) after the first frame. An iteration that ends more than one period late skips its upload, conversion and
+(1/59.94 s) after the first frame. An iteration that ends more than one period late skips its upload and
 flip, at most one frame in a row; when the loop is more than 4 periods behind, the lost time is forgotten, and the
 game plays slower than upstream. A fast game is held to the display's rate by the flip. The test build never skips.
 
@@ -147,8 +151,8 @@ breakout: profile guest avg <us> us over <n> frames, convert avg <us> us and dra
 - **guest**: time base from the end of one framebuffer hook to the start of the next, averaged over the window's
   frames (the first frame of the run, which holds the start-up, is left out): the translated game's own code and the
   runtime's wrappers it calls, which is everything the PPU does for the game between frames.
-- **convert**: `frame_convert` per shown frame: the conversion to A8R8G8B8, which writes the texels straight into
-  RSX memory, so it is also the frame's upload.
+- **convert**: `frame_upload` per shown frame: the copy of the frame into RSX memory. Until 042 it also converted the pixels, and
+  the line kept its name.
 - **draw+flip**: `frame_draw` and `video_flip` per shown frame; `video_flip` waits for the previous flip, so this
   includes waiting for the display.
 
@@ -161,7 +165,7 @@ installing it replaces "Switch Breakout"; reinstall `breakout.pkg` to go back. H
 
 ## Frame rate
 
-- The translated game's own work (no upload or conversion), measured in RPCS3 by the plan review: 19.1 ms per frame,
+- The translated game's own work (no upload), measured in RPCS3 by the plan review: 19.1 ms per frame,
   so RPCS3 cannot run the loop at 60 frames a second; the game plays slower than upstream there.
 - RPCS3 headless in the lanes container (x86-64 emulated on the owner's Mac, no screen; not the owner's RPCS3), the
   normal build: `breakout: frame time avg` 23.7 to 25.5 ms over 120 frames, about 70 shown and 50 skipped.
@@ -180,9 +184,9 @@ installing it replaces "Switch Breakout"; reinstall `breakout.pkg` to go back. H
   lines, hashed on the PPU over the same guest bytes before conversion; its `.expected` is the same file as the
   switch-host one, so x86-64 and the PS3 (big-endian) agree bit for bit. The RPCS3 run takes about 28 s of the lane's
   60 s.
-- `host`: `tests/host/nx_framebuffer_test.c` tests the conversion, the runtime's framebuffer wrappers and `itoa` on
-  hand-made data. `big-endian`: `tests/big-endian/nx_framebuffer.c` checks that the texels' bytes in memory are A, R,
-  G, B on a big-endian CPU.
+- `host`: `tests/host/nx_framebuffer_test.c` tests the upload's copy, the runtime's framebuffer wrappers and `itoa` on
+  hand-made data. `big-endian`: `tests/big-endian/nx_framebuffer.c` checks on a big-endian CPU that the bytes
+  stay in their order and that the remap word gives `0xAARRGGBB`.
 
 ## Privacy
 

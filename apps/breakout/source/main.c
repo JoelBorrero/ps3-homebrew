@@ -1,7 +1,7 @@
 /* Switch Breakout (ticket 026): switch-breakout (third_party/switch-breakout, MIT), patched by
  * ports/breakout/breakout.patch, built with devkitA64 and translated to C by translator/recomp.py while the program
  * is built (guest.c), runs as a PSL1GHT program. Each frame the game draws into its libnx framebuffer (guest memory)
- * is converted to A8R8G8B8 and drawn over the whole screen with the RSX (frame.c).
+ * is copied to the RSX's memory and drawn over the whole screen (frame.c).
  *
  * This file sets up video, the pads, the sysutil callback and an atexit clean-up, and calls the translated game,
  * which never returns: when its main returns (+ pressed) the runtime calls exit, and the atexit handler prints
@@ -18,7 +18,7 @@
  *
  * Play speed: the game runs its logic on every third iteration of its main loop, so it plays at upstream's speed
  * when the loop runs 60 times a second. The framebuffer hook paces the loop from the time base: iteration n (from
- * 0) is due PERIOD * n after the first frame. A frame is shown (converted, drawn and flipped; video_flip waits for
+ * 0) is due PERIOD * n after the first frame. A frame is shown (copied, drawn and flipped; video_flip waits for
  * the previous flip, so a fast game is held to the display's rate) unless the iteration ends more than one PERIOD
  * after it was due: then its upload is skipped, at most MAX_SKIPS frames in a row. When the loop falls more than
  * REBASE periods behind, the lost time is forgotten (the game then plays slower than upstream). Every TIME_WINDOW
@@ -28,18 +28,18 @@
  * BREAKOUT_TEST_FRAMES=<n> (the emulator lane's test build) replaces the pads with
  * tests/switch-host/xlat_breakout/input.h's script, which depends only on how many padUpdate calls were made, shows
  * every frame (no pacing, no skips), prints "frame <n> hash <FNV-1a 64>" at input.h's checkpoints over the guest's
- * bytes before conversion (exactly as the switch-host test does, so the two lanes' expected outputs are the same
- * file), quits after n frames and prints nothing else.
- * Byte order: the guest's bytes go to frame.c as they are (R, G, B, A); texels and vertices are the PPU's own
- * big-endian values, which the RSX reads.
+ * bytes (exactly as the switch-host test does, so the two lanes' expected outputs are the same file), quits after n
+ * frames and prints nothing else.
+ * Byte order: the guest's bytes go to frame.c as they are (R, G, B, A), and the RSX puts the colours in their places;
+ * vertices are the PPU's own big-endian values, which the RSX reads.
  *
  * BREAKOUT_PROFILE (the profiling build, ticket 027; make BREAKOUT_PROFILE=1, normal build only) also prints, every
  * TIME_WINDOW iterations, a "breakout: profile ..." line, on the TTY and, since a real PS3 shows no TTY, appended to
  * /dev_usb000/breakout-profile.txt when a USB stick in the first port takes it: the average time, in us of the time
  * base, spent in the translated game between two framebufferEnd calls (guest code and the runtime's wrappers), in
- * the conversion and upload of a shown frame (frame_convert: the PPU writes the texels into RSX memory) and in its
- * draw and flip (frame_draw and video_flip, which waits for the previous flip). docs/assessment.md says how to read
- * them. */
+ * the upload of a shown frame (frame_upload: the PPU copies it into RSX memory; the line calls it "convert", for until 042
+ * it also converted the pixels) and in its draw and flip (frame_draw and video_flip, which waits for the previous flip).
+ * docs/assessment.md says how to read them. */
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -122,7 +122,7 @@ static void show(const uint8_t *rgba, uint32_t stride) {
 #ifdef PROFILE
   const uint64_t t0 = timebase();
 #endif
-  frame_convert(rgba, stride, texture);
+  frame_upload(rgba, stride, texture);
 #ifdef PROFILE
   const uint64_t t1 = timebase();
 #endif

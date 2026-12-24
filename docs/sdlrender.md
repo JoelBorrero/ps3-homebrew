@@ -4,15 +4,16 @@ Written by ticket 034; ticket 035 added a second program, `sdlview` (see "The vi
 `sdlsurface` (see "The surface test program"), ticket 037 a fourth, `sdlinput` (see "The input test program"), with
 the PS3's pads and clock (see "Pads and time"), ticket 038 a fifth, `sdlaudio` (see "The audio test program"), with
 its sound (see "Sound"), ticket 039 a sixth, `sdlfiles` (see "The files test program"), with files of its own (see
-"Files"), and ticket 041 a seventh, `sdlsave` (see "The save test program"), with files it saves (see "Saved files").
+"Files"), ticket 041 a seventh, `sdlsave` (see "The save test program"), with files it saves (see "Saved files"), and ticket 042
+an eighth, `sdlcolours` (see "The colour test program"), for the frames that the RSX scales.
 `tests/switch/sdlrender` is an SDL2 program written for this project. It is built with devkitA64 and devkitPro's SDL2
 portlib, translated to C by `translator/recomp.py`, and runs on the PS3 as a PSL1GHT program, "SDL2 render test"
 (`HSDL00034`). SDL2's own code is never translated: the program's SDL calls go to the runtime's wrappers
 (`translator/runtime/sdl.c`), whose software renderer draws each frame into a 1280x720 RGBA buffer. The PS3 side
-converts each frame and shows it with the RSX, as Switch Breakout does ([breakout.md](breakout.md)). The wrappers and
+shows it with the RSX, as Switch Breakout does (see "How a frame reaches the screen"). The wrappers and
 the renderer's rules are in [translator.md](translator.md), "SDL2 video and render (034)", "SDL2 render part 2
 (035)", "SDL2 surfaces (036)", "SDL2 events, controllers and timers (037)", "SDL2 audio (038)", "SDL2 files and images
-(039)" and "Files (041)".
+(039)", "Files (041)" and "The picture hook (042)".
 
 ## The test program
 
@@ -137,9 +138,39 @@ The switch-host test gives it a folder of its own under `$TMPDIR` or `/tmp`, run
 second run's `found` lines and frames with the first one's. In RPCS3 the lane runs it once; ticket 041's `checks.sh` runs it twice
 on one folder. The same app builds it, as "SDL2 save test" (`HSDL00041`), with `SDLRENDER_PROGRAM=sdlsave`.
 
+## The colour test program
+
+`tests/switch/sdlcolours/source/main.c` (ticket 042) only clears the screen and copies one small texture to it: the kind of frame that the
+RSX scales. It is the check for the eye of what no lane can see. A 47x50 texture, whose rows are no multiple of 64 bytes, holds a grey
+panel with five squares, each with its name beside it: `RED`, `GREEN`, `BLUE`, `WHITE` and `BLACK`, all pure. It is drawn 10 times wider and
+12 times higher, 470x600, and moves by 3 pixels across and 1 down or up a frame. The background goes slowly from amber (200, 140, 0) to
+raspberry (200, 40, 80) and back, so its red is always far above its blue.
+
+For 3 seconds the RSX scales the frames. Then, for 3 seconds, the program also fills a small white square in the bottom left corner,
+which makes the software renderer draw the whole frame; and so on. **So the white square tells which way a frame came**, and nothing
+else may change when it comes or goes. It runs until it is asked to quit. The same app builds it, as "SDL2 colour test" (`HSDL00042`),
+with `SDLRENDER_PROGRAM=sdlcolours`.
+
+## How a frame reaches the screen
+
+`source/main.c` has both of the runtime's hooks for a frame ([translator.md](translator.md), "The picture hook (042)"), and
+`apps/breakout/source/frame.c` draws both kinds with the RSX:
+- **a whole frame** (`frame_upload`, `frame_draw`): the 1280x720 picture is copied into a texture in the RSX's memory, 3.7 MB, and
+  drawn over the whole screen;
+- **a picture** (`frame_picture`): the small picture is copied, at most 0.9 MB (77 KB for a 160x120 one), the screen is cleared with the
+  background colour and one quad is drawn over the picture's box, with nearest sampling. The RSX does the scaling.
+
+No pixel is converted: the texture's remap puts R, G, B, A in their places ([breakout.md](breakout.md), "How a frame reaches the
+screen"). There are two textures and two vertex buffers, and one count of frames picks them in turn for both kinds, so the PPU
+never rewrites texels or vertices that the RSX may still read.
+
+`source/picture.c` has the arithmetic, without PS3 calls: the background's word, the pitch, the quad's corners, the remap word and the
+copy of the rows. `tests/host/picture_test.c` and `nx_framebuffer_test.c` test it, also on a big-endian CPU. What the lanes do **not** show
+is anything the RSX draws: the remap, the sampling, the pitch, the vertices and the two buffers in turn. Headless RPCS3 draws nothing.
+
 ## Pads and time
 
-`source/main.c` defines the runtime's other host hooks too (`guest.c` has the defines), for all seven programs. In the
+`source/main.c` defines the runtime's other host hooks too (`guest.c` has the defines), for all eight programs. In the
 normal build:
 - `rt_nx_host_running`, which SDL's pump asks, polls the sysutil callback itself and gives 0 once the XMB asked the
   program to quit. So a program that waits for events without drawing can be closed.
@@ -246,7 +277,7 @@ docker run --rm --pull=never --platform linux/amd64 -v ps3dev-opt:/opt \
 
 `make -C <folder> pkg SDLRENDER_PROGRAM=sdlview` builds the view test program instead, `=sdlsurface` the surface
 test program, `=sdlinput` the input test program, `=sdlaudio` the audio test program, `=sdlfiles` the files test
-program and `=sdlsave` the save test program. `=starfall` builds a game, Starfall (040): use `apps/starfall/Makefile`, which includes this one, and see
+program, `=sdlsave` the save test program and `=sdlcolours` the colour test program. `=starfall` builds a game, Starfall (040): use `apps/starfall/Makefile`, which includes this one, and see
 [starfall.md](starfall.md). The default is `sdlrender`, and any other name stops the build. The
 objects are not rebuilt when it changes: use another folder, or run `make clean` first. Each program has its own title,
 `APPID` and `CONTENTID`, so all the packages can be installed.
@@ -262,28 +293,30 @@ port's Makefile instead of a folder of `tests/switch`):
    `build/gen/sdlrender.map`, checks that `recomp.py --stats` reports `unsupported: 0` and translates it with
    `recomp.py --nx-map` into `build/gen/sdlrender.c`. This happens again when the program's source or Makefile,
    `recomp.py` or `generate.sh` changes.
-2. Compiles `apps/sdlrender/source`, the portable engine (`engine/src`), the PS3 video module (`engine/ps3`), and two
-   files of Switch Breakout's frame upload, `apps/breakout/source/frame.c` and `rgba.c`, named one by one with
-   `vpath` (`apps/breakout` is not changed, and its `main.c` and `guest.c` are not built), with
+2. Compiles `apps/sdlrender/source`, the portable engine (`engine/src`), the PS3 video module (`engine/ps3`), and Switch
+   Breakout's frame upload, `apps/breakout/source/frame.c`, named with `vpath` (its `main.c` and `guest.c` are not built), with
    `ppu-gcc -std=c11 -O2 -Wall -Wextra -Werror`, and Sprites and Text's shaders (`apps/sprites/shaders`).
    `source/guest.c` is the only file that compiles the runtime: it defines the host hooks' macros, includes
    `runtime.c`, then `sdlrender.c` with its `main` renamed `sdlrender_guest_main`.
 
-`source/main.c` sets up video and the frame upload, then runs the program. Its framebuffer hook converts each
-presented frame to A8R8G8B8 and draws it over the screen; `video_flip` waits for the previous flip, so the program
+`source/main.c` sets up video and the frame upload, then runs the program. Its two hooks draw each
+presented frame; `video_flip` waits for the previous flip, so the program
 shows one frame per display frame and quits after its 120 frames, printing
-`sdlrender: done after 120 frames` on the TTY. `sdlinput` and Starfall go on until the XMB asks them to quit. Starfall's
+`sdlrender: done after 120 frames` on the TTY. `sdlinput`, `sdlcolours` and Starfall go on until the XMB asks them to quit. Starfall's
 build alone also prints how long its frames take ([starfall.md](starfall.md), "The time lines").
 
 The **test build** is the same source with `SDLRENDER_TEST_FRAMES=120`: it also prints `frame <n> hash <FNV-1a 64>`
-at `tests/switch-host/xlat_sdlrender/frames.h`'s checkpoints (frames 1, 2, 30, 60 and 120, over the picture's bytes
-before conversion) and `frames <n>` at exit, as the switch-host test does. The `switch-ps3-emulator` lane builds it
+at `tests/switch-host/xlat_sdlrender/frames.h`'s checkpoints (frames 1, 2, 30, 60 and 120, over the picture's
+bytes) and `frames <n>` at exit, as the switch-host test does. The `switch-ps3-emulator` lane builds it
 from `tests/switch-ps3-emulator/sdlrender_frames/Makefile`; its expected file is the same file as
 `tests/switch-host/xlat_sdlrender.expected`. `tests/switch-ps3-emulator/sdlview_frames` does the same for `sdlview`,
 against the same file as `tests/switch-host/xlat_sdlview.expected`, `sdlsurface_frames` for `sdlsurface`,
 `sdlinput_frames` for `sdlinput`, `sdlaudio_frames` for `sdlaudio`, `sdlfiles_frames` for `sdlfiles` and `sdlsave_frames` for `sdlsave`.
 `starfall_frames` (`SDLRENDER_TEST_FRAMES=780`) does it for Starfall, with the pads, the checkpoints and the end of
-`tests/switch-host/xlat_starfall/script.h` in place of `input.h`'s and `frames.h`'s.
+`tests/switch-host/xlat_starfall/script.h` in place of `input.h`'s and `frames.h`'s. `sdlcolours_frames` (400 frames) does it for
+`sdlcolours`, with `tests/switch-host/xlat_sdlcolours/script.h`. When a frame comes through the picture hook, the test build makes the
+1280x720 picture from it in plain C (`picture_compose`), at the checkpoints only, and hashes that. For Starfall and `sdlcolours` it
+also counts the hook's frames: with fewer than 780 and 220 it prints an error line at exit, and the test fails.
 
 ## Looking at it
 
@@ -300,4 +333,4 @@ needs the firmware installed in RPCS3, or a PS3. The files test program shows
 hills with four orange balls, the hills again, a stamp with a diamond, tiles that change colour and a ball under a
 see-through square that slides over it, and plays a tune for two seconds. If it ends at once, without a picture, it did not
 find the package's `romfs` folder: the TTY names the folder it used. The save test program shows a board of coloured squares that
-moves up a row a frame, the same each time it is started; from the second time on, the TTY has five `found` lines.
+moves up a row a frame, the same each time it is started; from the second time on, the TTY has five `found` lines. For the colour test program, see its section.

@@ -254,9 +254,9 @@ Findings deferred at ticket close, and questions for later tickets. Add the tick
 - `translator/runtime/sdl.c` grew by over 1,000 lines; move files and images to a file of their own.
 
 ## From 040
-- Owner's check still open: play Starfall (`starfall.pkg`) in RPCS3 with the firmware or on a PS3, with sound and a controller,
-  and copy the TTY's time lines.
-- If the time lines show work above 16.7 ms: clear only the bars, and let the RSX scale the 160x120 picture itself.
+- Played by the owner in RPCS3 with a keyboard, 2026-12-23: passed (040's summary has the times). Still open: a real controller, the
+  boss, and a real PS3.
+- Done in 042: if the time lines show work above 16.7 ms: clear only the bars, and let the RSX scale the 160x120 picture itself.
 - Done in 041: saving the high score.
 - `recomp.py`: say so when a program reads library tables that the translation zeroes (only newlib's `_ctype_` is kept).
 - `make -j pkg` fails in a clean folder for the PS3 apps (older than 040): the package step does not wait for the program.
@@ -264,13 +264,21 @@ Findings deferred at ticket close, and questions for later tickets. Add the tick
 - Integer-to-float conversions are tested only in round to nearest: the translator supports only the default FPCR.
 
 ## From 041
-- Owner's check still open: get a new high score in Starfall, quit, start it again: the title shows it.
+- The owner's check of the saved high score passed in RPCS3, 2026-12-23.
 - Not supported yet, and translation stops with the name: `mkdir`, `stat`, `rename`, `opendir`, `fscanf`, `ungetc`, `errno` and others
   (`docs/translator.md`, "Files (041)").
 - A save cut off between its two renames, then a save into a folder of the same name, hides the old file (`saves_folders` in
   `apps/sdlrender/source/saves.h`).
 - The PS3's save-data utility, with an icon in the XMB.
 - `xlat_starfall_boss` takes 4.5 s of the lane's 10; when lanes run side by side, set `HOST_TIMEOUT=60`.
+
+## From 042
+- Owner's checks still open: `sdlcolours.pkg`, `starfall.pkg` and `breakout.pkg` in RPCS3 (042's summary says what to look for), then a real PS3.
+- `tests/translator/libsrc/cthreads.c`: `rec_count++` runs under two different mutexes, so a count is lost now and then and
+  `xlat_cthreads` or `xlat_cthreads_lse` fails by chance. Make it an atomic add and generate the files again.
+- No test fails when the renderer does not free the picture's memory (`translator/runtime/sdl.c`).
+- The code around the RSX (pitch argument, vertices, textures in turn) has no automatic check: headless RPCS3 draws nothing.
+- A texture in main memory that the RSX reads by itself could save the PPU's copy of whole frames.
 
 ## Decided
 - 001 (decided at 003's close): the owner gives check results in the chat; the main session writes them into the

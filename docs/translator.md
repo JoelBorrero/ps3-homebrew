@@ -881,8 +881,9 @@ gets 2 bytes on its own stack, which is deterministic and is not rejected.
 - `framebufferEnd(fb)` calls the framebuffer hook with the buffer's bytes;
 - `framebufferClose(fb)` frees the buffer and forgets the framebuffer; for one that was not created it does nothing.
 A call with an `fb` other than the created one stops. The guest writes each pixel as libnx's `RGBA8` value, `r |
-g << 8 | b << 16 | a << 24`, stored little-endian: bytes R, G, B, A. The runtime passes those bytes as they are; the
-host converts them (on the PS3, `apps/breakout/source/rgba.c`, to A8R8G8B8).
+g << 8 | b << 16 | a << 24`, stored little-endian: bytes R, G, B, A. The runtime passes those bytes as they are, and
+since 042 the PS3 copies them so too: the RSX puts the colours in their places ([breakout.md](breakout.md), "How a frame
+reaches the screen").
 
 **The framebuffer hook.** A fifth host hook, `void rt_nx_host_framebuffer(const uint8_t *rgba, uint32_t stride)`
 (`guest.h`): 720 rows of `stride` bytes, guest order. `nx.c` defines it as doing nothing unless
@@ -1563,7 +1564,8 @@ returns an empty guest string.
 matched bit for bit):
 - The target is one 1280x720 buffer in host memory, R, G, B, A bytes in memory order, all zero when the renderer is
   made. `SDL_RenderPresent` calls 026's framebuffer hook, `rt_nx_host_framebuffer`, with it and a stride of 5120, in
-  the same byte order as `framebufferEnd`. The target keeps its pixels after a present.
+  the same byte order as `framebufferEnd`. The target keeps its pixels after a present. A host that defines
+  `RT_SDL_HOST_PICTURE` gets the simplest frames another way: see "The picture hook (042)".
 - Defaults: the draw colour is (0, 0, 0, 255) and the draw blend mode `NONE`; a new texture has blend mode `NONE`
   and alpha mod 255 (checked in `libSDL2.a`'s `SDL_CreateTexture`, which never writes the blend mode; only
   `SDL_CreateTextureFromSurface` picks `BLEND`), and all pixels zero.
@@ -2429,6 +2431,56 @@ process, and a host that cannot save; `tests/big-endian/files_test.c` includes i
 [sdlrender.md](sdlrender.md)). `tests/switch/sdlsave` is a program written for this project that saves and finds five files, run by
 `tests/switch-host/xlat_sdlsave` and `tests/switch-ps3-emulator/sdlsave_frames`. The switch-host test runs it twice on one folder.
 `tests/switch-host/xlat_starfall_boss` does so with a game.
+
+## The picture hook (042)
+
+Many small games draw into a small texture, and then clear the screen and copy that texture to it, some times larger. The
+software renderer writes every pixel of the screen for that, and the host sends them all to the RSX. A host that defines
+`RT_SDL_HOST_PICTURE` gets such a frame as what it is, one colour and one small picture, and lets the RSX scale it:
+
+```c
+void rt_sdl_host_picture(const rt_sdl_picture *p);   /* guest.h: pixels, stride, width, height; x, y, w, h; background */
+```
+
+`SDL_RenderPresent` calls it **instead of** the framebuffer hook. The pixels are R, G, B, A bytes at an address that is a multiple of
+16, and the stride is the width times 4 rounded up to a multiple of 64, which the RSX wants of a texture's rows. So one `memcpy` moves
+them all, 8 bytes or more at a time: newlib's goes byte by byte when an address is not a multiple of 8. They are good until the hook
+returns. Without the define nothing below happens. The hook changes no picture, no result of a call and no time.
+
+**What is noted.** With the screen as the target, `SDL_RenderClear` is not drawn but noted, and so is the first `SDL_RenderCopy`
+after it, if all of this is true:
+- the texture is plain: blend mode `NONE`, alpha and colour mods of 255, no X format (`sdl_plain`, the rule of 040's fast copy);
+- the source is the whole texture, after clipping to it;
+- the final box lies whole on the screen, inside the viewport and the clip rect. A logical size, a scale or a viewport can make such
+  a box of any arguments, or spoil one, so only the box in screen pixels counts;
+- the box is k times the texture's width and l times its height, k and l whole numbers from 2 to 16. At 1 there is nothing to
+  scale, and the copy of the pixels would cost too much. Above 16 the centre of a screen pixel comes within 1/32 texel of a
+  texel's edge, and how exactly the RSX samples there is not known.
+
+The note is a copy: the clear's colour, the box and the pixels as they were at `SDL_RenderCopy`, at most 640x360. What the program does
+later to the texture, the draw colour, the view or the target does not change it. When something else is drawn on the screen,
+`sdl_settle` first draws the note into the screen's buffer, from the note alone, and everything goes on as without the hook.
+
+| State | Clear | Copy that fits | Any other drawing on the screen | Present |
+|---|---|---|---|---|
+| nothing | clear noted | drawn | drawn | framebuffer hook |
+| clear noted | clear noted, new colour | picture noted | the clear is drawn first; nothing | the clear is drawn; framebuffer hook; nothing |
+| picture noted | clear noted | the picture is drawn first; nothing | the same | picture hook; picture kept |
+| picture kept | clear noted | the picture is drawn first; nothing | the same | picture hook again; picture kept |
+
+**What it costs others.** A program that clears, copies one scaled picture and then draws on top of it pays for one extra copy of that
+picture a frame, the note, at most 0.9 MB. It gains nothing from the RSX's scaling, for the software renderer draws its frames.
+
+"Kept" is the same note after a present: SDL's screen keeps its pixels, so a second present must show the same. Drawing with a texture as
+the target changes nothing in the table. The end of the renderer frees the note and draws nothing.
+
+**Tests.** `tests/host/picture_test.c`, also on a big-endian CPU, goes through every cell of the table, the factors 1, 2, 16 and 17, each
+edge of the screen and the changes after the copy, against pictures it draws itself. Then two child processes play the same
+random calls, one with noting turned off (`sdl_noting`, a static switch for this test), and every presented frame must be equal.
+`tests/switch/sdlcolours` is a program that only clears and copies, with one more fill for 3 seconds of every 6: x86-64 draws all
+of it in software (`tests/switch-host/xlat_sdlcolours`), the PS3's test build takes the hook, and the hashes are the same
+(`tests/switch-ps3-emulator/sdlcolours_frames`). What the RSX makes of a picture only a screen shows ([sdlrender.md](sdlrender.md),
+"The colour test program").
 
 ## System calls
 

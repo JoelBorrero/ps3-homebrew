@@ -397,9 +397,10 @@ void rt_nx_host_exit(void);        /* consoleExit */
  * the four hooks above, still links. */
 void rt_nx_host_framebuffer(const uint8_t *rgba, uint32_t stride);
 
-/* The SDL2 wrappers' hooks (tickets 037 to 039), each group with its own define, so that the programs above still
+/* The SDL2 wrappers' hooks (tickets 037 to 042), each group with its own define, so that the programs above still
  * link. The defaults in sdl.c: no pads; a virtual clock from 0, which a read moves on by 1,000 ns after returning it, a
- * delay by its length and SDL_RenderPresent by 16,666,667 ns; a simulated sound device; and no files. */
+ * delay by its length and SDL_RenderPresent by 16,666,667 ns; a simulated sound device; and no files.
+ * The picture hook has no default. */
 typedef struct {
   /* Bits 0 to 15: A, B, X, Y, stick clicks left and right, L, R, ZL, ZR, +, -, left, up, right, down. */
   uint32_t buttons;
@@ -425,6 +426,18 @@ void rt_sdl_host_audio_close(void);
  * - 0: no such file, or a folder;
  * - -1: it is there but cannot be read, is over 64 MiB or does not fit in memory: the runtime stops. */
 int rt_sdl_host_file(const char *path, uint8_t **data, uint32_t *size);
+/* RT_SDL_HOST_PICTURE (042; docs/translator.md, "The picture hook (042)"): a frame that is one background colour and one small
+ * picture, each of its pixels a block of the screen. SDL_RenderPresent hands it over here instead of the 1280x720 picture to
+ * rt_nx_host_framebuffer, so that the host can scale it. Without the define every frame goes to rt_nx_host_framebuffer. */
+typedef struct {
+  const uint8_t *pixels;  /* height rows of stride bytes, each pixel the bytes R, G, B, A; at a multiple of 16 */
+  uint32_t stride;        /* width * 4 rounded up to a multiple of 64 */
+  uint32_t width, height;
+  int32_t x, y, w, h;     /* its box on the 1280x720 screen: w is 2 to 16 times width, h 2 to 16 times height */
+  uint8_t background[4];  /* the rest of the screen: R, G, B, A */
+} rt_sdl_picture;
+/* *p and its pixels are good until the hook returns. */
+void rt_sdl_host_picture(const rt_sdl_picture *p);
 
 /* The files a program saves (ticket 041; docs/translator.md, "Files (041)"), for the C library's and SDL's calls alike.
  * path is like rt_sdl_host_file's; no part of it is over 248 bytes, or ends in .ps3new or .ps3old. files.c defines the three

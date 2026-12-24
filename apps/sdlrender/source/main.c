@@ -1,13 +1,14 @@
-/* SDL2 render test (tickets 034 to 041; docs/sdlrender.md): tests/switch/sdlrender, or with SDLRENDER_PROGRAM
- * tests/switch/sdlview, sdlsurface, sdlinput, sdlaudio, sdlfiles or sdlsave, or the game Starfall (040;
+/* SDL2 render test (tickets 034 to 042; docs/sdlrender.md): tests/switch/sdlrender, or with SDLRENDER_PROGRAM
+ * tests/switch/sdlview, sdlsurface, sdlinput, sdlaudio, sdlfiles, sdlsave or sdlcolours, or the game Starfall (040;
  * docs/starfall.md), is an SDL2 program built with devkitA64 and devkitPro's SDL2 portlib. Translated to C by
  * translator/recomp.py while the program is built (guest.c), it runs as a PSL1GHT program.
  * Its SDL calls go to the runtime's wrappers (translator/runtime/sdl.c), whose software renderer hands each
- * SDL_RenderPresent's 1280x720 picture to the framebuffer hook here. The hook converts it to A8R8G8B8 and draws it
- * over the whole screen with the RSX, with Switch Breakout's frame upload (apps/breakout/source/frame.c and rgba.c,
- * shared by file name in the Makefile). video_flip waits for the previous flip, so the program shows one picture per
- * display frame. The program draws 120 frames and quits; sdlinput and Starfall run until the XMB asks them to quit
- * (or SELECT on Starfall's title).
+ * SDL_RenderPresent's 1280x720 picture to the framebuffer hook here, which copies it to the RSX's memory and draws it
+ * over the whole screen, with Switch Breakout's frame upload (apps/breakout/source/frame.c, shared by file name in the
+ * Makefile). A frame that is only a colour and one small picture comes to the picture hook instead (042), and the RSX
+ * scales it. video_flip waits for the previous flip, so the program shows one picture per display frame. The program
+ * draws 120 frames and quits; sdlinput, sdlcolours and Starfall run until the XMB asks them to quit (or SELECT on
+ * Starfall's title).
  *
  * The other hooks (037; guest.h) serve SDL's events, pads and time:
  * - rt_nx_host_running, at every pump: polls the sysutil callback; 0 once the XMB asks the program to quit;
@@ -20,19 +21,20 @@
  * - rt_nx_host_buttons, _present and _exit, which no program here needs: nothing.
  *
  * SDLRENDER_TEST_FRAMES=<n> (the emulator lane's test build, n = 120) also prints "frame <n> hash <FNV-1a 64>" at
- * tests/switch-host/xlat_sdlrender/frames.h's checkpoints, over the picture's bytes before conversion, and
+ * tests/switch-host/xlat_sdlrender/frames.h's checkpoints, over the 1280x720 picture's bytes (made here in plain C when
+ * the RSX scales the frame), and
  * "frames <n>" at exit, exactly as the switch-host test does, so the two lanes' expected outputs are the same file.
  * It takes the pads and the quit request from tests/switch-host/xlat_sdlinput/input.h's script, the time from sdl.c's
  * virtual clock and the sound device from tests/switch-host/xlat_sdlaudio/audio.h, which hashes the samples, so its
  * events and its sound are the switch-host tests' too. Its files come from the disk, and its saved files go there, as
  * the normal build's do. The normal build prints where they are when the first is asked for, every save that fails, and
  * "sdlrender: done after <n> frames" at exit instead. Starfall's test build (n = 780) takes the pads, the checkpoints
- * and the end from tests/switch-host/xlat_starfall/script.h, and prints picture.h's check after each hash. Starfall's
+ * and the end from tests/switch-host/xlat_starfall/script.h, and prints that folder's picture.h's check after each hash;
+ * sdlcolours's (n = 400) has xlat_sdlcolours/script.h. Both print an error at exit when the RSX scaled too few frames. Starfall's
  * normal build also prints, every 600 frames, how long a frame's work took (work_time below). The guest's own output
  * (what the program prints) goes to stdout, the TTY, in both.
  *
- * Byte order: the picture's bytes go to frame.c as they are (R, G, B, A); texels are the PPU's own big-endian values,
- * which the RSX reads. */
+ * Byte order: the picture's bytes go to the RSX's memory as they are (R, G, B, A); picture.h says how it reads them. */
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -50,6 +52,7 @@
 
 #include "frame.h" /* apps/breakout/source/frame.h */
 #include "guest.h" /* translator/runtime/guest.h: the host hooks (the runtime is in guest.c) */
+#include "picture.h"
 #include "romfs.h"
 #include "saves.h"
 #include "video.h" /* engine/ps3/video.h */
@@ -57,11 +60,18 @@
 #include "audio.h"  /* tests/switch-host/xlat_sdlaudio/audio.h: the simulated sound device */
 #include "frames.h" /* tests/switch-host/xlat_sdlrender/frames.h */
 #ifdef SDLRENDER_STARFALL
-#include "picture.h" /* tests/switch-host/xlat_starfall/picture.h */
-#include "script.h"  /* tests/switch-host/xlat_starfall/script.h */
+#include "xlat_starfall/picture.h" /* tests/switch-host/xlat_starfall/picture.h */
+#include "xlat_starfall/script.h"
+#define PICTURES STARFALL_FRAMES /* the frames that the picture hook must get, at least */
 #define checkpoint starfall_checkpoint
 #define script_pad starfall_script_pad
 #define script_running starfall_script_running
+#elif defined(SDLRENDER_COLOURS)
+#include "xlat_sdlcolours/script.h" /* tests/switch-host/xlat_sdlcolours/script.h */
+#define PICTURES SDLCOLOURS_PICTURES
+#define checkpoint sdlcolours_checkpoint
+#define script_pad sdlcolours_script_pad
+#define script_running sdlcolours_script_running
 #else
 #include "input.h" /* tests/switch-host/xlat_sdlinput/input.h */
 #define checkpoint sdlrender_checkpoint
@@ -83,7 +93,7 @@ SYS_PROCESS_PARAM(1001, 0x100000)
 int sdlrender_guest_main(void);
 
 static int video_ready; /* video is set up and not yet finished: frames may be drawn */
-static uint32_t frames; /* SDL_RenderPresent calls */
+static uint32_t frames; /* SDL_RenderPresent calls, through either hook; also picks the texture, so the two share the turns */
 static int running = 1; /* 0 once the XMB asks the program to quit */
 
 /* The folders of the program's files (romfs) and of those it saves (save): next to the program, whose path is argv[0];
@@ -254,24 +264,30 @@ void rt_sdl_host_delay(uint32_t ms) {
 }
 #endif
 
-void rt_nx_host_framebuffer(const uint8_t *rgba, uint32_t stride) {
+#ifdef SDLRENDER_TEST_FRAMES
+#ifdef PICTURES
+static uint32_t pictures; /* the frames of the picture hook */
+#endif
+
+/* A checkpoint's line, for the 1280x720 picture. */
+static void print_hash(const uint8_t *rgba, uint32_t stride) {
+  printf("frame %u hash %016llx", (unsigned)frames,
+         (unsigned long long)sdlrender_fnv1a64(rgba, (size_t)stride * FRAME_H));
+#ifdef SDLRENDER_STARFALL
+  printf(", %s", starfall_picture(rgba, stride));
+#endif
+  printf("\n");
+  fflush(stdout);
+}
+#endif
+
+/* Both hooks start and end a frame with these. */
+static void frame_begin(void) {
   sysUtilCheckCallback();
   frames++;
-#ifdef SDLRENDER_TEST_FRAMES
-  if (checkpoint(frames)) {
-    printf("frame %u hash %016llx", (unsigned)frames,
-           (unsigned long long)sdlrender_fnv1a64(rgba, (size_t)stride * FRAME_H));
-#ifdef SDLRENDER_STARFALL
-    printf(", %s", starfall_picture(rgba, stride));
-#endif
-    printf("\n");
-    fflush(stdout);
-  }
-#endif
-  if (!video_ready) return;
-  const int texture = (int)(frames % FRAME_TEXTURES);
-  frame_convert(rgba, stride, texture);
-  frame_draw(texture);
+}
+
+static void frame_end(void) {
 #ifdef WORK_TIMES
   const uint64_t start = rt_sdl_host_ns();
   video_flip();
@@ -283,6 +299,35 @@ void rt_nx_host_framebuffer(const uint8_t *rgba, uint32_t stride) {
 #endif
 }
 
+void rt_nx_host_framebuffer(const uint8_t *rgba, uint32_t stride) {
+  frame_begin();
+#ifdef SDLRENDER_TEST_FRAMES
+  if (checkpoint(frames)) print_hash(rgba, stride);
+#endif
+  if (!video_ready) return;
+  const int texture = (int)(frames % FRAME_TEXTURES);
+  frame_upload(rgba, stride, texture);
+  frame_draw(texture);
+  frame_end();
+}
+
+void rt_sdl_host_picture(const rt_sdl_picture *p) {
+  frame_begin();
+#ifdef SDLRENDER_TEST_FRAMES
+#ifdef PICTURES
+  pictures++;
+#endif
+  if (checkpoint(frames)) {
+    static uint8_t composed[FRAME_W * FRAME_H * 4];
+    picture_compose(composed, p);
+    print_hash(composed, FRAME_W * 4);
+  }
+#endif
+  if (!video_ready) return;
+  frame_picture(p, (int)(frames % FRAME_TEXTURES));
+  frame_end();
+}
+
 /* At exit (the guest's main returned, or it called exit): no frame is drawn after this. */
 static void done(void) {
 #ifdef SDLRENDER_TEST_FRAMES
@@ -290,6 +335,10 @@ static void done(void) {
   if (frames != (uint32_t)(SDLRENDER_TEST_FRAMES))
     printf("sdlrender: error the program drew %u frames, not %u\n", (unsigned)frames,
            (unsigned)(SDLRENDER_TEST_FRAMES));
+#ifdef PICTURES
+  if (pictures < PICTURES)
+    printf("sdlrender: error the RSX scaled %u frames, not %u\n", (unsigned)pictures, (unsigned)PICTURES);
+#endif
 #else
   printf("sdlrender: done after %u frames\n", (unsigned)frames);
 #endif

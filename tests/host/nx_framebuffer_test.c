@@ -1,5 +1,6 @@
-/* Host test for ticket 026's framebuffer (no libnx involved): Switch Breakout's RGBA-to-A8R8G8B8 conversion
- * (apps/breakout/source/rgba.c) on hand-made buffers, the runtime's framebuffer wrappers (translator/runtime/nx.c)
+/* Host test for ticket 026's framebuffer (no libnx involved): the copy of Switch Breakout's frame to the RSX's memory
+ * (042: picture_copy in apps/sdlrender/source/picture.c, and what the RSX makes of the bytes by the model of its remap) on
+ * hand-made buffers, the runtime's framebuffer wrappers (translator/runtime/nx.c)
  * and its itoa (translator/runtime/libc.c). The wrappers run inside a hand-made guest program: one chunk of C at
  * its main address, started through rt_start (so the arena and the heap are the runtime's own), which calls the
  * wrappers as translated code would, with the arguments in guest registers, and returns to RT_RET_MAIN with the
@@ -11,7 +12,9 @@
 
 #include <sys/wait.h>
 
-#include "../../apps/breakout/source/rgba.c"
+#include "../../apps/sdlrender/source/picture.c"
+#include "../../engine/src/font8x8.c"
+#include "../../engine/src/sprite.c"
 
 #define MAIN_ADDR UINT64_C(0x10000)
 #define FB_STRUCT (MAIN_ADDR + 0x100) /* the guest Framebuffer: bytes in the segment */
@@ -28,27 +31,56 @@ static void expect(int ok, const char *what)
     failures++;
 }
 
-/* ---- The conversion */
+/* ---- The copy to the RSX's memory */
 
-static void conversion(void)
+/* The shader's colour, 0xAARRGGBB, for the 4 bytes of a texel of an A8R8G8B8 texture with this remap word: byte n of the
+ * texel is component n of A, R, G, B, and bits 2 * i and up of the word pick the component for output i (picture.h). */
+static uint32_t sampled(const uint8_t texel[4])
 {
-  /* 3 x 2 pixels, rows of 16 bytes (4 bytes of padding, 0xEE, which must not be read into a texel). */
+  uint32_t v = 0;
+  for (unsigned i = 0; i < 4; i++)
+    v = v << 8 | texel[PICTURE_REMAP_RGBA >> (2 * i) & 3];
+  return v;
+}
+
+static void upload(void)
+{
+  /* 3 x 2 pixels, rows of 16 bytes (4 bytes of padding, 0xEE). */
   static const uint8_t in[2 * 16] = {
       0x11, 0x22, 0x33, 0x44, 0x00, 0x00, 0x00, 0xff, 0xff, 0xff, 0xff, 0x00, 0xee, 0xee, 0xee, 0xee,
       0xee, 0x40, 0x35, 0xff, 0x01, 0x02, 0x03, 0x04, 0xfa, 0xf0, 0xe6, 0x80, 0xee, 0xee, 0xee, 0xee,
   };
-  static const uint32_t want[2][4] = {
-      {0x44112233u, 0xff000000u, 0x00ffffffu, 0x5a5a5a5au},
-      {0xffee4035u, 0x04010203u, 0x80faf0e6u, 0x5a5a5a5au},
+  static const uint32_t want[2][3] = {
+      {0x44112233u, 0xff000000u, 0x00ffffffu},
+      {0xffee4035u, 0x04010203u, 0x80faf0e6u},
   };
-  uint32_t out[2][4];
+  uint8_t out[2 * 24 + 8];
   memset(out, 0x5a, sizeof out);
-  rgba_to_argb(&out[0][0], 16, in, 16, 3, 2);
-  expect(memcmp(out, want, sizeof out) == 0,
-         "rgba_to_argb: bytes R, G, B, A become 0xAARRGGBB; padding of input rows and output rows untouched");
-  uint32_t one = 0x5a5a5a5au;
-  rgba_to_argb(&one, 4, in, 16, 1, 0);
-  expect(one == 0x5a5a5a5au, "rgba_to_argb: a height of 0 writes nothing");
+  picture_copy(out, 24, in, 16, 12, 2);
+  int ok = 1, padding = 1, colours = 1;
+  for (int y = 0; y < 2; y++) {
+    ok = ok && memcmp(out + y * 24, in + y * 16, 12) == 0;
+    for (int i = 12; i < 24; i++)
+      padding = padding && out[y * 24 + i] == 0x5a;
+    for (int x = 0; x < 3; x++)
+      colours = colours && sampled(out + y * 24 + x * 4) == want[y][x];
+  }
+  expect(ok, "picture_copy, rows of 16 bytes to rows of 24: the pixels' bytes as they are");
+  expect(padding, "picture_copy: the padding of both sides stays out");
+  expect(colours, "the remap makes 0xAARRGGBB of the bytes R, G, B, A");
+  memset(out, 0x5a, sizeof out);
+  picture_copy(out, 16, in, 16, 12, 2);
+  ok = memcmp(out, in, 28) == 0;
+  for (size_t i = 28; i < sizeof out; i++)
+    ok = ok && out[i] == 0x5a;
+  expect(ok, "picture_copy, equal strides: one copy that ends with the last row's pixels");
+  memset(out, 0x5a, sizeof out);
+  picture_copy(out, 16, in, 16, 12, 0);
+  picture_copy(out, 24, in, 16, 12, 0);
+  ok = 1;
+  for (size_t i = 0; i < sizeof out; i++)
+    ok = ok && out[i] == 0x5a;
+  expect(ok, "picture_copy: a height of 0 writes nothing");
 }
 
 /* ---- The wrappers, in the guest program */
@@ -209,7 +241,7 @@ static const rt_program program = {segments, 1, NULL, 0, segment_bytes, chunks, 
 int main(void)
 {
   static guest_cpu cpu;
-  conversion();
+  upload();
   if (failures)
     printf("%d checks failed before the guest program\n", failures);
   printf("the guest program:\n");
