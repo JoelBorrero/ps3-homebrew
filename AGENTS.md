@@ -37,6 +37,17 @@ The checks are the test lanes. A plan names the lanes its ticket must pass, in i
 | Real PS3 | `real-ps3` | The owner, on a PS3 running HEN | a checklist in each plan, first in 010 |
 
 - `lanes:` is a comma-separated list of those names, or `none` for a ticket with no code.
+- `tools/checks.sh` runs a ticket's lanes and the common checks. The ticket's scope and own checks are in
+  `.pipeline/<NNN-slug>/checks.sh`, copied from [the template](.pipeline/templates/checks.sh). From any worktree:
+  `PRIVATE_WORDS=<word list> bash tools/lanes-container.sh --whole 'bash tools/checks.sh <NNN-slug>'`. Only a whole
+  run that ends `ALL CHECKS PASSED` counts.
+- The script needs `origin/main` in git, and a `base_sha` that is a commit of it. Every new or changed test must run,
+  so the plan's `lanes:` line names its lane.
+- Logs are in `/tmp/ps3-homebrew-logs-<user id>/<worktree>-<number>/`, a folder for each run; `last` is the newest.
+  Nothing removes old ones: delete them by hand.
+- While working, run one test at a time: `bash tools/lanes-container.sh 'bash tools/host-lane.sh tests/host/<test>'`.
+  A whole lane needs `--whole`: one such run at a time on a machine, the next one waits.
+- `bash tests/tools/run.sh` tests `tools/` itself, in the lanes container. `tools/checks.sh` runs it too.
 - Checks only a person can do (screens, sound, controllers, a real console) go in the plan's "Checks for the owner".
   Their results go in the implementation report. Until they are in, the ticket stays In review.
 

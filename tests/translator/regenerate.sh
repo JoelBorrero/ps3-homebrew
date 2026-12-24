@@ -21,7 +21,7 @@ cd "$repo"
 
 ASM="arith logic muldiv branch loops memory calls fp simd simd2 simd3"
 CPROGS="cfuncs cswitch cmem cfloat cvec"
-LPROGS="clib cheap cstr cthreads cthreads_lse cfbench"
+LPROGS="clib cheap cheapbig cstr cthreads cthreads_lse cfbench"
 PROGS="$ASM $CPROGS $LPROGS"
 # The C test programs: freestanding, no C library, no FP or SIMD registers (docs/translator.md). tiny.c and 021's
 # programs keep these flags.

@@ -1,0 +1,91 @@
+ok   a new heap is empty
+ok   one block as large as the heap
+ok   then not even malloc(0) fits: NULL and ENOMEM
+ok   larger ones do not, up to the largest number
+ok   pictures of 1280x720: as many as the sizes say
+ok   all freed, one block of 6 MiB less than the heap
+ok   and all of it comes back
+ok   a free block serves its own size, and 16 bytes less
+ok   32 bytes less: the rest is a free block
+ok   16 bytes more do not fit there
+ok   the space above the top to its last byte, and not one more
+ok   all of it comes back
+ok   realloc to less: in place, and the rest serves another block
+ok   to more, with a free block next: in place
+ok   7 bytes more, which the block holds
+ok   into a part of the next free block: its rest stays free
+ok   more than that: it moves, with its bytes
+ok   the last block: in place
+ok   no room: NULL, ENOMEM, and the block as it was
+ok   the largest number: the same
+ok   the last block grows to the heap's end, and not one byte more
+ok   realloc of NULL is malloc of the size
+ok   to 0 bytes frees, and gives NULL
+ok   a full heap, and the only room is a waiting block behind: in place
+ok   a large one does not move because of a waiting block behind
+ok   nor does a waiting block before it do harm
+ok   5/12 of the heap to 10/12, with a waiting block behind
+ok   all of it comes back
+ok   a block at the heap's end moves to its start
+ok   all of it comes back
+ok   a freed block of 512 bytes, header included, waits for its size
+ok   and serves no other
+ok   all of it comes back
+ok   a larger one does not wait
+ok   a request of 64 KiB joins the blocks that wait first
+ok   and so does a smaller one that would be refused
+ok   all of it comes back
+ok   20,000 small blocks freed: fewer than 512 wait at any time
+ok   and no call reads more headers than 512 of them need
+ok   300 blocks freed and taken again, five times: they wait each time
+ok   then 600 freed: 512 are joined, and the rest waits
+ok   all of it comes back
+ok   5,000 holes that are too small, on one list
+ok   with room above the top, malloc reads at most 32 headers
+ok   without, it finds the one that fits behind them
+ok   and then none
+ok   all of it comes back
+     20000 calls, many refused, many moved
+ok   random calls agree with the model
+ok   freed from the first to the last: one empty heap
+     20000 calls, many refused, many moved
+ok   random calls agree with the model
+ok   freed from the last to the first: the same
+     20000 calls, many refused, many moved
+ok   random calls agree with the model
+ok   freed in any order: the same
+     20000 calls, many refused, many moved
+ok   random calls agree with the model
+ok   a full heap of 64 KiB and only small blocks: the same
+ok   a small block freed twice: stops
+ok   a small block freed twice, joined in between: stops
+ok   a block freed twice, joined to the one before: stops
+ok   a block freed twice, the one before joined to it: stops
+ok   a block freed twice, inside another by then: stops
+ok   the last block freed twice, inside another by then: stops
+ok   a free inside a block: stops
+ok   a free that is not aligned: stops
+ok   a free below the heap: stops
+ok   a free at the top: stops
+ok   a free outside guest memory: stops
+ok   a free of the runtime's block: stops
+ok   a realloc of the runtime's block: stops
+ok   a realloc of a freed block: stops
+ok   a realloc to 0 of a freed block: stops
+ok   a write past the block before, then a free: stops
+ok   a header's second word changed: stops
+ok   a free inside a block, where a copy of a header lies: stops
+ok   a write past a block, then its free: stops
+ok   a write past a block, then its realloc: stops
+ok   a freed block's link changed to a live block: stops
+ok   a freed block's link changed to nowhere: stops
+ok   a freed block's link back changed: stops
+ok   the same, then the block after it freed: stops
+ok   a freed block's size at its end changed: stops
+ok   a freed block's size at its end far too large: stops
+ok   a waiting block's link changed to a live block: stops
+ok   a waiting block's link changed to itself: stops
+ok   a waiting block's header changed: stops
+ok   the runtime frees its own, and free(NULL) does nothing
+ok   malloc and free take the lock once each
+ok   nothing read or wrote the heap without the lock, and every call left it open
