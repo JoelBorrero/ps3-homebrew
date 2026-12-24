@@ -152,6 +152,13 @@ case_other_worktrees() { # a row there that is not committed counts; a folder th
   sed -i 's/^\(HBKR00010 *\)[^ ]*/\11.4/' "$C/a tree/$T"
   fails "a tree/$T: bad row: HBKR00010"
 }
+case_worktree_elsewhere() { # as in a container: this folder is not where git's list has it, so the other rows cannot be trusted
+  copy
+  git -C "$R" worktree add -q "$C/tree" -b tree
+  mv "$C/tree" "$C/moved"
+  R=$C/moved
+  fails 'git does not list this folder'
+}
 case_another_repo() { # named by GIT_DIR, which does not count; or around a copy that has no .git
   copy
   branch one 01.05

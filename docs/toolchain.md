@@ -123,7 +123,7 @@ git commit -m "chore(apps): hand over Starfall 01.01" apps/versions.txt && git p
   Racer Replay") and `xlat_cthreads CTHREADS_SB_REPORT=1`. A program of `apps/sdlrender` goes by its own name, such as `sdlview`.
   A setting that changes nothing, such as a misspelt one or `BREAKOUT_PROFILE=yes`, stops the script.
 - **Where:** run it on the owner's Mac, from any worktree, or on Linux with the SDK installed. Without the SDK it builds in the lanes container,
-  with no network, and the repo is mounted read-only.
+  with no network, and the repo is mounted read-only. Do not start it inside that container: the other worktrees cannot be seen there.
 - **Output:** `<program>-<version>/` with the `.pkg`, the `.gnpdrm.pkg` and `package.txt` (title, content id, the ELF's SHA-256, the commit,
   whether the tree had changes, the variant). It goes to `build/packages/` in the repo, which git ignores, or to the folder in `PACKAGE_OUT`.
 - **What is checked:** the script builds in an empty folder, unpacks the `.pkg` and compares both version fields, title, APPID and content

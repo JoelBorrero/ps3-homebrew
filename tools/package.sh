@@ -140,7 +140,7 @@ number() { local n=${1/./}; echo $((10#$n)); } # 01.02 -> 102
 # Prints the next version of an APPID. Every git command that fails, or warns about a branch it skips, stops the script.
 # The other worktrees' tables count too: a version given there may not be committed yet.
 next_version() { # <APPID>
-  local v commit ref found max line folder=
+  local v commit ref found max line folder= here=
   v=$(version_in "$repo/$TABLE" "$1" "$TABLE") || return 1
   [ -n "$v" ] || { echo "package: $TABLE has no row for $1" >&2; return 1; }
   max=$(number "$v")
@@ -162,10 +162,13 @@ next_version() { # <APPID>
       '')
         [ -n "$folder" ] || continue
         [ -d "$folder" ] && [ -x "$folder" ] || { echo "package: cannot read the worktree $folder" >&2; return 1; }
+        [ ! "$folder" -ef "$repo" ] || here=1
         [ ! -e "$folder/$TABLE" ] || higher "$folder/$TABLE" "$1" "$folder/$TABLE" || return 1
         folder= ;;
     esac
   done < "$W/worktrees"
+  # In a container a worktree is not where git's list has it, and the others are not there at all.
+  [ -n "$here" ] || { echo "package: git does not list this folder, so other worktrees may be missing too: run this on the Mac" >&2; return 1; }
   max=$((max + 1))
   [ "$max" -le 9999 ] || { echo "package: there is no version after 99.99" >&2; return 1; }
   printf '%02d.%02d\n' $((max / 100)) $((max % 100))
