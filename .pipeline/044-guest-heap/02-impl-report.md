@@ -1,5 +1,5 @@
 ---
-status: ready-for-review
+status: awaiting-owner
 round: 2
 ---
 # Implementation report
@@ -17,16 +17,16 @@ The cases are in `heap_test`. "Undone" is the fix taken out of a copy.
 | m1. One call can join very many blocks | A count of the waiting blocks: the `free` that makes it 512 joins them all. 6 lines of code | "20,000 small blocks freed: fewer than 512 wait at any time" and "no call reads more headers than 512 of them need" failed. With the count not lowered on reuse, "300 blocks freed and taken again, five times" failed |
 | m2. The heap's end for a `realloc` in place | Tests only | "the last block grows to the heap's end, and not one byte more" failed with 16 and with 8 bytes too many, and with 8 too few |
 | n1. The address in the check word | Tests only | "a free inside a block, where a copy of a header lies" failed without the address |
+| After the review of round 2 | Tests and docs only: every third block of the 300 is the runtime's, and one sentence on the cost above 512 waiting blocks | "then 600 freed: 512 are joined, and the rest waits" fails when the runtime's blocks are not counted |
 | n2, n3 | The comment in `heap_budget`; one sentence in `docs/translator.md` | none: words |
 
 - **Why 512.** The join of 512 blocks freed in a scattered order takes 246,000 PowerPC instructions, about 480 for each. That is 0.08 ms on a PS3 at one instruction a cycle, and below 1 ms
   up to 13 cycles an instruction. Cache misses are not counted, and no PS3 was measured. The plan and the docs say what one call can read at most.
-- **`heap_test` changed in two more places.** The random test has a fourth run, a full heap of 64 KiB with only small blocks: the three others never met M1. And `step` no longer
-  says "refused with room" when blocks still wait after a request larger than the whole heap: that one is refused before any join, as it should be. The new small heap was the first to meet it.
+- **`heap_test` changed in two more places.** The random test has a fourth run, a full heap of 64 KiB with only small blocks: the three others never met M1.
   The case of 1,000 waiting blocks now has 500, below the limit.
 - All 31 faults of round 1 were planted again in the new code: all caught. The test also passes with the address and undefined-behaviour sanitizers (Mac).
 - Nothing was generated again: `regenerate.sh` makes files from the translator, not the runtime, and neither the translator nor its programs changed. The two `heap_test.expected` files are the
-  test's own output, read line by line against the old ones: 14 lines more, none changed.
+  test's own output, read line by line against the old ones: 15 lines more, none changed.
 
 ## Done (map to acceptance criteria)
 - [x] **Sizes and memory.** `RT_HEAP_SIZE` is 96 MiB, `HOST_BUFFER_SIZE` 1 MiB. `tests/ps3-emulator/heap_budget` passes: the least free memory is
@@ -106,18 +106,31 @@ Two faults were not caught at first, and `heap_test` got a case for each: the he
 - `files.c` changed in code, not only comments: `c_own` now takes the call's address for its message.
 - `used_block` in `sdl_files_test` needed no change: the waiting lists give the same small block back.
 - Step 1's lanes ran in groups side by side with `PS3_TIMEOUT=300`, not one by one with the default of 60 s: see "Lanes run".
-- Step 4's `switch-ps3-emulator` with the new allocator was run for three programs, not all 11: the rest is in the complete run.
+- Step 4's `switch-ps3-emulator` with the new allocator was run for three programs at first, and for all 11 only in the complete run.
 
 ## Lanes run
-**The complete `checks.sh` run is open.** By the coordinator's decision it is made once, after the code review and with `main` merged in. So there is no `ALL CHECKS PASSED`
-yet, and the whole lanes were not run on the final tree.
+**The complete run passed at the first try**, on 2026-12-24, 17:34 to 18:17 (43 minutes, 6 jobs at once), with `main` (6cfcbdf) merged in. HEAD was e6cde38, with the last changes of the
+triage (`docs/translator.md`, `heap_test` and its two expected files) not yet committed. Nothing but this report has changed since.
 
-Final tree after round 2, the tests this ticket touches, all run again, `PS3_TIMEOUT=300`:
+    PRIVATE_WORDS=<word list> bash tools/lanes-container.sh --whole 'bash tools/checks.sh 044-guest-heap'
+
+    slowest: tests-tools 1375 s, switch-ps3-emulator/starfall_frames 794 s, switch-ps3-emulator/sdlaudio_frames 789 s
+    host: 55 passed (53 + 2), 16 by exit code only
+    switch-host: 13 passed (13 + 0)
+    big-endian: 40 passed (38 + 2), 7 by exit code only
+    ps3-emulator: 13 passed (12 + 1)
+    switch-ps3-emulator: 11 passed (11 + 0)
+    ALL CHECKS PASSED
+
+The times are those of whole jobs, the build included. The run also made the files of `regenerate.sh` in a copy: no difference to the committed ones.
+
+What follows are the runs before it.
+
+After round 2, before the merge, the tests this ticket touches, `PS3_TIMEOUT=300`:
 - host: `bash tools/host-lane.sh tests/host/{heap,sdl_surface,sdl_files,sdl_audio,nx_framebuffer,files}_test.c tests/host/xlat_{cheap,cheapbig,clib,cthreads}` - `10 passed, 0 failed`
 - big-endian: `bash tools/big-endian-lane.sh` with the same but `nx_framebuffer_test` (it has none there) - `9 passed, 0 failed`
 - ps3-emulator: `bash tools/ps3-emulator-lane.sh tests/ps3-emulator/{heap_budget,xlat_cthreads}` - `2 passed, 0 failed`
-- switch-ps3-emulator: `starfall_frames` - `1 passed, 0 failed` (150 s, load 12); `sdlsurface_frames`, `sdlfiles_frames` - `2 passed, 0 failed`. The other 8 were not run with the new allocator.
-- switch-host: not run on this ticket's code.
+- switch-ps3-emulator: `starfall_frames` - `1 passed, 0 failed` (150 s, load 12); `sdlsurface_frames`, `sdlfiles_frames` - `2 passed, 0 failed`.
 - `regenerate.sh` in a copy, in round 1: no difference to the committed test files. Not run again, see "Round 2".
 
 Step 1, the 1 MiB buffer alone with the old 32 MiB heap:
@@ -140,11 +153,6 @@ another ticket's lanes used nearly all processors. Run again with a time for eac
 So on a loaded machine these tests time out with or without this ticket: the complete run needs a quiet one.
 
 ## Known gaps / doubts
-- The complete run is open, see above. `base_sha` in `01-plan.md` must first name the commit of `main` that is merged in: with the old one, 046's and 043's files count as
-  out of scope.
-- `checks.sh` has the form of 046, with only this ticket's settings and checks. It was tried in a scratch copy with `main` (6cfcbdf) merged in, not in this tree. There 046's script
-  loaded it, and its common checks and both functions passed. Only `heap_test` and `xlat_cheapbig` (host, big-endian) really ran. All other lane tests, `regenerate.sh`
-  and the tools' own tests were stand-ins, so this says nothing about them. 13 planted faults were each reported by the two functions.
 - No real PS3 and no picture was seen. All memory totals are RPCS3's without firmware; without firmware the sound port is not counted either.
 - A file of 32 MiB or more uses nearly all of a PS3's memory while it loads, and one of 64 MiB does not load (docs, "Memory on the PS3 (044)"). For the backlog: read files at
   their real size.
