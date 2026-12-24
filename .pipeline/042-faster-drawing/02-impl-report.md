@@ -93,6 +93,26 @@ In the lanes container with 5 processors, all by `PRIVATE_WORDS=<word list> bash
 Earlier runs of the whole script stopped on mistakes in the script itself, not in the code: a path pattern, a `cd` that leaked into the next
 lane, and an email check that also read vendored files this ticket does not touch (now 041's rule again).
 
+## After the review
+The two accepted fixes of `04-triage.md`, in tests and docs only. No runtime or app code changed, so the owner's packages are still good.
+- **A height that is not a whole multiple**: `picture_test` has the case "2 and 2.5" (8x6 copied to 16x15), and both expected files
+  gained its line. With `h % t->h ||` taken out of `sdl_note_copy` on a scratch copy, `picture_test` fails on x86-64 and on big-endian:
+  the case comes through the picture hook, and the check that every picture follows `guest.h` fails too.
+- **What the hook costs other programs** is now in `docs/translator.md`, "The picture hook (042)".
+
+The whole `checks.sh` on the final files: `ALL CHECKS PASSED` in the second of two runs. host 53, switch-host 13, big-endian 38,
+ps3-emulator 3 and switch-ps3-emulator 11 (3, 3 and 5) passed, 0 failed. After it only the text of this report changed.
+
+**The first of the two runs failed**, on the same files: host 52 passed, 1 failed. `xlat_cthreads_lse` printed `recursive 27` in place of
+`recursive 28`. This is an old mistake in that test (ticket 031), not in 042 or the runtime:
+- `recurse` in `tests/translator/libsrc/cthreads.c:177` does `rec_count++` under the mutex it is given, and the threads give it two
+  different ones. Two threads can then add at the same moment, and one count is lost.
+- It also happens on the base code without 042: `xlat_cthreads`, the same source, printed 27 in 2 of 219 runs. In 221 runs with 042 and
+  in 428 runs of `xlat_cthreads_lse` it did not come up.
+
+It can fail any later run of the lanes by chance. The fix is an atomic add there, with the generated files made again. That is outside
+042's scope, so it was not done.
+
 ## Known gaps / doubts
 - **No screen was looked at.** The lanes show the noting, the late drawing, the hashes and `picture.h`. They do not show the remap, the
   sampling, the pitch, the vertices or the two buffers in turn. The remap word comes from a header's comment.
