@@ -152,7 +152,7 @@ static pthread_once_t once = PTHREAD_ONCE_INIT;
 static uint32_t once_runs;
 static pthread_mutex_t rec_static = PTHREAD_RECURSIVE_MUTEX_INITIALIZER_NP;
 static pthread_mutex_t rec_init;
-static uint32_t rec_count;
+static uint32_t rec_static_count, rec_init_count; /* one for each mutex, changed only under it */
 static pthread_key_t key;
 static uint32_t destructed;
 static __thread uint32_t tls_data = 0x1234;
@@ -171,12 +171,17 @@ static void key_destructor(void *p)
   __atomic_fetch_add(&destructed, (uint32_t)(uintptr_t)p, __ATOMIC_RELAXED);
 }
 
-__attribute__((noinline)) static void recurse(pthread_mutex_t *m, int depth)
+/* Adds 1 to m's count at each depth. The yield between the read and the write lets the other threads run: if m does
+ * not keep them out, counts are lost. volatile keeps the read before the yield. */
+__attribute__((noinline)) static void recurse(pthread_mutex_t *m, volatile uint32_t *count, int depth)
 {
+  uint32_t n;
   pthread_mutex_lock(m);
-  rec_count++;
+  n = *count;
+  sched_yield();
+  *count = n + 1;
   if (depth > 0)
-    recurse(m, depth - 1);
+    recurse(m, count, depth - 1);
   pthread_mutex_unlock(m);
 }
 
@@ -197,8 +202,8 @@ static void *worker(void *arg)
   for (i = 0; i < sizeof tls_bytes; i++)
     tls_bytes[i] = (uint8_t)(id + i);
   pthread_once(&once, once_routine);
-  recurse(&rec_static, 3);
-  recurse(&rec_init, 2);
+  recurse(&rec_static, &rec_static_count, 3);
+  recurse(&rec_init, &rec_init_count, 2);
   if (pthread_getspecific(key) == NULL)
     ok |= 2;
   pthread_setspecific(key, (void *)(uintptr_t)(id + 1));
@@ -351,8 +356,8 @@ int main(void)
     pthread_join(w[i].self, &r);
     printf("worker %u: %x\n", (unsigned)i, (unsigned)(uintptr_t)r);
   }
-  printf("once %u recursive %u destructed %u main tls %u %llu errno %d\n", once_runs, rec_count, destructed,
-         tls_data, (unsigned long long)tls_bss, errno);
+  printf("once %u recursive %u destructed %u main tls %u %llu errno %d\n", once_runs,
+         rec_static_count + rec_init_count, destructed, tls_data, (unsigned long long)tls_bss, errno);
   pthread_key_delete(key);
   pthread_mutex_destroy(&rec_init);
 
