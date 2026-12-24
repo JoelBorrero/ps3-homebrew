@@ -1,6 +1,6 @@
 # Starfall
 
-Written by ticket 040; ticket 041 saves the high score. Starfall, an open-source space shooter in C and SDL2 (MIT,
+Written by ticket 040; ticket 041 saves the high score, and ticket 042 lets the RSX scale the picture. Starfall, an open-source space shooter in C and SDL2 (MIT,
 `third_party/starfall/` at commit `f4f8f10`), is built for the Switch with devkitA64 and devkitPro's SDL2, translated to
 C by `translator/recomp.py` and runs on the PS3 as "Starfall" (`HSTF00040`), with a PS3 controller and sound. It is the
 first SDL2 game not written for this project to go through the translator. The game makes all its pictures and sounds in
@@ -37,7 +37,8 @@ goes on, with a line on the TTY.
 - **The picture.** The game draws 160x120 pixels. The port draws them into a texture and copies that, 6 times larger, to
   the middle 960x720 of the 1280x720 screen, between two black bars. Upstream lets SDL scale with a logical size
   instead. But its screen shake sets the viewport every frame, which drops the logical size's side bars, so on a wide
-  screen the picture would sit at the left edge.
+  screen the picture would sit at the left edge. On the PS3 the RSX does this scaling since ticket 042 ([translator.md](translator.md),
+  "The picture hook (042)").
 - The developer tools (`STARFALL_DEV_TOOLS`) are never in the released build. The boss test turns them on, with two more
   buttons: L1 jumps to the boss wave, L2 makes the ship invulnerable or not.
 
@@ -66,7 +67,8 @@ vendored source, applies the patch, builds it with `ports/starfall/Makefile`, ch
   game of 780 frames, `tests/switch-host/xlat_starfall/script.h`, on the runtime's virtual clock: the title, a start from
   pad 1, moving in all four directions, firing (also with two pads held and one let go), pause and resume, two kills and one
   hit taken. They print the hashes of 11 frames, two of them during the screen shake, and of the sound. Their expected
-  files are the same file, so both machines draw and play exactly the same.
+  files are the same file, so both machines draw and play exactly the same. On the PS3 all 780 frames must come through the picture
+  hook (042), or the test fails.
 - `tests/switch-host/xlat_starfall_boss` (x86-64 only) builds the game with its developer tools and plays the boss wave:
   the three phases, the boss's end, the next wave, the ship's death, START ignored in the pause that follows, GAME OVER
   with a new high score, SELECT ignored there, the title again with that score, and SELECT to quit. Then it prints the bytes of
@@ -94,7 +96,8 @@ as often as before.
 
 ## Cost
 
-Everything in this section is a count or an **estimate**. Nothing here was timed on a PS3.
+Everything in this section is a count or an **estimate**. Nothing here was timed on a PS3. The first tables are 040's, with the
+software renderer doing all the work; "After 042" below has the game as it is now.
 
 **Counts** (measured, exact), means per frame, from the two scripted games translated with `recomp.py --count`:
 
@@ -149,3 +152,37 @@ three quarters of the middle column are the copy to the screen, the clear and th
 What the estimate leaves out: waits when a value goes from the integer to the floating-point registers through
 memory ([translator.md](translator.md), "What QEMU does not show"), which the sound code does thousands of times a frame.
 At 40 cycles each, 10,000 of them would add 0.1 ms.
+
+### After 042
+
+Ticket 042 did what 040 proposed. The game's frames all come through the picture hook ([translator.md](translator.md), "The picture hook
+(042)"): the PPU copies the 160x120 picture twice, once into the note and once into the RSX's memory, and the RSX clears the screen
+and scales. Counts for one frame (exact; the instructions are read in the disassembly, `memcpy`'s loop included):
+
+| | Before | After |
+|---|---|---|
+| Screen pixels the PPU clears | 921,600 | 0 |
+| Screen pixels the PPU copies from the texture | 691,200, 14 instructions a pixel in 115,200 of them | 0 |
+| Pixels noted | 0 | 19,200, 1.4 instructions a pixel |
+| Pixels sent to the RSX | 921,600, 4.75 instructions a pixel | 19,200, 1.4 instructions a pixel |
+| Bytes sent to the RSX | 3,686,400 | 76,800, 48 times fewer |
+
+What the game draws into its own texture is as before. **Estimate** for a boss frame on a PS3, with the assumptions above and 1 to 4 GB/s
+for writes to the RSX's memory (027):
+
+| Part, per boss frame | Low | Middle | High |
+|---|---|---|---|
+| Translated code, helpers and wrappers, as before | 0.7 ms | 1.6 ms | 2.1 ms |
+| Renderer, pixel by pixel, and `memcpy`'s instructions | 0.1 ms | 0.1 ms | 0.2 ms |
+| Rows copied in memory, 0.15 MB | 0.0 ms | 0.1 ms | 0.2 ms |
+| Upload, 0.08 MB | 0.0 ms | 0.0 ms | 0.1 ms |
+| **Together** | **1 ms** | **2 ms** | **3 ms** |
+| Before | 5 ms | 10 ms | 19 ms |
+
+Nearly all of the gain is the scaling by the RSX. The other half of the ticket, no conversion of pixels, matters to programs whose
+frames are whole pictures; [assessment.md](assessment.md), "After 042", has its numbers.
+
+**In RPCS3** (measured, emulator time, which says nothing about a PS3's): the normal build ran 240 seconds before and after in headless
+RPCS3, in the lanes container on the same Mac, on the title screen and without sound. The mean of the time lines' work fell from
+8.8 ms to 1.8 ms. Before, 322 of 6,000 frames took more than 16.7 ms; after, 20 of 10,800. Headless RPCS3 draws nothing, so what
+the RSX itself needs for the scaling is not in these numbers.

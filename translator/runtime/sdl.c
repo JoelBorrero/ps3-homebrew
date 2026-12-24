@@ -11,7 +11,8 @@
  * rt_nx_host_framebuffer, in the same byte order as framebufferEnd (R, G, B, A for each pixel). The rules are written
  * in docs/translator.md; the pixels are the same on every host. Pads, time, sound and files use four more groups of
  * host hooks (guest.h): rt_sdl_host_pad, rt_sdl_host_ns with rt_sdl_host_delay (037), the four rt_sdl_host_audio_*
- * (038) and rt_sdl_host_file (039). Unless RT_SDL_HOST_PAD, RT_SDL_HOST_CLOCK, RT_SDL_HOST_AUDIO and RT_SDL_HOST_FILES
+ * (038) and rt_sdl_host_file (039). A program that defines RT_SDL_HOST_PICTURE takes simple frames through one more hook,
+ * rt_sdl_host_picture (042). Unless RT_SDL_HOST_PAD, RT_SDL_HOST_CLOCK, RT_SDL_HOST_AUDIO and RT_SDL_HOST_FILES
  * are defined they are defined here: no pads, a virtual clock, a simulated sound device and no files, so every lane sees
  * the same times and makes the same samples.
  *
@@ -61,6 +62,11 @@
 #define SDL_BLEND_NONE 0
 #define SDL_BLEND_BLEND 1
 #define SDL_TEXTURE_MAX 4096 /* the largest texture side accepted */
+/* The picture hook's factors (042). At 1 there is nothing to scale and the copy would cost too much. Above 16 a screen pixel's
+ * centre comes within 1/32 texel of a texel's edge, and how exactly the RSX samples there is not known. */
+#define SDL_PICTURE_MIN 2
+#define SDL_PICTURE_MAX 16
+#define SDL_PICTURE_SIZE ((size_t)SDL_STRIDE / SDL_PICTURE_MIN * (SDL_H / SDL_PICTURE_MIN)) /* the largest one's bytes */
 #define SDL_HANDLE_SIZE 16   /* the guest block behind a handle */
 #define SDL_REUSE_AFTER 1024 /* a destroyed handle rests until this many more of its kind were destroyed */
 #define SDL_SURFACE_SIZE 96  /* sizeof(SDL_Surface), the guest block behind a surface */
@@ -166,6 +172,9 @@ typedef struct {
   sdl_box clip;           /* in pixels, relative to the viewport */
 } sdl_view;
 
+/* What the screen still has to get (042): nothing, a clear, or a clear and a picture. */
+enum { SDL_NOTED_NOTHING, SDL_NOTED_CLEAR, SDL_NOTED_PICTURE };
+
 typedef struct {
   uint64_t window;
   uint8_t color[4]; /* the draw colour, R, G, B, A */
@@ -176,6 +185,11 @@ typedef struct {
   sdl_view view;    /* the current target's view */
   uint64_t target;  /* the target texture's handle, or 0 for the screen */
   sdl_view screen;  /* the screen's view, kept while a texture is the target */
+#ifdef RT_SDL_HOST_PICTURE
+  int noted;              /* SDL_NOTED_*: what fb does not show yet */
+  rt_sdl_picture picture; /* the noted clear's colour, and the noted picture with a copy of its texture's pixels */
+  uint8_t *copy;          /* the memory of picture.pixels, SDL_PICTURE_SIZE + 15 bytes, or NULL before the first */
+#endif
 } sdl_renderer;
 
 typedef struct {
@@ -381,6 +395,9 @@ static void sdl_kill_renderer(sdl_handle *h, uint64_t at)
   if (w && !w->dead)
     ((sdl_window *)w->obj)->renderer = 0;
   free(r->fb);
+#ifdef RT_SDL_HOST_PICTURE
+  free(r->copy); /* what is noted is never shown */
+#endif
   free(r);
   sdl_retire(h);
 }
@@ -555,9 +572,88 @@ static uint8_t *sdl_at(const sdl_renderer *r, int64_t x, int64_t y)
   return r->px + ((size_t)y * (size_t)r->tw + (size_t)x) * 4;
 }
 
+#ifdef RT_SDL_HOST_PICTURE
+static int sdl_noting = 1; /* tests/host/picture_test.c turns noting off, for frames to compare with */
+
+/* Draws what is noted into the screen's buffer, before anything else is drawn there. Everything comes from the note: the
+ * program may have changed the colour, the view, the target and the texture since (042). */
+static void sdl_settle(sdl_renderer *r)
+{
+  const rt_sdl_picture *p = &r->picture;
+  if (r->target || r->noted == SDL_NOTED_NOTHING)
+    return;
+  for (size_t x = 0; x < SDL_W; x++)
+    memcpy(r->fb + x * 4, p->background, 4);
+  for (size_t y = 1; y < SDL_H; y++)
+    memcpy(r->fb + y * SDL_STRIDE, r->fb, SDL_STRIDE);
+  if (r->noted == SDL_NOTED_PICTURE) {
+    const uint32_t across = (uint32_t)p->w / p->width, down = (uint32_t)p->h / p->height;
+    uint8_t *row = r->fb + (size_t)p->y * SDL_STRIDE + (size_t)p->x * 4;
+    for (uint32_t y = 0; y < p->height; y++) {
+      const uint8_t *s = p->pixels + (size_t)y * p->stride;
+      uint8_t *d = row;
+      for (uint32_t x = 0; x < p->width; x++, s += 4)
+        for (uint32_t i = 0; i < across; i++, d += 4)
+          memcpy(d, s, 4);
+      for (uint32_t i = 1; i < down; i++)
+        memcpy(row + (size_t)i * SDL_STRIDE, row, (size_t)p->w * 4);
+      row += (size_t)down * SDL_STRIDE;
+    }
+  }
+  r->noted = SDL_NOTED_NOTHING;
+}
+
+/* Notes a clear of the screen instead of drawing it; what was noted before would be covered. Whether it did. */
+static int sdl_note_clear(sdl_renderer *r)
+{
+  if (!sdl_noting || r->target)
+    return 0;
+  memcpy(r->picture.background, r->color, 4);
+  r->noted = SDL_NOTED_CLEAR;
+  return 1;
+}
+
+/* Notes a copy of a plain texture to the box d instead of drawing it, when it is the first drawing after a noted clear, s is
+ * the whole texture, the view cuts nothing off (c, d clipped, is d) and the factors are whole and in range. Whether it did.
+ * The pixels are copied now, so nothing that happens to the texture later matters. */
+static int sdl_note_copy(sdl_renderer *r, const sdl_texture *t, const sdl_rect *s, const sdl_box *d, const sdl_box *c,
+                         const char *name, uint64_t at)
+{
+  const int64_t w = d->x1 - d->x0, h = d->y1 - d->y0;
+  if (r->target || r->noted != SDL_NOTED_CLEAR || s->w != t->w || s->h != t->h || c->x0 != d->x0 || c->y0 != d->y0 ||
+      c->x1 != d->x1 || c->y1 != d->y1)
+    return 0;
+  if (w % t->w || h % t->h || w / t->w < SDL_PICTURE_MIN || w / t->w > SDL_PICTURE_MAX || h / t->h < SDL_PICTURE_MIN ||
+      h / t->h > SDL_PICTURE_MAX)
+    return 0;
+  if (!r->copy)
+    r->copy = sdl_host_alloc(SDL_PICTURE_SIZE + 15, name, at);
+  uint8_t *to = r->copy + (16 - ((uintptr_t)r->copy & 15)) % 16;
+  rt_sdl_picture *p = &r->picture;
+  p->pixels = to;
+  p->stride = ((uint32_t)t->w * 4 + 63) & ~63u; /* what the RSX wants of a texture's rows, so the host copies them all at once */
+  p->width = (uint32_t)t->w;
+  p->height = (uint32_t)t->h;
+  p->x = (int32_t)d->x0;
+  p->y = (int32_t)d->y0;
+  p->w = (int32_t)w;
+  p->h = (int32_t)h;
+  for (size_t y = 0; y < (size_t)t->h; y++)
+    memcpy(to + y * p->stride, t->rgba + y * (size_t)t->w * 4, (size_t)t->w * 4);
+  r->noted = SDL_NOTED_PICTURE;
+  return 1;
+}
+#else
+static void sdl_settle(sdl_renderer *r)
+{
+  (void)r;
+}
+#endif
+
 /* Fills a pixel box inside the target with the draw colour and a blend mode. */
 static void sdl_fill(sdl_renderer *r, const sdl_box *c, int blend)
 {
+  sdl_settle(r);
   for (int64_t y = c->y0; y < c->y1; y++) {
     uint8_t *d = sdl_at(r, c->x0, y);
     if (blend == SDL_BLEND_NONE && y > c->y0 && c->x1 > c->x0) { /* the row above again (040) */
@@ -2692,8 +2788,12 @@ void rt_sdl_SDL_RenderClear(guest_cpu *cpu, uint64_t at)
 {
   sdl_renderer *r = sdl_get(cpu->x[0], SDL_K_RENDERER, "SDL_RenderClear", at);
   const sdl_box all = {0, 0, r->tw, r->th};
-  sdl_fill(r, &all, SDL_BLEND_NONE);
   cpu->x[0] = 0;
+#ifdef RT_SDL_HOST_PICTURE
+  if (sdl_note_clear(r))
+    return;
+#endif
+  sdl_fill(r, &all, SDL_BLEND_NONE);
 }
 
 /* int SDL_RenderFillRect(SDL_Renderer *renderer, const SDL_Rect *rect): NULL is the whole viewport; with the draw
@@ -2884,6 +2984,13 @@ static void sdl_put_texel(uint8_t *o, const uint8_t *p, const sdl_texture *t)
           (unsigned)p[2] * t->cmod[2] / 255u, (unsigned)(p[3] | t->opaque) * t->mod / 255u, t->blend);
 }
 
+/* Whether a copy writes the texture's pixels as they are: no blending, no mods, and an alpha of its own. */
+static int sdl_plain(const sdl_texture *t)
+{
+  return t->blend == SDL_BLEND_NONE && !t->opaque && t->mod == 255 && t->cmod[0] == 255 && t->cmod[1] == 255 &&
+         t->cmod[2] == 255;
+}
+
 /* What SDL_RenderCopy and SDL_RenderCopyEx share: the texture, the source rect clipped to it (NULL: all of it) and
  * the destination's pixel box (NULL: the whole viewport), not clipped. Whether there is anything to draw. */
 static int sdl_copy_args(const guest_cpu *cpu, const sdl_renderer *r, sdl_texture **t, sdl_rect *s, sdl_box *d,
@@ -2916,13 +3023,16 @@ void rt_sdl_SDL_RenderCopy(guest_cpu *cpu, uint64_t at)
   sdl_box c = d;
   if (!any || !sdl_view_clip(r, &c))
     return;
+  const int plain = sdl_plain(t);
+#ifdef RT_SDL_HOST_PICTURE
+  if (plain && sdl_note_copy(r, t, &s, &d, &c, "SDL_RenderCopy", at))
+    return;
+#endif
+  sdl_settle(r);
   const int64_t w = d.x1 - d.x0, h = d.y1 - d.y0;
   /* The source column by steps, quotient and remainder apart: the same columns with no division per pixel (040). */
   const int64_t step = s.w / w, step_rest = s.w % w;
   const int64_t first = s.x + (c.x0 - d.x0) * s.w / w, first_rest = (c.x0 - d.x0) * s.w % w;
-  /* Nothing changes a texel: no blending, no mods, and an alpha of its own. */
-  const int plain = t->blend == SDL_BLEND_NONE && !t->opaque && t->mod == 255 && t->cmod[0] == 255 &&
-                    t->cmod[1] == 255 && t->cmod[2] == 255;
   int64_t last = 0; /* the source row of the row above */
   for (int64_t y = c.y0; y < c.y1; y++) {
     const int64_t sy = s.y + (y - d.y0) * s.h / h;
@@ -3026,6 +3136,7 @@ void rt_sdl_SDL_RenderCopyEx(guest_cpu *cpu, uint64_t at)
   sdl_box c = {0, 0, r->tw, r->th};
   if (!any || !sdl_view_clip(r, &c))
     return;
+  sdl_settle(r);
 
   const int64_t w = d.x1 - d.x0, h = d.y1 - d.y0;
   const double scx = (double)r->view.sx, scy = (double)r->view.sy;
@@ -3074,14 +3185,23 @@ void rt_sdl_SDL_RenderCopyEx(guest_cpu *cpu, uint64_t at)
 }
 
 /* void SDL_RenderPresent(SDL_Renderer *renderer): the framebuffer hook (026) with the screen's bytes, R, G, B, A for
- * each pixel, stride 5120. The screen keeps its pixels. A target texture still set stops. The virtual clock moves on by
+ * each pixel, stride 5120; or the picture hook (042) with the noted picture, which stays noted, for the next present may come
+ * without a clear. The screen keeps its pixels. A target texture still set stops. The virtual clock moves on by
  * a frame. Then the sound is served (038). */
 void rt_sdl_SDL_RenderPresent(guest_cpu *cpu, uint64_t at)
 {
   sdl_renderer *r = sdl_get(cpu->x[0], SDL_K_RENDERER, "SDL_RenderPresent", at);
   if (r->target)
     sdl_unsupported("SDL_RenderPresent", "presenting while a texture is the render target", at);
-  rt_nx_host_framebuffer(r->fb, SDL_STRIDE);
+#ifdef RT_SDL_HOST_PICTURE
+  if (r->noted == SDL_NOTED_PICTURE) {
+    rt_sdl_host_picture(&r->picture);
+  } else
+#endif
+  {
+    sdl_settle(r);
+    rt_nx_host_framebuffer(r->fb, SDL_STRIDE);
+  }
 #ifndef RT_SDL_HOST_CLOCK
   sdl_clock += SDL_FRAME_NS;
 #endif

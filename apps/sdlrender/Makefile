@@ -5,23 +5,24 @@
 # Another Makefile can include this one (tests/switch-ps3-emulator/sdlrender_frames does): sources are found from
 # this file's own folder, and the target is named after the folder make runs in.
 # SDLRENDER_PROGRAM=<name> (environment or make argument) picks the Switch program: sdlrender (034, the default),
-# sdlview (035), sdlsurface (036), sdlinput (037), sdlaudio (038), sdlfiles (039) or sdlsave (041). Each has its own title,
-# APPID and CONTENTID, so all the packages can be installed. sdlfiles also has files, made by its assets.py: they go to
-# romfs/ next to the .self and to USRDIR/romfs in the package. What a program saves goes to save/ next to the .self
-# (USRDIR/save once installed): the program makes it when it saves, and make clean leaves it. starfall (040) is a game,
+# sdlview (035), sdlsurface (036), sdlinput (037), sdlaudio (038), sdlfiles (039), sdlsave (041) or
+# sdlcolours (042). Each has its own title, APPID and CONTENTID, so all the packages can be installed. sdlfiles also has files,
+# made by its assets.py: they go to romfs/ next to the .self and to USRDIR/romfs in the package. What a program saves
+# goes to save/ next to the .self (USRDIR/save once installed): the program makes it when it saves, and make clean leaves it. starfall (040) is a game,
 # third_party/starfall with ports/starfall's patch and Makefile, and has its own folder, apps/starfall, which includes this
 # file (docs/starfall.md).
 # First runs tests/switch-host/xlat_<name>/generate.sh, which builds tests/switch/<name> with devkitA64 and devkitPro's
 # SDL2 portlib in the build folder and translates it into $(CURDIR)/build/gen/<name>.c: always in the folder make
 # runs in, never next to the sources, and never committed (it carries library data and build paths). Then builds
 # source/ (guest.c includes the runtime and the generated C), the portable engine (engine/src), the shared PS3 video
-# module (engine/ps3), and two files of Switch Breakout's frame upload, apps/breakout/source/frame.c and rgba.c,
-# named one by one (apps/breakout is not changed, and its main.c and guest.c are not built), with -std=c11, which
+# module (engine/ps3), and Switch Breakout's frame upload, apps/breakout/source/frame.c, by its name (apps/breakout's
+# main.c and guest.c are not built), with -std=c11, which
 # translator/runtime/guest.h needs. Needs devkitPro at $(DEVKITPRO) (default /opt/devkitpro: the devkitpro-opt volume
 # mounted there, next to ps3dev-opt at /opt) and stops with a message naming the volume when it is missing.
 # SDLRENDER_TEST_FRAMES=<n> (environment or make argument; 120, the frames the program draws) builds the test
 # program: it prints the frame hashes, the sound hashes (sdlaudio) and the "frames <n>" line the switch-host test prints.
-# For starfall it is 780, what its script plays.
+# For starfall it is 780, what its script plays, and for sdlcolours 400. Those two also print an error line at exit when
+# fewer frames than expected were scaled by the RSX (042).
 # Neither SDLRENDER_PROGRAM nor SDLRENDER_TEST_FRAMES is a dependency of the objects: run make clean before switching
 # the program, or between a normal and a test build, in the same folder.
 #---------------------------------------------------------------------------------
@@ -38,7 +39,7 @@ SDLRENDER_DIR := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 SDLRENDER_REPO := $(abspath $(SDLRENDER_DIR)/../..)
 # Switch Breakout's frame upload, shared by file name (vpath below), never by folder.
 BREAKOUT_SRC := $(SDLRENDER_REPO)/apps/breakout/source
-SHARED_CFILES := frame.c rgba.c
+SHARED_CFILES := frame.c
 include $(PSL1GHT)/ppu_rules
 
 DEVKITPRO ?= /opt/devkitpro
@@ -67,12 +68,16 @@ APPID		:=	HSDL00039
 else ifeq ($(strip $(SDLRENDER_PROGRAM)),sdlsave)
 TITLE		:=	SDL2 save test
 APPID		:=	HSDL00041
+else ifeq ($(strip $(SDLRENDER_PROGRAM)),sdlcolours)
+TITLE		:=	SDL2 colour test
+APPID		:=	HSDL00042
+SCRIPTFLAGS	:=	-DSDLRENDER_COLOURS
 else ifeq ($(strip $(SDLRENDER_PROGRAM)),starfall)
 TITLE		:=	Starfall
 APPID		:=	HSTF00040
-STARFALLFLAGS	:=	-DSDLRENDER_STARFALL
+SCRIPTFLAGS	:=	-DSDLRENDER_STARFALL
 else
-$(error "SDLRENDER_PROGRAM must be sdlrender, sdlview, sdlsurface, sdlinput, sdlaudio, sdlfiles, sdlsave or starfall, not '$(SDLRENDER_PROGRAM)'")
+$(error "SDLRENDER_PROGRAM must be sdlrender, sdlview, sdlsurface, sdlinput, sdlaudio, sdlfiles, sdlsave, sdlcolours or starfall, not '$(SDLRENDER_PROGRAM)'")
 endif
 CONTENTID	:=	UP0001-$(APPID)_00-0000000000000000
 PROGRAM		:=	$(strip $(SDLRENDER_PROGRAM))
@@ -97,16 +102,16 @@ endif
 TARGET		:=	$(notdir $(CURDIR))
 BUILD		:=	build
 # GEN is where generate.sh writes $(PROGRAM).c (and its build of the Switch program): under the folder make runs in.
-# translator/runtime, GEN, apps/breakout/source (frame.h, rgba.h) and, for the test build, tests/switch-host's
-# xlat_sdlrender (frames.h), xlat_sdlinput (input.h), xlat_sdlaudio (audio.h) and xlat_starfall (script.h, picture.h)
-# are on the include path only; they are never in SOURCES.
+# translator/runtime, GEN, apps/breakout/source (frame.h) and, for the test build, tests/switch-host's
+# xlat_sdlrender (frames.h), xlat_sdlinput (input.h), xlat_sdlaudio (audio.h), xlat_starfall and xlat_sdlcolours (by
+# folder and name: xlat_starfall/script.h and so on) are on the include path only; they are never in SOURCES.
 GEN		:=	$(CURDIR)/$(BUILD)/gen
 SOURCES		:=	$(SDLRENDER_DIR)/source $(SDLRENDER_REPO)/engine/src $(SDLRENDER_REPO)/engine/ps3
 SHADERS		:=	$(SDLRENDER_REPO)/apps/sprites/shaders
 INCLUDES	:=	$(SDLRENDER_DIR)/source $(SDLRENDER_REPO)/engine/include $(SDLRENDER_REPO)/engine/ps3 \
 			$(BREAKOUT_SRC) $(SDLRENDER_REPO)/translator/runtime $(GEN) \
 			$(SDLRENDER_REPO)/tests/switch-host/xlat_sdlrender $(SDLRENDER_REPO)/tests/switch-host/xlat_sdlinput \
-			$(SDLRENDER_REPO)/tests/switch-host/xlat_sdlaudio $(SDLRENDER_REPO)/tests/switch-host/xlat_starfall
+			$(SDLRENDER_REPO)/tests/switch-host/xlat_sdlaudio $(SDLRENDER_REPO)/tests/switch-host
 
 SDLRENDER_TEST_FRAMES ?=
 ifneq ($(strip $(SDLRENDER_TEST_FRAMES)),)
@@ -114,7 +119,7 @@ TESTFLAGS	:=	-DSDLRENDER_TEST_FRAMES=$(strip $(SDLRENDER_TEST_FRAMES))
 endif
 
 # The generated file guest.c includes, and the id main.c finds the package's files by.
-PROGRAMFLAGS	:=	-DSDLRENDER_GUEST_C='"$(PROGRAM).c"' -DSDLRENDER_APPID='"$(APPID)"' $(STARFALLFLAGS)
+PROGRAMFLAGS	:=	-DSDLRENDER_GUEST_C='"$(PROGRAM).c"' -DSDLRENDER_APPID='"$(APPID)"' $(SCRIPTFLAGS)
 
 # The program's files: what makes them, or nothing. ppu_rules copies PKGFILES's contents into the package, beside
 # USRDIR. BUILDDIR is this build folder in both of make's runs.
@@ -233,9 +238,8 @@ else
 
 DEPENDS	:=	$(OFILES:.o=.d)
 
-# Switch Breakout's two shared files, found by name only.
+# Switch Breakout's shared file, found by name only.
 vpath frame.c $(BREAKOUT_SRC)
-vpath rgba.c $(BREAKOUT_SRC)
 
 #---------------------------------------------------------------------------------
 # main targets

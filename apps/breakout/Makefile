@@ -8,8 +8,8 @@
 # ports/breakout/breakout.patch, builds it with devkitA64 (upstream's flags) and translates it into
 # $(CURDIR)/build/gen/breakout.c: always in the folder make runs in, never next to the sources, and never committed
 # (newlib's build paths are in it). Then builds source/ (guest.c includes the runtime and the generated C), the
-# portable engine (engine/src) and the shared PS3 video module (engine/ps3), with -std=c11, which
-# translator/runtime/guest.h needs. Needs devkitPro at $(DEVKITPRO) (default /opt/devkitpro: the devkitpro-opt
+# portable engine (engine/src), the shared PS3 video module (engine/ps3) and apps/sdlrender/source/picture.c (042), with
+# -std=c11, which translator/runtime/guest.h needs. Needs devkitPro at $(DEVKITPRO) (default /opt/devkitpro: the devkitpro-opt
 # volume mounted there, next to ps3dev-opt at /opt) and stops with a message naming the volume when it is missing.
 # BREAKOUT_TEST_FRAMES=<n> (environment or make argument) builds a program that plays
 # tests/switch-host/xlat_breakout/input.h's script instead of reading the pads (RPCS3 without a screen has no pad),
@@ -17,7 +17,7 @@
 # dependency of the objects: run make clean before switching between a normal and a test build in the same folder.
 # BREAKOUT_PROFILE=1 (ticket 027; exactly 1, any other value or none is the normal build) builds the profiling build:
 # the normal program plus a "breakout: profile ..." TTY line every 120 frames (time in the translated game, in the
-# conversion and upload, in draw and flip; docs/assessment.md). Not a dependency of the objects either: make clean
+# upload, in draw and flip; docs/assessment.md). Not a dependency of the objects either: make clean
 # between a profiling and a normal build in the same folder. The test build ignores it.
 #---------------------------------------------------------------------------------
 # Clear the implicit built in rules
@@ -51,8 +51,11 @@ BUILD		:=	build
 GEN		:=	$(CURDIR)/$(BUILD)/gen
 SOURCES		:=	$(BREAKOUT_DIR)/source $(BREAKOUT_REPO)/engine/src $(BREAKOUT_REPO)/engine/ps3
 SHADERS		:=	$(BREAKOUT_REPO)/apps/sprites/shaders
+# The arithmetic of frame.c is apps/sdlrender's picture.c (042), shared by file name (vpath below), never by folder.
+SDLRENDER_SRC	:=	$(BREAKOUT_REPO)/apps/sdlrender/source
 INCLUDES	:=	$(BREAKOUT_DIR)/source $(BREAKOUT_REPO)/engine/include $(BREAKOUT_REPO)/engine/ps3 \
-			$(BREAKOUT_REPO)/translator/runtime $(GEN) $(BREAKOUT_REPO)/tests/switch-host/xlat_breakout
+			$(BREAKOUT_REPO)/translator/runtime $(GEN) $(BREAKOUT_REPO)/tests/switch-host/xlat_breakout \
+			$(SDLRENDER_SRC)
 
 TITLE		:=	Switch Breakout
 APPID		:=	HBKR00026
@@ -106,7 +109,7 @@ export BUILDDIR	:=	$(CURDIR)/$(BUILD)
 #---------------------------------------------------------------------------------
 # automatically build a list of object files for our project
 #---------------------------------------------------------------------------------
-CFILES		:=	$(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.c)))
+CFILES		:=	$(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.c))) picture.c
 VCGFILES	:=	$(foreach dir,$(SHADERS),$(notdir $(wildcard $(dir)/*.vcg)))
 FCGFILES	:=	$(foreach dir,$(SHADERS),$(notdir $(wildcard $(dir)/*.fcg)))
 
@@ -172,6 +175,9 @@ pkg:	$(BUILD) $(OUTPUT).pkg
 else
 
 DEPENDS	:=	$(OFILES:.o=.d)
+
+# apps/sdlrender's shared file, found by name only.
+vpath picture.c $(SDLRENDER_SRC)
 
 #---------------------------------------------------------------------------------
 # main targets
