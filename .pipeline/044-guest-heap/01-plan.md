@@ -1,9 +1,9 @@
 ---
-status: draft
+status: approved
 ticket: 044
 base_sha: 66555165bf43cfbecb5312ff765228111e960d6a
 lanes: host, switch-host, big-endian, ps3-emulator, switch-ps3-emulator
-round: 1
+round: 2
 ---
 # 044: A guest heap for larger games
 
@@ -24,14 +24,22 @@ A translated game can load, free and load again without the heap running out whi
 | Free after `video_init` | 73 | measured, emulator |
 | Guest arena today: image and stack 7.5, heap 32 | 39.5 | measured |
 | Free at the end of `sdlsurface` today, for the host's copies of textures, files and sound | 32 | measured, emulator |
-| Free with a 1 MiB RSX buffer and a 96 MiB heap | 97, in one block | measured, emulator, with the prototype |
+| The same with a 1 MiB RSX buffer and a 96 MiB heap | 97, in one block | measured, emulator, with the prototype |
+| Least free in Starfall, read at every frame, same changes | 92.7 | measured by the review, emulator |
+| Least free while a file of 16 or 24 MiB is read, same changes | 51 | measured by the review, emulator |
+| The same for a file of 32 to 56 MiB | 3.3 | measured by the review, emulator |
+| A file of 64 MiB | does not load | measured by the review, emulator |
+
+All totals are RPCS3's. Its built-in libraries take no memory from the program, and how much the system's own take on a PS3 is unknown.
+A file is read into a block that doubles, so its old and new block exist together: that is the worst moment.
 
 So the RSX buffer, not the heap, takes most of the memory. `rsxInit` accepts any multiple of 1 MiB (its header says so), and
 every buffer the engine and the apps make is in the RSX's own memory. Without that change a heap of about 48 MiB is the most
 that leaves room for the host. 96 MiB leaves the host about as much again: it keeps a second copy of each texture and
-whole files, up to 64 MiB each.
-With the 1 MiB buffer `triangle_frames` and `kart_frames`, and with the 96 MiB heap and the prototype too `sdlsurface_frames`, printed
-their expected output in the emulator. The other PS3 programs were not run that way.
+whole files.
+With the 1 MiB buffer nine programs of the `ps3-emulator` lane passed (every one that draws or saves files). With the
+96 MiB heap and the prototype too, `sdlsurface_frames` and `starfall_frames` printed their expected output. Starfall needed 104 s (169 s on the
+base) on a busy Mac: under the lane's limit it timed out, on the base as well. The other Switch programs were not run to an end.
 
 **The allocator** (a prototype of the design below against today's, both with 32 MiB)
 
@@ -44,8 +52,8 @@ their expected output in the emulator. The other PS3 programs were not run that 
 | PowerPC instructions, `malloc(24)` + `free` | 129 | 294 |
 | The same, 16 to 255 bytes at random, 256 live | 168 | 827 |
 
-The extra cost is at most about 660 instructions a pair. 1,000 pairs a frame would be about 0.7 million instructions: some
-0.2 to 0.4 ms on a PS3 (estimate).
+With waiting lists for small blocks (see "Design") the review measured 280 and 305 instead of 294 and 827. For 1,000 pairs a frame
+that is about 0.15 million instructions more than today, under 0.1 ms on a PS3 (estimate). It is a lower bound: cache misses are left out.
 
 **Guest addresses.** The first block keeps its address; later ones move. With the prototype, `xlat_cheap`, `xlat_clib`,
 `xlat_cthreads`, `files_test`, `nx_framebuffer_test` and `sdl_view_test` print the same (x86-64 rules, run on ARM64). No expected
@@ -65,29 +73,36 @@ is checked in both emulator lanes, and by the owner.
 - Per-thread caches, or giving heap memory back to the host.
 
 ## Acceptance criteria (testable)
-- [ ] `RT_HEAP_SIZE` is 96 MiB and `HOST_BUFFER_SIZE` 1 MiB. In the PS3 emulator, after `video_init` and an arena of a 96 MiB heap and
-      an 8 MiB image, the host can still allocate 64 MiB in one block.
+- [ ] `RT_HEAP_SIZE` is 96 MiB and `HOST_BUFFER_SIZE` 1 MiB. In the PS3 emulator, after `video_init`, an arena of a 96 MiB heap and
+      an 8 MiB image, 16 MiB of other host blocks and 8 thread stacks, `romfs.h` loads a file of 24 MiB. The least free memory is reported.
 - [ ] On a fresh heap, 27 surfaces of 1280x720 fit. After freeing them all, one block of 90 MiB fits.
-- [ ] Freeing every block, in any order, leaves `c_heap_top` at `c_heap_lo`: everything joined.
+- [ ] Freeing every block, in any order, and joining the waiting blocks leaves `c_heap_top` at `c_heap_lo`: everything joined.
 - [ ] `malloc` returns NULL with `ENOMEM` only if no free block, nor the space above the top, holds the request.
-- [ ] `realloc` stays in place when it shrinks (the rest is freed), or when the next block is free and large enough, or when it is the
+      While there is room above the top, one `malloc` reads at most 32 headers, however many free blocks there are.
+- [ ] `realloc` stays in place when it shrinks (the rest is freed), or when the next block is free, not waiting, and large enough, or when it is the
       last block and there is room. Otherwise it copies. When refused, the old block is untouched.
 - [ ] A second `free`, also after the block was joined to a neighbour, a `free` inside a block, and the guest's `free` or `realloc` of a
       runtime block stop with today's `bad free` and `bad realloc`. A damaged header, link or size
       stops when it is next read: with `heap damaged`, or with `bad free` when it is the freed block's own header.
-- [ ] `malloc(24)` + `free` takes at most 400 PowerPC instructions, and the random mix above at most 1,000.
+- [ ] The two messages keep their start and say what else can cause them: "(not a block, freed already, or the bytes before it were
+      overwritten)". `heap damaged` no longer blames only a freed block.
+- [ ] Every read or write of a header, a list or the top happens under the lock, each public call leaves it open, and one `free` takes it once.
+- [ ] `malloc(24)` + `free`, and the random mix above, take at most 400 PowerPC instructions each. The report gives the command and numbers.
 - [ ] The new program `cheapbig` stops on the base commit and passes on x86-64 and big-endian, equal to QEMU's output.
 - [ ] No committed expected output changes except the lines listed under "Tests".
 
 ## Design
-- **Blocks.** An 8-byte header in guest memory just before each block, as newlib has: the size (a multiple of 16) with three flags
-  (in use, the block before is in use, the runtime's own), and a check word made from the address and the first word. Blocks stay
+- **Blocks.** An 8-byte header in guest memory just before each block, as newlib has: the size (a multiple of 16) with four flags
+  (in use, the block before is in use, the runtime's own, waiting), and a check word made from the address and the first word. Blocks stay
   16-byte aligned; the smallest takes 32 bytes and holds 24. The first header fits in the 64 reserved bytes. Everything goes through
   the little-endian helpers. The host table `c_heap_cls` goes away (it would be 6 MiB).
 - **Free blocks** hold the links of a two-way list and, in their last 8 bytes, their size, so that the block after finds them.
 - **Lists.** One per size below 1 KiB, then 8 per power of two, with a bitmap. First the request's own list (the best of the first 32),
-  then the next non-empty one, then the rest of its own list, then the space above the top. A remainder of 32 bytes or more is split off.
-- **Free** clears the check word, joins both neighbours, and lowers the top if the block was the last.
+  then the next non-empty one, then the space above the top, and only then the rest of its own list. A remainder of 32 bytes or more is split off.
+- **Waiting blocks.** A freed block of at most 512 bytes, header included, is not joined at once. It is marked in its header, still counts as in use
+  for its neighbours, and waits on a list of its own size, where the next `malloc` of that size takes it. All are joined before a
+  request of 64 KiB or more, and before any refusal.
+- **Free** of any other block clears the check word, joins both neighbours, and lowers the top if the block was the last.
 - **Checks.** Every header, link and size read back is checked before use, and no address from guest memory is followed unchecked.
 - **Threads.** One lock around each whole operation, as today; `realloc` copies outside it. The check and the release of a `free` are one
   locked step, so that two threads freeing one block always stop.
@@ -100,31 +115,44 @@ is checked in both emulator lanes, and by the owner.
 - `tests/host/heap_test.c` and `tests/big-endian/heap_test.c`, new, with one expected output. `tests/translator/libsrc/cheapbig.c`, new,
   its line in `regenerate.sh` and the files that makes.
 - `tests/ps3-emulator/heap_budget/`, new: the first criterion.
-- `tests/host/sdl_{surface,files,audio}_test.c` and the expected files, as below.
-- `docs/translator.md` (every place that says 32 MiB, "Memory allocation", the surface limits, the 213 MiB line), `docs/rpcs3.md` if a
-  number there changes.
+- `tests/host/sdl_{surface,files,audio}_test.c` and `sdl_surface_test`'s two expected files, as below.
+- `docs/translator.md`: every place that says 32 MiB, 34 MiB for the arena or about 120 threads, "Memory allocation" (powers of two), the surface
+  limits, the largest block of 16 MiB for files, and the 213 MiB line. It says which numbers are RPCS3's, and that files up to 24 MiB have room to
+  spare, 32 MiB and more use nearly all of it, and 64 MiB does not load on a PS3. `docs/rpcs3.md` if a number there changes.
 
 ## Tests
 - **`heap_test`**: fixed-seed `malloc`, `calloc`, `realloc` and `free` against a model (a list of address, size and fill byte). After each call: aligned,
   inside the heap, contents kept, zeroed for `calloc`. Every 1,000 calls: walk the heap from bottom to top; blocks touch, no two
-  free ones are neighbours, live ones equal the model's, and the lists hold exactly the free ones. A refusal is right only if the walk finds no
+  free ones are neighbours, live ones equal the model's, and the lists hold exactly the free and the waiting ones.
+  The walk builds each size from single bytes, so a wrong byte order cannot agree with itself. A refusal is right only if the walk finds no
   room. At the end free all in three orders. A small heap end makes refusals common. Then the stops, each in a child process, and the exact
-  fits: a request equal to a free block, 16 bytes less, 16 more; the last bytes of the heap. The whole test under 5 s.
+  fits: a request equal to a free block, 16 bytes less, 16 more; the last bytes of the heap.
+  The lock, under `RT_THREADS`, is a counter in this test (`libc.c` has an `#ifndef` around its macros): 1 inside, 0 after each call.
+  5,000 holes of 1,030 bytes between live blocks, then `malloc(1100)`: the headers read are counted. Limits come from `RT_HEAP_SIZE` where they can.
+  The whole test under 5 s.
 - **`cheapbig`**: loads and frees "levels": 7 blocks of 3,686,400 bytes, then 3 of 8,294,400, then one of 20 MiB, and a random mix with 10 MiB
-  live. It prints checksums, never an address.
+  live. It checks each `malloc` and prints which level did not fit, so the base fails on its output. It prints checksums, never an address.
 - **Lines that change**, because they state today's limits: in `sdl_surface_test`, "8 surfaces of 1280x720", "4 surfaces of 1920x1080",
-  "a surface over 16 MiB" and "7 surfaces of 1280x720, 3 of 1920x1080 and one of 2048x2048 fit". They become the new limits.
+  "a surface over 16 MiB" and "7 surfaces of 1280x720, 3 of 1920x1080 and one of 2048x2048 fit". They become the new
+  ones, exact on both sides: 27 of 1280x720 fit and the 28th stops, 12 of 1920x1080 fit and the 13th stops, a surface over 16 MiB fits, and one
+  just too large for the heap stops, each with its byte count.
 - **Lines that stay**: the five `out of guest heap` stops of `sdl_files_test` (and audio's) first take the heap with one large block. The other
-  checks there that use a size class (`c_block(a) == 4`) or `c_heap_cls` ask the new helpers instead. None is removed.
+  checks look at the header instead of a size class or `c_heap_cls`: `blocks` and `is_block_free` in `sdl_files_test`, and the callback's buffer in
+  `sdl_audio_test`. `used_block` keeps its point: the block held bytes other than 0, and the 0 after the file is written. `SDL_malloc(1 << 25)` becomes a
+  size above the heap. `open_without_heap` in `sdl_audio_test` takes the heap with `malloc`. None is removed.
 - **Faults to plant** (each must fail a test): no join with the block before; none with the block after; top not lowered; the "before is in use" flag not
   set again on reuse; remainder not freed; the rest of the own list not searched; header not cleared on joining; a link not checked; an
-  overlap of 16 bytes at the heap's end; `realloc` copying the new size; a big-endian write of the size; no lock in `free`.
+  overlap of 16 bytes at the heap's end; `realloc` copying the new size; a big-endian write of the size (big-endian lane); no lock in `free`; check and
+  release of a `free` in two locked steps; the rest of the own list searched before the top; no join before a refusal; none before a large
+  request; the waiting mark not checked.
 
 ## Steps
-1. `HOST_BUFFER_SIZE` to 1 MiB and `heap_budget`. Run both emulator lanes. If a program fails, stop and report: the heap is then 48 MiB.
+1. `HOST_BUFFER_SIZE` to 1 MiB and `heap_budget`. Run `switch-ps3-emulator` alone, under the lock, on the base and then with 1 MiB; and
+   `ps3-emulator` with 1 MiB. If 1 MiB fails, try 4, then 16 MiB, with the heap still at 96. The heap changes only if memory runs out. A timeout on a
+   quiet machine is a stop, never a longer limit.
 2. `heap_test` and `cheapbig` against today's allocator: see them fail for the right reason.
 3. The allocator at 32 MiB, then the three existing tests. Then `RT_HEAP_SIZE` to 96 MiB.
-4. Faults, instruction counts, docs, all lanes.
+4. `switch-ps3-emulator` again with the allocator at 96 MiB. Faults, instruction counts, docs, all lanes.
 
 ## Edge cases
 - Sizes 0, 1, 24, 25, the heap's size and above, `UINT64_MAX` (no overflow when the header is added). `calloc` overflow as today.
@@ -146,4 +174,7 @@ is checked in both emulator lanes, and by the owner.
 Headless RPCS3 draws nothing, so it cannot show a problem with the smaller RSX buffer.
 1. `starfall.pkg` in RPCS3 with the firmware: starts, looks and plays as before.
 2. `kart.pkg` in RPCS3 with the firmware: 4 players, one full race, no missing or flickering parts.
-3. Both on a real PS3, when one is at hand: they start (enough memory) and the start takes no visibly longer.
+3. Both on a real PS3, when one is at hand: they start, and the start takes no visibly longer. If one does not start, look in the log for
+   `out of memory for guest memory` (the heap is too large: make `RT_HEAP_SIZE` smaller) or `out of memory for the RSX host buffer` or `rsxInit failed`
+   (the system wants another RSX buffer: 4, then 16 MiB).
+4. `hello.pkg` and `sprites.pkg` in RPCS3 with the firmware: one look each, they draw as before.
