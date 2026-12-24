@@ -1,119 +1,91 @@
 ---
-verdict: CHANGES_REQUESTED
-round: 1
+verdict: APPROVE
+round: 2
 ---
 # Code review
 
-The allocator is sound: I could not make it give out memory in use, lose memory, damage its lists or stop a correct program.
-One thing blocks: `realloc` can say that the heap is full when the room is there. The fix is one line and a test.
-0 blockers, 1 major, 3 minors, 3 nits.
+Every accepted finding of round 1 is closed, and I found no wrong result in the fixes. They cost speed in one case, which the docs should name.
+0 blockers, 0 majors, 1 minor, 3 nits.
 
-"Mac" is native ARM64 code (clang, `-O2`), on a busy machine. "Emulator" is headless RPCS3 without firmware. No PS3 was used.
+"Mac" is native ARM64 code (clang, `-O2`), on a busy machine. No PS3 was used.
 
 ## Lanes run again
 Single tests only, in the lanes container. No whole lane was run.
-- host: `bash tools/host-lane.sh tests/host/{heap,sdl_surface,sdl_files,sdl_audio,files,nx_framebuffer}_test.c tests/host/xlat_{cheap,cheapbig,clib,cthreads}` - `10 passed, 0 failed`
-- big-endian: `bash tools/big-endian-lane.sh tests/big-endian/{heap,sdl_surface}_test.c tests/big-endian/xlat_{cheapbig,cheap,cthreads}` - `5 passed, 0 failed`
-- ps3-emulator: `PS3_TIMEOUT=300 bash tools/ps3-emulator-lane.sh tests/ps3-emulator/{heap_budget,kart_packs_frames}` - `2 passed, 0 failed`
-- switch-ps3-emulator: `PS3_TIMEOUT=300 PS3_TESTS_DIR=tests/switch-ps3-emulator bash tools/ps3-emulator-lane.sh tests/switch-ps3-emulator/starfall_frames` - `1 passed, 0 failed`
-- switch-host: not run. The emulator runs used 300 s, not the default of 60, because other agents kept the machine busy.
+- host: `bash tools/host-lane.sh tests/host/{heap,sdl_surface,sdl_files,sdl_audio}_test.c tests/host/xlat_{cheapbig,cthreads}` - `6 passed, 0 failed`
+- big-endian: `bash tools/big-endian-lane.sh tests/big-endian/heap_test.c` - `1 passed, 0 failed`
+- ps3-emulator, switch-ps3-emulator, switch-host: not run in this round. In round 1, on the code of that round, `heap_budget`, `kart_packs_frames` and `starfall_frames` passed.
 
 ## Plan conformance
-- Acceptance criteria met / missed: met, but for the part of the fourth on 32 headers (m1). M1 is a case the plan's words on `realloc` allow, but its
-  design says that waiting blocks are joined "before any refusal", and here the join comes too late to help.
-- Out-of-scope changes: none. The deviations in the report are justified; `realloc(NULL, n)` was a real bug of the base.
-- Expected files: only the four lines of `sdl_surface_test` that the plan names changed, the same in both lanes.
-- Private words: none in the diff or the new files.
+- Acceptance criteria met / missed: met. The plan's words on 32 headers and on a refused `realloc` now say what the code does.
+- Out-of-scope changes: none.
 - Owner's checks: open. They do not block the verdict.
 
-## Findings
+## Round 1's findings
+| Finding | Closed? |
+|---|---|
+| M1. `realloc` refused though it could grow in place | Yes. My random test now stops on such a refusal: 0 in 5 runs, where round 1's code had 2 to 13 a run. 40 to 80 MiB fits at the first call |
+| m1. One call joins very many blocks | Yes. `malloc(64 KiB)` after 1,000,000 scattered frees: 0.01 ms on the Mac (790 before). See m1 below for what it costs |
+| m2. The heap's end for `realloc` | Yes. 8 bytes too many is caught |
+| m3. A large block moves because of a small freed one | Yes. 30 to 40 MiB stays in place, and the top is at 40 MiB (70 before) |
+| n1, n2, n3 | Yes: a case, a comment, a sentence |
 
-### [major] M1. `realloc` gives NULL though the block could grow where it is
-- Where: `translator/runtime/libc.c:646-660` (`rt_c_realloc`), with `c_resize` at `:526`.
-- Failing scenario: `a = malloc(40 MiB)`, `s = malloc(24)`, `free(s)`, `realloc(a, 80 MiB)` gives NULL and `ENOMEM`, on an otherwise empty heap. The same call
-  again succeeds. `s` waits behind `a` and counts as in use, so `c_resize` says "must move". `c_alloc` then joins the waiting blocks, finds no second
-  place of 80 MiB, and refuses. By now `a` is the last block with 56 MiB above it, but nobody looks again.
-  It is not only for large blocks: in a full heap of 64 KiB, 451 to 523 bytes was refused with 560 there. Each of my 6 random runs on the committed code hit it, 2 to 13 times.
-  A game that checks the result loses its data or ends; one that does not writes to address 0. No test sees it: `heap_test`'s
-  `step` compares a refused `realloc` only with the free blocks, not with the room behind the block itself.
-- Suggested fix: when `c_alloc` gives 0, call `c_resize` once more before `ENOMEM`. I tried it in a copy: the scenario fits, my random test has 0 such
-  refusals (13 before, same seed), and `heap_test` prints the same. Add the scenario to `heap_test`, and to `step`'s check of a refusal.
+## New findings
 
-### [minor] m1. One `malloc` can read far more than 32 headers with room above the top
-- Where: `translator/runtime/libc.c:453-454`; `tests/host/heap_test.c`, `holes`, which has no waiting blocks.
-- Failing scenario: 100,000 freed blocks of 40 bytes wait, then `malloc(65536)` reads 300,001 headers, under the lock. The plan's criterion says at most 32,
-  "however many free blocks there are"; its design asks for this join. The two disagree.
-  One join takes 555 PowerPC instructions. Measured on the Mac, blocks freed in scattered order, for the one `malloc`: 0.6 ms after 10,000 frees, 3.5 ms after 50,000, 160 ms after 200,000,
-  790 ms after 1,000,000. A PS3 is slower; how much was not measured. Each free is paid for once, so it is a pause (a level's end), not a steady cost.
-- Suggested fix: say it in the criterion and in `docs/translator.md` ("Small blocks wait"). A limit on how many blocks may wait would remove the pause; that can go to the backlog.
+### [minor] m1. Above the limit of 512, small blocks cost about 4 times as much
+- Where: `translator/runtime/libc.c:494`; `docs/translator.md:665-678`, which does not say it.
+- Failing scenario: a program that frees more than 512 small blocks and then allocates them again, for example all its particles in each frame. PowerPC instructions for one `malloc` and `free`, 16 to 255 bytes:
 
-### [minor] m2. No test has the heap's end for a `realloc` that grows in place
-- Where: `translator/runtime/libc.c:541`; `tests/host/heap_test.c:380-386`.
-- Failing scenario: with `+ 16` added to that limit, `heap_test` passes, and `realloc` gives a block one byte past the heap's end. The committed code is right: the last byte fits and one more is NULL.
-  The same fault in `malloc` is caught.
-- Suggested fix: in `resizes`, grow the last block to `c_heap_end - p - 8` bytes (fits) and to one more (NULL).
+  | Blocks freed, then taken again | Round 1 | Now |
+  |---|---|---|
+  | 503 | 254 | 264 |
+  | 520 | 254 | 1,165 |
+  | 2,000 | 254 | 956 |
 
-### [minor] m3. A growing block often moves because of one small freed block
-- Where: `translator/runtime/libc.c:543-552`.
-- Failing scenario: 30 MiB, a freed `malloc(24)` behind it, `realloc` to 40 MiB: it copies 30 MiB and the top goes to 70 MiB, though 40 would do. Nothing is lost, and the
-  plan allows it ("free, not waiting").
-- Suggested fix: join the waiting blocks in `c_resize` too when `n >= C_JOIN_FROM`, as `malloc` does. This does not replace M1's fix, which is also for small sizes.
+  For 2,000 blocks a frame that is 1.9 million instructions, about 0.6 ms on a PS3 at one instruction a cycle (an estimate, without cache misses), against 0.2 ms. The plan's limit of 400 is for 256 live blocks, and is met.
+  It is a steady cost, not a pause, and no pattern costs more than one join for each free.
+- Suggested fix: one sentence in the docs. The limit can be chosen again when a game shows it; that is a line for the backlog. No other round is needed.
 
-### [nit] n1. The check word's use of the address is not tested
-`translator/runtime/libc.c:239`. Without the address in it, `heap_test` passes. A header copied to another place would then look real. It weakens only the finding of mistakes.
+### [nit] n1. The loosened check in `heap_test` is not needed
+`tests/host/heap_test.c:255-256`. It is right: a request larger than the whole heap can never fit, so it cannot hide a wrong refusal, and `w.largest` is still compared. But no run meets it. The largest request is 200,000
+bytes in a heap of 2 MiB, and 600 in the one of 64 KiB. With the old, strict line the output is the same. So the report's "The new small heap was the first to meet it" is wrong for this version of the test. Take the old line back.
 
-### [nit] n2. A comment in `heap_budget` is too general
-`tests/ps3-emulator/heap_budget/source/main.c`, `looking_realloc`: "The system does not get back what realloc frees". The report shows 33,840 KiB free, then 58,416 after the last `realloc`,
-so the system does get back the end of the heap. The measured worst moment still holds, because the old block lies below the new one.
+### [nit] n2. No test has the runtime's blocks in the count
+`translator/runtime/libc.c:494`. If blocks released by the runtime are not counted, `heap_test` passes, and the counter goes below 0 when `malloc` reuses them. The code is right; my own test catches the fault.
+A few `c_own` and `c_release_owned` in the case of 300 blocks would do.
 
-### [nit] n3. `realloc` never grows into a free block before it
-In my 4 long runs 261 to 311 refusals of about 63,000 each had room only that way. The plan does not ask for it; one line in the docs is enough.
+### [nit] n3. The check of the block before the join in `c_resize` is not tested
+`translator/runtime/libc.c:540`. Joining before the check of the header passes `heap_test` too. It changes only which message a wrong program gets.
 
-## What I tried
-**Random test of my own** (12 heap sizes and mixes from 64 KiB to 90 MiB, up to 15,000 blocks, sizes near 0, powers of two, the heap's size, 2^32, 2^63 and 2^64, runtime-owned blocks,
-a different byte pattern in each block, places compared with a model that does not read headers):
-4 seeds with the address and undefined-behaviour sanitizers on the Mac, 1 shorter seed on x86-64 with them, and the same seed on big-endian. No overlap, no changed byte, no lost
-memory; every refused `malloc` was right (to 16 bytes); every heap was empty at the end. x86-64 and big-endian printed the same counts. Only M1 was found.
+## The fixes, looked at one by one
+- **The second `c_resize`.** The lock is open between it and `c_alloc`, as it was between the first one and `c_alloc`. That is safe: it reads the header and the block after it again, under the lock, and keeps nothing from before.
+  The block itself is in use, so a join never moves or frees it; only its flag for the block before can change. If another thread frees the block in that gap, which is the program's mistake, the call gives NULL and does not stop.
+- **The join inside `c_resize`.** The header is read again after it. Without that, `heap_test` fails.
+- **The counter.** It goes up in one place, down in one, and to 0 in the join; the runtime's blocks take the same way. I compared it with the lists after every call in 400 bursts of 505 to 520 blocks, a third of them the
+  runtime's, and after every 7th call of the random mix: always equal, and always below 512.
+- **Around the limit.** After a join the count is 0, so the next join needs 512 more frees. Two calls that alternate cannot set it off each time.
 
-**Threads.** 4 real threads, 60,000 random calls each, with the thread sanitizer: no report, contents kept, heap empty at the end. In the code, every public call takes the lock once per step and none takes it twice.
-
-**Cost.** I count 235 instructions for `malloc(24)` + `free` and 259 for the mix (report: 233 and 261; limit 400).
-
-**Faults of my own**, each in a copy, against `heap_test`:
+## What I ran
+- **My random test**, with the new check and the bursts: 3 seeds with the address and undefined-behaviour sanitizers on the Mac, 1 shorter seed with them on x86-64, and the same seed on big-endian. All pass; x86-64 and big-endian print the same.
+- **Threads**: 4 threads with the thread sanitizer: no report, contents kept, heap empty at the end.
+- **Faults of my own** in the new code, against `heap_test`:
 
 | Fault | Result |
 |---|---|
-| the search of larger lists starts at the own list | caught |
-| `realloc` takes a next block that is too small | caught |
-| the next block's flag not cleared on a join | caught |
-| the bit of an empty list not cleared | caught |
-| a rest of 16 bytes split off | caught |
-| no lock in `c_resize`; none in `c_own` | caught, both |
-| no guard for huge sizes in `c_resize` | caught |
-| a waiting block taken again loses the flag of the block before; or always sets it | caught, both |
-| `realloc` copies 8 bytes too few | caught |
-| blocks 8 bytes too small | caught |
-| waiting blocks of 512 bytes never joined | caught |
-| `realloc` keeps rests below 64 bytes | caught |
-| the old block of a moved `realloc` not freed | caught |
-| the flag of the block before lost on shrinking | caught |
-| `ENOMEM` not set by `realloc` | caught |
-| the runtime's mark kept on a waiting block | passes `heap_test`, caught by `sdl_surface_test` |
-| `realloc` 16 bytes past the heap's end | **not caught** (m2) |
-| check word without the address | **not caught** (n1) |
-| a release of the runtime's block accepts the program's too | not caught; only a mistake in the runtime would show it |
-| first fit for best fit; two list classes merged; a header read at the top | not caught; the results stay correct |
+| counter not lowered on reuse; not reset by a join | caught, both |
+| no join at the limit | caught |
+| no second look in `realloc` | caught |
+| header not read again after the join | caught |
+| no join in `c_resize` | caught |
+| `realloc` 8 bytes past the heap's end | caught |
+| requests below 1,000 bytes refused without a join | caught |
+| the runtime's blocks not counted | **not caught** (n2) |
+| the join before the check of the block | **not caught** (n3) |
 
-**The RSX's 1 MiB** (`engine/ps3/video.c:16`). Only the 512 KiB of commands are in it. Text, vertices, indices, fragment programs and textures of every app, the largest upload included, go to
-`rsxMemalign` memory, which is the RSX's own, and each draw names `GCM_LOCATION_RSX`. The size of the command buffer did not change, so what happens when it is full did not either.
-This is read in the code. No picture was seen.
-
-**Memory left.** `heap_budget` with its report on: 208,944 KiB free after `video_init`, 101,424 after an arena with an 8 MiB image, 33,840 at the worst moment of a 24 MiB file.
-I did not measure Starfall's own least free memory; the plan review has 92.7 MiB. On a real PS3 all of this is unknown.
-
-**`files.c`.** Only the call of `c_own` changed. A file that does not fit stops with its size, as the docs say (`sdl_files_test`).
+- **`checks.sh`.** It fits 046's script: the same settings and two functions, and the scope names every changed file. The ticket's own checks are there: the two sizes, no name of the old allocator, no old number in the docs, the four lines
+  of `sdl_surface_test` by their text, `cheapbig` failing on the base's runtime, and that the new tests ran. `CHANGED_EXPECTED` names only the two `sdl_surface_test.expected` files, which the plan explains.
+  I ran `ticket_before` on this tree: no fault reported. `ticket_after` needs a complete run and was only read.
 
 ## Still open
-- The complete `checks.sh` run with `main` merged in, by the coordinator's decision. It does not block.
-- 10 of the 11 `switch-ps3-emulator` programs were not run by me; the report has 3 with the new allocator.
+- The complete `checks.sh` run with `main` merged in. `base_sha` must first name the merged commit of `main`, as the report says.
+- `switch-host`, and 8 of the 11 `switch-ps3-emulator` programs with the new allocator: part of that run.
 - The owner's checks, and a real PS3.

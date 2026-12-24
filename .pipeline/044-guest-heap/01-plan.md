@@ -78,9 +78,11 @@ is checked in both emulator lanes, and by the owner.
 - [ ] On a fresh heap, 27 surfaces of 1280x720 fit. After freeing them all, one block of 90 MiB fits.
 - [ ] Freeing every block, in any order, and joining the waiting blocks leaves `c_heap_top` at `c_heap_lo`: everything joined.
 - [ ] `malloc` returns NULL with `ENOMEM` only if no free block, nor the space above the top, holds the request.
-      While there is room above the top, one `malloc` reads at most 32 headers, however many free blocks there are.
+      While there is room above the top, one `malloc` that joins no waiting blocks reads at most 32 headers, however many free blocks there are. One call
+      joins at most 512 waiting blocks, and reads at most 11 headers for each (round 2, m1).
 - [ ] `realloc` stays in place when it shrinks (the rest is freed), or when the next block is free, not waiting, and large enough, or when it is the
-      last block and there is room. Otherwise it copies. When refused, the old block is untouched.
+      last block and there is room. Otherwise it copies. When refused, the old block is untouched, and there was no room behind it either,
+      waiting blocks joined (round 2, M1). A request of 64 KiB or more joins them first (m3).
 - [ ] A second `free`, also after the block was joined to a neighbour, a `free` inside a block, and the guest's `free` or `realloc` of a
       runtime block stop with today's `bad free` and `bad realloc`. A damaged header, link or size
       stops when it is next read: with `heap damaged`, or with `bad free` when it is the freed block's own header.
@@ -101,7 +103,7 @@ is checked in both emulator lanes, and by the owner.
   then the next non-empty one, then the space above the top, and only then the rest of its own list. A remainder of 32 bytes or more is split off.
 - **Waiting blocks.** A freed block of at most 512 bytes, header included, is not joined at once. It is marked in its header, still counts as in use
   for its neighbours, and waits on a list of its own size, where the next `malloc` of that size takes it. All are joined before a
-  request of 64 KiB or more, and before any refusal.
+  request of 64 KiB or more, before any refusal, and when 512 wait (round 2, m1).
 - **Free** of any other block clears the check word, joins both neighbours, and lowers the top if the block was the last.
 - **Checks.** Every header, link and size read back is checked before use, and no address from guest memory is followed unchecked.
 - **Threads.** One lock around each whole operation, as today; `realloc` copies outside it. The check and the release of a `free` are one

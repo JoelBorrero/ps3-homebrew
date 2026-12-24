@@ -22,3 +22,14 @@ decision: fix
    counted instructions, and the cost of the small mix stays under the plan's 400. The plan's criterion and `docs/translator.md` say what one call can read at most.
    If this needs more than about 10 lines, stop at the docs and say so: it then goes to the backlog.
 4. m2, n1: a case each, tried with the fault. n2, n3: the words.
+
+# Round 2
+
+The review approved the code: no blocker or major. What is left is small and needs no new round, then one complete run with `main` merged in.
+
+| Finding | Severity | Decision | Reason |
+|---|---|---|---|
+| m1. Above 512 waiting blocks, small blocks cost about 4 times as much | minor | accept in the docs, defer the rest | About 0.4 ms a frame for 2,000 blocks. A pause was worse. The limit can change when a game shows it |
+| n1. The loosened check in `heap_test` is not needed | nit | accept | The strict line comes back, and the report's sentence goes |
+| n2. The runtime's blocks in the count are not tested | nit | accept | A few lines in one case |
+| n3. The check of the block before the join in `c_resize` is not tested | nit | reject | It changes only which message a wrong program gets |
