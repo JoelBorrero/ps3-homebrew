@@ -45,13 +45,29 @@ On the final scripts, in the lanes container with 3 processors, while another ti
 **The lanes were not run in round 2, and the complete run is open.** It comes after the merge of `main`, with `base_sha` set to that `main`. The merge had no
 conflict on the copy.
 
+## After the review of round 2
+- **m7**: `package.sh` stops when no folder in git's list of worktrees is this repo, as in a container started from a worktree. The case is
+  `worktree_elsewhere`, a worktree that was moved. It fails when the check is taken out.
+- **m9**: `ticket_after` hands over `sdlfiles` in place of `starfall`, by its own name, and looks for the romfs files in that package too.
+- **`ticket_after`** has six chains, and each program has its own copy of the repo. The plain builds only copy the program where the SDK would sign it; the four
+  hand-overs sign. It still checks the end of every job, now 17 because `sdlrender`, `sdlfiles` and `starfall` are three jobs and not one, and the two packages of
+  each of the 13 programs.
+
+Tried with up to 3 processors, beside the complete run of 044:
+- `worktree_elsewhere` and `other_worktrees` pass. The other 30 cases were not run again after this change.
+- of `ticket_after`, 4 of the 17 jobs: the plain builds of `sdlfiles` (338 s), `xlat_cthreads` (416 s) and `hello` (68 s), and the hand-over of `sdlfiles` (312 s). All
+  passed, and it reported that not all 17 jobs came to their end, as it must with 4
+- planted: the old `pkg` rule in `hello`, and `sdlfiles` without its romfs files. Both were reported
+
+**Not run: the six chains together, and the other 13 jobs in their new form.** They come with the complete run. Their time is not known.
+
 ## Done (map to acceptance criteria)
-`T` is `tests/tools/package_test.sh` (31 cases on small copies of the repo), `C` is this ticket's `checks.sh`.
+`T` is `tests/tools/package_test.sh` (32 cases on small copies of the repo), `C` is this ticket's `checks.sh`.
 - [x] **Run twice, second higher by 0.01, both fields equal; 01.99 gives 02.00**: `T` `twice_then_an_old_package`, `carry_and_spaces`. The test reads the packages with
       the SDK's `pkg -x` and `sfo -l`, not with the script's own reader. File name, title, APPID and CONTENTID as in `base_sha`: `C` asks `make`
       for them with the Makefiles of `base_sha` and of now, for all 19 programs, and compares both with the table.
 - [x] **Two branches, also one only on the remote; a variant**: `T` `local_branch_and_variant`, `remote_branch`, `branch_without_table_and_chance_variable`. `C` also makes the
-      real `kart KART_REPLAY=1`, `breakout BREAKOUT_PROFILE=1`, `xlat_cthreads CTHREADS_SB_REPORT=1` and `starfall` on copies of the repo.
+      real `kart KART_REPLAY=1`, `breakout BREAKOUT_PROFILE=1`, `xlat_cthreads CTHREADS_SB_REPORT=1` and `sdlfiles` on copies of the repo.
 - [x] **Plain `make pkg` gives 01.00**: `T` `plain_make`, and `C` for every program it builds.
 - [x] **Each fault fails and leaves nothing**: the table below.
 - [x] **`make -j4 pkg` in a clean folder, and again after a source change**: `C`, for the 11 apps, `sdlfiles` (its romfs is in the package) and `xlat_cthreads`.
@@ -135,6 +151,8 @@ checks give it a memory disk.
   stashed or reverted. The rule in `AGENTS.md` covers this: `git fetch` first, one at a time, commit and push at once.
 - **The test's time**: 3 min 9 s with 3 processors on a busy Mac, not about a minute. With `TEST_JOBS=1`, as in 046's queue, about 8 minutes of processor
   time run one after another. The SDK's `sfo`, `pkg` and `package_finalize` are slow in the emulated container.
+- **In a container started from the main checkout** `package.sh` cannot see the other worktrees either, and does not notice it: git finds the main checkout where
+  its list has it, and calls the other folders prunable. `docs/toolchain.md` says not to start it there.
 - `.gnpdrm.pkg`: only its content id is read. `package.txt` says so.
 - That RPCS3 accepts the higher version, and refuses a lower one, was not seen here: the container's RPCS3 cannot install packages.
 - After a `kill -9` the lock `build/package.lock` stays. The next run stops and names the folder to remove.

@@ -50,9 +50,11 @@ ticket_before() { # the table, against the Makefiles of the base and of now
 }
 
 ticket_after() { # every program's package with make -j4, twice; and tools/package.sh for the variants, on copies
-  local w n
-  w=$(mktemp -d) && copy_repo "$w/repo" || bad "cannot copy the repo"
-  export DEVKITPRO=${DEVKITPRO:-/opt/devkitpro} PS3_REPO=$w/repo
+  local w
+  w=$(mktemp -d) && copy_repo "$w/clean" || bad "cannot copy the repo"
+  export DEVKITPRO=${DEVKITPRO:-/opt/devkitpro}
+  # No check reads the signed program of the plain builds, and signing takes long. So there it is only copied.
+  echo 'cp "$1" "$2"' > "$w/copy"
   field() { sed -n "s/.*'$2': '\([^']*\)'.*/\1/p" "$1"; }
   read_package() { # <folder> <program> <version> <title> <APPID>: with the SDK's tools
     local x=$1/unpacked id=UP0001-${5}_00-0000000000000000 f
@@ -60,35 +62,31 @@ ticket_after() { # every program's package with make -j4, twice; and tools/packa
     mkdir "$x" && (cd "$x" && pkg -x "$1/$2.pkg") > /dev/null && sfo -l "$x/$id/PARAM.SFO" > "$x/sfo" || { echo "cannot read $2.pkg"; return 1; }
     test "$(field "$x/sfo" APP_VER)|$(field "$x/sfo" VERSION)|$(field "$x/sfo" TITLE)|$(field "$x/sfo" TITLE_ID)" = "$3|$3|$4|$5" || { echo "$2.pkg says:"; cat "$x/sfo"; return 1; }
     for f in pkg gnpdrm.pkg; do test "$(head -c 84 "$1/$2.$f" | tail -c 36)" = "$id" || { echo "$2.$f has another content id"; return 1; }; done
+    test "$2" != sdlfiles || find "$x/$id/USRDIR/romfs" -type f | grep -q . || { echo "sdlfiles.pkg has no romfs"; return 1; }
   }
   build() { # <program>: make -j4 pkg gives both packages, newer than the program, at 01.00
     local d=$w/plain/$1 row f
-    make -j4 -C "$d" pkg || { echo "$1: make -j4 pkg fails"; return 1; }
+    make -j4 -C "$d" pkg SPRX=true SELF="bash $w/copy" FSELF="bash $w/copy" SELF_NPDRM="bash $w/copy" || { echo "$1: make -j4 pkg fails"; return 1; }
     for f in elf pkg gnpdrm.pkg; do test -s "$d/$1.$f" || { echo "no $1.$f"; return 1; }; done
     test "$d/build/pkg/USRDIR/EBOOT.BIN" -nt "$d/$1.elf" && test ! "$d/build/pkg/USRDIR/EBOOT.BIN" -nt "$d/$1.pkg" || { echo "$1.pkg is older than the program"; return 1; }
     row=$(rows | awk -F'|' -v p="$1" '$3 == p')
     read_package "$d" "$1" 01.00 "${row##*|}" "${row%%|*}"
   }
-  plain() ( # <source to change> <program> ...: in a clean folder, then again after a change of the source
+  plain() ( # <program>: in a clean folder, then again after a change of its source, in a copy of the repo of its own
     source tools/ps3dev-env.sh
-    src=$1 mark=checks045-new-program
-    shift
-    for p in "$@"; do
-      d=$w/plain/$p
-      mkdir -p "$d"
-      if test "$p" = xlat_cthreads; then cp -R "$w/repo/tests/ps3-emulator/$p/." "$d/"
-      elif test -d "apps/$p"; then echo "include $w/repo/apps/$p/Makefile" > "$d/Makefile"
-      else printf 'SDLRENDER_PROGRAM := %s\ninclude %s/apps/sdlrender/Makefile\n' "$p" "$w/repo" > "$d/Makefile"; fi
-      build "$p" || exit 1
-      if test "$p" = sdlfiles; then find "$d/unpacked" -path '*/USRDIR/romfs/*' -type f | grep -q . || { echo "sdlfiles.pkg has no romfs"; exit 1; }; fi
-      ! grep -aq "$mark" "$d/build/$p.elf" && cp "$d/$p.pkg" "$d/first.bin" || { echo "$p has the mark too early"; exit 1; }
-    done
+    p=$1 d=$w/plain/$1 mark=checks045-new-program
+    export PS3_REPO=$w/repo/$p
+    mkdir -p "$d" "$w/repo" && cp -R "$w/clean" "$PS3_REPO" || exit 1
+    src=$PS3_REPO/apps/$p/source/main.c
+    if test "$p" = xlat_cthreads; then cp -R "$PS3_REPO/tests/ps3-emulator/$p/." "$d/" && src=$d/source/main.c
+    elif test -d "apps/$p"; then echo "include $PS3_REPO/apps/$p/Makefile" > "$d/Makefile"
+    else printf 'SDLRENDER_PROGRAM := %s\ninclude %s/apps/sdlrender/Makefile\n' "$p" "$PS3_REPO" > "$d/Makefile"; fi
+    test -f "$src" || src=$PS3_REPO/apps/sdlrender/source/main.c # sdlfiles and starfall
+    build "$p" || exit 1
+    ! grep -aq "$mark" "$d/build/$p.elf" && cp "$d/$p.pkg" "$d/first.bin" || { echo "$p has the mark too early"; exit 1; }
     printf '\nextern const char checks045[];\nconst char checks045[] __attribute__((used)) = "%s";\n' "$mark" >> "$src"
-    for p in "$@"; do
-      d=$w/plain/$p
-      build "$p" || exit 1
-      grep -aq "$mark" "$d/build/$p.elf" && ! cmp -s "$d/first.bin" "$d/$p.pkg" || { echo "$p.pkg has the old program"; exit 1; }
-    done
+    build "$p" || exit 1
+    grep -aq "$mark" "$d/build/$p.elf" && ! cmp -s "$d/first.bin" "$d/$p.pkg" || { echo "$p.pkg has the old program"; exit 1; }
   )
   hand_over() ( # <program> <title> <APPID> [setting]: tools/package.sh on a copy of the repo, all rows at 01.00
     source tools/ps3dev-env.sh
@@ -105,16 +103,16 @@ ticket_after() { # every program's package with make -j4, twice; and tools/packa
     "$@" > "$LOGS/ticket.$name.log" 2>&1 || { bad "$name failed (ticket.$name.log)"; tail -n 25 "$LOGS/ticket.$name.log"; }
     echo "$name: $((SECONDS - t)) s" | tee -a "$w/ran"
   }
-  cp -R "$w/repo" "$w/clean" || bad "cannot copy the repo"
-  main() { echo "$w/repo/apps/$1/source/main.c"; }
-  ( run sdl plain "$(main sdlrender)" sdlrender sdlfiles starfall ) &
-  ( run nxhello plain "$(main nxhello)" nxhello; run breakout plain "$(main breakout)" breakout; run hand_starfall hand_over starfall Starfall HSTF00040 ) &
-  ( run cthreads plain "$w/plain/xlat_cthreads/source/main.c" xlat_cthreads
-    run hand_cthreads hand_over xlat_cthreads 'Translated cthreads (store buffering)' HBKR00033 CTHREADS_SB_REPORT=1
-    run hand_breakout hand_over breakout 'Switch Breakout Profile' HBKR00026 BREAKOUT_PROFILE=1 ) &
-  ( for n in basics3d hello input kart split sprites triangle; do run "$n" plain "$(main "$n")" "$n"; done
-    run hand_kart hand_over kart 'Kart Racer Replay' HBKR00017 KART_REPLAY=1 ) &
+  each() { local n; for n in "$@"; do run "$n" plain "$n"; done; }
+  # Six chains of about the same length: this runs alone, after the lanes.
+  ( each starfall nxhello ) &
+  ( each sdlrender breakout ) &
+  ( each sdlfiles hello; run hand_breakout hand_over breakout 'Switch Breakout Profile' HBKR00026 BREAKOUT_PROFILE=1 ) &
+  ( each xlat_cthreads kart ) &
+  ( run hand_sdlfiles hand_over sdlfiles 'SDL2 files test' HSDL00039
+    run hand_cthreads hand_over xlat_cthreads 'Translated cthreads (store buffering)' HBKR00033 CTHREADS_SB_REPORT=1 ) &
+  ( run hand_kart hand_over kart 'Kart Racer Replay' HBKR00017 KART_REPLAY=1; each basics3d input split sprites triangle ) &
   wait
-  test "$(wc -l < "$w/ran")" = 15 || bad "not all 15 package jobs came to their end"
+  test "$(wc -l < "$w/ran")" = 17 || bad "not all 17 package jobs came to their end"
   rm -rf "$w"
 }
