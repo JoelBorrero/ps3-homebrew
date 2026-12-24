@@ -42,6 +42,10 @@ fi
 W=$(mktemp -d)
 trap 'rm -rf "$W"' EXIT
 
+# Split on blanks and line ends, as before, but never expanded as file names.
+read -r -d '' -a cflags <<< "${BE_CFLAGS:-}"
+read -r -d '' -a ldlibs <<< "${BE_LDLIBS:-}"
+
 passed=0
 failed=0
 run_test() { # <test> -> prints PASS or FAIL, sets reason
@@ -56,23 +60,26 @@ run_test() { # <test> -> prints PASS or FAIL, sets reason
     echo "FAIL $1 (missing)"; return 1
   fi
   if [ "${#srcs[@]}" = 0 ]; then echo "FAIL $1 (missing)"; return 1; fi
-  # BE_CFLAGS and BE_LDLIBS are split on spaces on purpose.
-  # shellcheck disable=SC2086
-  if ! "$CC" -std=c11 -O2 -mcpu=cell -Wall -Wextra -Werror -static -I "$repo/engine/include" ${BE_CFLAGS:-} \
-    "${srcs[@]}" ${BE_LDLIBS:-} -o "$W/prog" > "$W/build.log" 2>&1; then
+  if ! "$CC" -std=c11 -O2 -mcpu=cell -Wall -Wextra -Werror -static -I "$repo/engine/include" ${cflags[@]+"${cflags[@]}"} \
+    "${srcs[@]}" ${ldlibs[@]+"${ldlibs[@]}"} -o "$W/prog" > "$W/build.log" 2>&1; then
     echo "FAIL $1 (build)"
     sed 's/^/    /' "$W/build.log"
     return 1
   fi
   rc=0
-  timeout -k 5 "$TIMEOUT" "$QEMU" "$W/prog" < /dev/null > "$W/out" 2>&1 || rc=$?
+  # The outer 2> drops bash's own message about a signal, which holds a process number.
+  { timeout -k 5 "$TIMEOUT" "$QEMU" "$W/prog" < /dev/null > "$W/out" 2>&1 || rc=$?; } 2> /dev/null
   if [ "$rc" = 124 ] || [ "$rc" = 137 ]; then echo "FAIL $1 (timeout)"; return 1; fi
   if [ "$rc" != 0 ]; then
     echo "FAIL $1 (exit $rc)"
     sed 's/^/    /' "$W/out"
     return 1
   fi
-  if [ -f "$exp" ] && ! cmp -s "$exp" "$W/out"; then echo "FAIL $1 (output)"; return 1; fi
+  if [ -f "$exp" ] && ! cmp -s "$exp" "$W/out"; then
+    echo "FAIL $1 (output)"
+    diff -u "$exp" "$W/out"
+    return 1
+  fi
   echo "PASS $1"
 }
 for t in "${tests[@]}"; do

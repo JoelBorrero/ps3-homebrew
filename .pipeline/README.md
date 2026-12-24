@@ -12,7 +12,8 @@ triager. The `implementer` and `adversary` agents (see `.claude/agents/`) talk o
 2. **Plan review** (`adversary`, plan mode): attacks the plan before any code exists. Writes `00-plan-review.md`.
    The planner folds accepted findings into `01-plan.md`. One round of plan review only. Then the owner approves.
 3. **Implement** (`implementer`): reads `AGENTS.md` and `01-plan.md`. Writes code and tests, runs the agent lanes and
-   writes `02-impl-report.md`. Does not commit.
+   writes `02-impl-report.md`. Does not commit. The ticket's `checks.sh` comes from `templates/checks.sh`, and
+   `tools/checks.sh` runs it with the lanes and the common checks (see `AGENTS.md`, Lanes).
 4. **Code review** (`adversary`, code mode): reads the plan, the diff and untracked files, and runs the agent lanes
    itself. Writes `03-review.md` with a verdict, overwritten each round.
 5. **Triage** (main session): accept, reject or defer each finding in `04-triage.md`.

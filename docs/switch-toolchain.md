@@ -96,7 +96,13 @@ takes about 1.2 GB.
 
 The lanes container then mounts the volume's `devkitpro/` folder at `/opt/devkitpro`, the same path as in the
 image, so `DEVKITPRO=/opt/devkitpro` and `switch.specs` work unchanged. `volume-subpath` needs Docker 26 or later.
-From the repo root, with the PS3 SDK's volume as usual:
+`tools/lanes-container.sh` does this, with the PS3 SDK's volume and a git that works from a worktree:
+
+```sh
+bash tools/lanes-container.sh --whole 'HOST_TESTS_DIR=tests/switch-host bash tools/host-lane.sh'
+```
+
+By hand, from the root of the main checkout (in a worktree, git also needs the shared `.git` mounted at its own path):
 
 ```sh
 docker run --rm --platform linux/amd64 -v ps3dev-opt:/opt \
