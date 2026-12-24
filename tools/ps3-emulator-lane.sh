@@ -18,10 +18,9 @@ export PS3_REPO
 TESTS_DIR=${PS3_TESTS_DIR:-$(cd "$here/.." && pwd -P)/tests/ps3-emulator}
 TIMEOUT=${PS3_TIMEOUT:-60}
 
-if ! command -v ppu-gcc > /dev/null 2>&1; then
-  # shellcheck source=tools/ps3dev-env.sh
-  source "$here/ps3dev-env.sh"
-fi
+# Always, since ppu-gcc on PATH does not mean that the rest of the SDK's environment is set.
+# shellcheck source=tools/ps3dev-env.sh
+source "$here/ps3dev-env.sh"
 command -v ppu-gcc > /dev/null 2>&1 || {
   echo "ps3-emulator-lane: ppu-gcc not found; run: bash tools/ps3dev-setup.sh" >&2
   exit 2

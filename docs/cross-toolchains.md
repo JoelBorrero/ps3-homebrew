@@ -71,17 +71,18 @@ in `tests/big-endian/` (or `$BE_TESTS_DIR`), in sorted order; with arguments it 
 
 - **A test** is a `*.c` file, or a folder whose `*.c` files are linked together. If `<test>.expected` exists next to
   it (`name.expected` for `name.c` or the folder `name`), the program's output must equal that file.
-- **Build:** `powerpc64-linux-gnu-gcc -std=c11 -O2 -mcpu=cell -Wall -Wextra -Werror -static`, then `$BE_CFLAGS`, then
-  the sources, then `$BE_LDLIBS`. `BE_CFLAGS` comes after the defaults, so a later flag overrides them (for example
-  `BE_CFLAGS="-std=gnu11 -Wno-error"`); `BE_LDLIBS` is for libraries such as `-lm`. Tests link statically because
-  a dynamic binary needs `qemu-ppc64 -L <sysroot>`.
+- **Build:** `powerpc64-linux-gnu-gcc -std=c11 -O2 -mcpu=cell -Wall -Wextra -Werror -static`, then `$BE_CFLAGS`,
+  then the sources, then `$BE_LDLIBS`. Both are split on spaces, and `*` in them is not expanded. `BE_CFLAGS` comes
+  after the defaults, so a later flag overrides them (for example `BE_CFLAGS="-std=gnu11 -Wno-error"`); `BE_LDLIBS`
+  is for libraries such as `-lm`. Tests link statically because a dynamic binary needs `qemu-ppc64 -L <sysroot>`.
 - **Run:** `qemu-ppc64 <program>` under `timeout -k 5 $BE_TIMEOUT` (default 60 s), with stdin from `/dev/null`.
   `BE_CC` and `BE_QEMU` replace the compiler and the emulator.
-- **Output:** one line per test, `PASS <test>` or `FAIL <test> (<reason>)` with reason `build`, `exit <n>`, `timeout`,
-  `output` or `missing`, then `big-endian lane: <n> passed, <m> failed`. A failing build or program prints its
-  messages indented below the `FAIL` line. The exit code is non-zero when any test fails, when no test is found, or
-  when the compiler or QEMU is missing (the message says to run `bash tools/cross-setup.sh`). The lane builds in a
-  `mktemp -d` folder and removes it on exit; its output is the same on every run.
+- **Output:** one line per test, `PASS <test>` or `FAIL <test> (<reason>)` with reason `build`, `exit <n>`,
+  `timeout`, `output` or `missing`, then `big-endian lane: <n> passed, <m> failed`. A failing build or program
+  prints its messages indented below the `FAIL` line, and a wrong output its `diff -u`. The exit code is non-zero
+  when any test fails, when no test is found, or when the compiler or QEMU is missing (the message says to run `bash
+  tools/cross-setup.sh`). The lane builds in a `mktemp -d` folder and removes it on exit; its output is the same on
+  every run.
 - **The self-test**, `tests/big-endian/lane_selftest.c`, exits 0 only on big-endian with LP64 types and unsigned
   `char`; built for x86-64 or ARM64 it fails and prints a `byte order:` line. That is how the lane proves it really
   runs big-endian.
