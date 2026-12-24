@@ -221,8 +221,7 @@ Findings deferred at ticket close, and questions for later tickets. Add the tick
   owner's Mac. Skip mods of 255, copy opaque rows, avoid the divisions. `RenderCopy` shares the formula. Measure on a PS3.
 - Vector instructions: `ADD` (vector, `2S`) and `SHL` (vector, immediate, `2S`), which GCC emits at `-O2` when it scales
   a rect. Then build `tests/switch/sdlsurface` without `-fno-tree-vectorize`.
-- The guest heap: 32 MiB, and freed blocks only serve their own size class. A game with many full-screen surfaces stops.
-  Consider a larger heap and joining free blocks.
+- Done in 044: a larger guest heap that joins free blocks.
 - SDL calls from two threads are not locked against each other.
 - Test the reuse of renderer handles past 1,024 destroys. Run the normal `sdlsurface` package once in RPCS3.
 
@@ -248,7 +247,7 @@ Findings deferred at ticket close, and questions for later tickets. Add the tick
 - Done in 040: a first SDL2 game.
 - Install `sdlfiles.pkg` in RPCS3 with the firmware, or on a PS3: the pictures show, one sound plays, and the TTY names the
   package's own `romfs` folder. Agents have only tested the folder next to a `.self`.
-- A larger guest heap, for sounds and files of 16 MiB or more.
+- Done in 044: a larger guest heap, for sounds and files of 16 MiB or more.
 - Done in 041: saving files, `sdmc:/` paths and the C library's `fopen` family.
 - `SDL_image` and PNG; RLE and 16-bit BMP; ADPCM WAV; `SDL_AudioCVT`; streams a program builds with `SDL_AllocRW`.
 - `translator/runtime/sdl.c` grew by over 1,000 lines; move files and images to a file of their own.
@@ -282,6 +281,12 @@ Findings deferred at ticket close, and questions for later tickets. Add the tick
 ## From 043
 - `xlat_cthreads` and `xlat_cthreads_lse` take over a minute in RPCS3, so the ps3-emulator lane needs `PS3_TIMEOUT=300`; its default is 60 s. `tools/checks.sh` sets it.
 - Done in 046: `saves_disk` has its work folder on a memory disk.
+
+## From 044
+- The owner's checks in RPCS3 are open: Starfall, the kart racer, Hello PS3 and Sprites (044's summary says what to look for), then a real PS3.
+- Read a file at its real size. The block doubles while it is read, so from 32 MiB on nearly all the memory is in use, and a file of 64 MiB does not load.
+- The limit of 512 waiting blocks: a game that frees and takes again more small blocks than that pays about 1,000 instructions a pair in place of 264.
+- `realloc` never grows into the free block before it.
 
 ## From 046
 - Done: the big-endian lane's difference, process number and `BE_CFLAGS` (from 004).
