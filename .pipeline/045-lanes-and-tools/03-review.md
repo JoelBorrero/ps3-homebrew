@@ -1,108 +1,87 @@
 ---
-verdict: CHANGES_REQUESTED
-round: 1
+verdict: APPROVE
+round: 2
 ---
-# Code review
+# Code review, round 2
 
-**Can `tools/package.sh` hand over a wrong package and say all is well? Yes, in one way that must be fixed (M1):** for `xlat_cthreads` it can pack an old
-program under a new version, with `changes: none`. The fix is one line. For the programs in `apps/` I found no way to get an old program.
-A version that is not higher needs a broken hand-over rule or an odd environment (m1, m2). 0 blockers, 1 major, 6 minors, 5 nits.
+All accepted findings of round 1 are closed. No blocker and no major. New: 3 minors and 4 nits, none of which needs another round.
+The first of them (m7) matters only when `package.sh` runs inside the lanes container, and is worth its small fix.
 
 ## Lanes run again
-All on copies in the scratch folder, 3 processors.
-- `bash tests/tools/package_test.sh` - 24 passed, 0 failed, in 2 min 19 s
-- `bash tools/ps3-emulator-lane.sh tests/ps3-emulator/xlat_cthreads` - 1 passed, 0 failed
-- the same for `hello_frames` - failed on the default time limit beside two other jobs; alone, with `PS3_TIMEOUT=300`: 1 passed, 0 failed
-- `tools/package.sh hello` on the Mac, bash 3.2, from a git worktree, spaces in both paths, real container without network: 01.01, 29 s, only the row changed
-- `make -j8 pkg` for `hello` and `split`: works in a clean folder; no change keeps the package; a changed source gives a new one; both fields 01.00
-- **Open: the whole run**, and with it host, big-endian and the other emulator tests. By the coordinator's decision it is made after this review, with `main` merged
-  in. The other programs' `pkg` rule was read (the same lines in all 11 Makefiles), not built again. None of this decides the verdict.
+On copies in the scratch folder, 3 processors.
+- `TEST_JOBS=3 bash tests/tools/package_test.sh` - 31 passed, 0 failed
+- `tools/package.sh sdlfiles` on the Mac, bash 3.2, real container, volumes read-only, a space in the output path - 01.01 in 3 min 11 s, only its row changed, no
+  container and no lock left
+- **Open: the whole run**, and with it host, big-endian and all emulator tests. In round 2 I ran no lane; round 2 changed no Makefile of an app, no engine code and no program.
 
 ## Plan conformance
-- Acceptance criteria: met, except that "It builds in an empty folder" (Design, 2) is false for `xlat_cthreads` (M1). The test takes over two minutes, not about one.
-- The table: 19 rows, each with the title and APPID of its Makefile. The Makefiles with an APPID and no row are test programs (`lane_selftest`, `saves_disk`,
-  `xlat_cthreads_lse`). No other branch has the table yet.
-- Out-of-scope changes: none. The deviations in the report are sound. No private word in the changed files.
+- Acceptance criteria: met, except "about a minute" for the test. The report and the test say what it takes. `ticket_before` and `ticket_after` were read, not run: the implementer ran them.
+- Out-of-scope changes: none.
 - Owner's checks: an empty owner result keeps the ticket In review. It does not block the verdict.
 
-## Findings
-### [major] M1. `xlat_cthreads` can be handed over with an old program, or as the wrong variant
-- Where: `tools/package.sh:37`
-- `cp -R` copies the whole test folder, also a `build/` that git ignores. The copies are all new, so make takes the old objects as up to date.
-- Failing scenario, tried: run `make` in `tests/ps3-emulator/xlat_cthreads`, change and commit `source/main.c`, then `package.sh xlat_cthreads`. It exits 0
-  with 01.01 and `changes: none`, and the ELF's SHA-256 is that of the old build (`badd031a...`). Without the old `build/` it is `7b7a3791...`.
-- Second scenario, tried: with the same old `build/`, `package.sh xlat_cthreads CTHREADS_SB_REPORT=1` gives the **normal** program (the same SHA-256) and says
-  `variant: CTHREADS_SB_REPORT=1`. Both have one title, so nothing shows it. The owner would run the report build on a real PS3 and get no report.
-- Suggested fix: copy only `Makefile` and `source`, as the `generate.sh` scripts do for this reason. Add a case: an old `build/` in the program's folder.
+## The findings of round 1
+| Finding | Now | Tried again |
+|---|---|---|
+| M1 | closed | An old `build/` in the real `xlat_cthreads` folder, then a changed program: the normal and the report build give two new SHA-256 sums, neither is the old one |
+| m1 | closed on the Mac | A row of another worktree counts when it is not committed, on a detached commit, or in a locked worktree. See m7 for the container |
+| m2 | closed | `GIT_DIR=/nowhere` changes nothing. `package_test.sh` has another repo in `GIT_DIR`, and a copy inside another repo |
+| m3 | closed | The cases for a new file and a new commit pass. See the first nit |
+| m4 | closed | `KART_REPLY=1`, `BREAKOUT_PROFILE=yes`, `BREAKOUT_PROFILE=0`, `CTHREADS_SB_REPRT=1` and `starfall KART_REPLAY=1` stop with "changes nothing" |
+| m5 | closed | The 7 faults that were missed, planted again: all 7 are caught, each by the case named in the report. M1's fix undone is caught too |
+| m6 | closed | `TEST_JOBS` is read |
 
-### [minor] m1. A row that is not committed is not seen, and the same number is given again
-- Where: `tools/package.sh:119-137`
-- Failing scenario, tried: `package.sh hello` in one worktree gives 01.01; before the commit, `package.sh hello` in a second worktree also gives 01.01. The same after a
-  `git stash` of the row, with another `PACKAGE_OUT`. The plan allows this and `AGENTS.md` has the rule, so it is not a major. But there are five worktrees now.
-- Suggested fix: also read the table of each folder in `git worktree list --porcelain`. That closes the first case. The stash stays with the rule.
+## Did a fix bring in a fault?
+- **Other worktrees**, on the Mac: without the table, gone: skipped. Gone and locked, a table that cannot be read, a half-edited table: it stops and names the file or
+  folder. So one agent's half-edited table stops every hand-over. That is the safe side.
+- **Git's top folder**: works through a symbolic link, from `/`, from a relative path and with another case in the path.
+- **Its own files**: `build/`, the lock and the new row's file are ignored by git, so they do not count as a change.
+- **Settings**: the wrong ones above stop. That the three variants in `docs/toolchain.md` are accepted was seen here for `CTHREADS_SB_REPORT=1`; the implementer made all three.
 
-### [minor] m2. `GIT_DIR` in the environment makes it read another repo
-- Where: `tools/package.sh:104` and all `git -C "$repo"` calls
-- Failing scenario, tried: a branch has 01.05, and `GIT_DIR` names another repo, as it can inside a git hook. The script gives 01.01 and that repo's commit. A copy
-  without its own `.git` inside another repo does the same: 01.01, with the outer repo's commit.
-- Suggested fix: unset git's own variables, and stop unless `git rev-parse --show-toplevel` is `$repo`.
+## New findings
+### [minor] m7. In a container the other worktrees are skipped without a word
+- Where: `tools/package.sh:161`
+- Failing scenario, tried with folders moved as a container shows them: the script runs from a worktree inside the lanes container, where the SDK is, so it builds there. The
+  other worktrees' folders are not mounted, git calls them all `prunable`, and an uncommitted 01.04 there is not seen: it gives 01.01.
+- `docs/toolchain.md:125` says to run it on the Mac, so this needs a mistake.
+- Suggested fix: stop when no folder in git's list is this repo (`-ef "$repo"`). In a container the worktree itself is listed under its Mac path, so this finds it.
 
-### [minor] m3. The commit and "changes" are read only before the build
-- Where: `tools/package.sh:166-167`
-- Failing scenario, tried: `main.c` changes while the build runs. The package has the new text, and `package.txt` says `changes: none`. Starfall's build took 6 minutes
-  in a folder where other sessions may work.
-- Suggested fix: read both again after the build, and stop when they differ.
+### [minor] m8. Breakout has the fault of M1 in one place outside this ticket's files
+- Where: `tests/switch-host/xlat_breakout/generate.sh:21`
+- It copies all of `third_party/switch-breakout`, with a `build/` that git ignores.
+- Failing scenario, tried on this script alone: with an old `build/` there, a change in `utilities.c` or `renderer.c` is not in the game it builds, and it exits 0. `package.sh breakout`
+  runs this script.
+- It is not a major: the unpatched game does not compile, so only `make -k` or a parallel `make` leaves those two objects, and the folder is kept unmodified by decision D18.
+- Suggested fix: `rm -rf "$out/src/build"` after the copy. It is older than this ticket, so the backlog is fine.
 
-### [minor] m4. A setting that does nothing is reported as a variant
-- Where: `tools/package.sh:88` and `:102`
-- Failing scenario, tried: `hello HELLO_VARIENT=1` (a typing error) gives the normal program with `variant: HELLO_VARIENT=1`. By its Makefile (`:18`),
-  `BREAKOUT_PROFILE=yes` is the normal build too. Only the title line shows it.
-- Suggested fix: accept only the variants that `docs/toolchain.md` lists, written exactly so, or stop when the setting's name is not in the program's Makefile.
-
-### [minor] m5. The test does not notice some faults in the script
-- Where: `tests/tools/package_test.sh:73`, `:167`
-- Failing scenario: these planted faults passed the cases nearest to them (table below), and I saw no other case that would find them:
-  - the settings are not passed to `docker run`: on the Mac every variant would be the normal program. Neither this test nor the ticket's `checks.sh` runs the docker half;
-  - the row is written before the packages are in place, or the packages stay when the row cannot be written: no case fails after the second look at the number;
-  - the SHA-256 is of another file: only its form is checked;
-  - new files that git does not know do not count as changes; the `.gnpdrm.pkg` is a plain copy of the `.pkg`; the signal traps are gone.
-- The script itself is right in all of these; I tried the docker half, a failing `mv` and `TERM` by hand.
-- Suggested fix: a stand-in for `docker` that records its arguments, a failing `mv` for the table, and a comparison of the SHA-256. The rest is optional.
-
-### [minor] m6. `package_test.sh` does not follow 046's rule for the number of jobs
-- Where: `tests/tools/package_test.sh:6`, `:13`
-- Failing scenario: 046's `tests/tools/run.sh` and `tools/checks.sh` set `TEST_JOBS=1`, so that the tools' tests take no processors from the emulator tests beside them.
-  This test reads `PACKAGE_TEST_JOBS` and runs 4 cases at once, each with `make -j3`. The emulator tests may then meet their time limit.
-- Suggested fix: read `TEST_JOBS` instead.
+### [minor] m9. No repeatable check hands over a program of `apps/sdlrender` by its own name
+- Where: `.pipeline/045-lanes-and-tools/checks.sh:111`
+- `package.sh` has three ways to find a program. The test and `ticket_after` use two: `starfall` has its own folder in `apps/`, as `kart` has.
+- Failing scenario: a wrong line in the third way (`tools/package.sh:39-40`) breaks the seven programs such as `sdlview`, and every check passes. It works today: I made `sdlfiles`.
+- Suggested fix: hand over `sdlfiles` in place of `starfall`. That keeps the time and also covers the romfs files.
 
 ### [nit] Small things
-- `docs/input.md:124`, `docs/basics3d.md:161`, `docs/split.md:174` and `docs/sprites-and-text.md:162` have owner's checklists and do not name `tools/package.sh`.
-- `tests/tools/package_test.sh:3` says "about a minute". It is over two.
-- `tools/package.sh:195`: when `PACKAGE_OUT` is `deep/er/out` and the end fails, `deep/er` stays (tried). It is empty.
-- `tools/package.sh:143` and `:196`: the names of the container and of the part folder hold only the process number. If one were there already, the clean-up would remove it.
-  I could not make this happen; set the variable only after the thing is made.
-- `tools/package.sh:187` mounts the SDK's volume writable. 046 mounts it read-only.
+- `tools/package.sh:175`: a file that was already changed before the build, and changes again during it, gives the same `git status`. `package.txt` then still says that the tree had
+  changes, which is true.
+- `tools/package.sh:161`: a worktree moved by hand (not with `git worktree move`) is called `prunable`, and its uncommitted row is not seen (tried).
+- `tools/package.sh:52`: a setting that changes only something other than the flags or the title would be refused. No program has one, and it fails on the safe side.
+- The script is now 250 lines and the test 331. Each new part answers a finding; I would not add more than m7's line.
 
-## Planted faults in `package.sh`
-22 faults, each tried with the one to three cases nearest to it, not with all 24.
+## `checks.sh` in 046's form
+**It keeps every check that matters.** 046 now does these: the lanes and their counts, lone expected files, changed expected files, build outputs, private words, email addresses,
+scope, files written during the run. The replay's title is still checked, by the hand-over of `kart`. Two small text checks are gone: that `AGENTS.md` and
+`docs/toolchain.md` have the section on packages, and that the docs say to copy `USRDIR/save`. Both texts are there. They need no check.
 
-| Result | Faults |
-|---|---|
-| Caught (14) | remote branches left out; local branches left out; last number instead of highest; the working tree's row ignored; no second look at the number; no lock; a failing `ls-tree`; a failing `show`; git's warning about a branch; `.gnpdrm.pkg`'s content id; any title; any title for a variant; `VERSION` not compared; the environment reaches make |
-| Not caught (7) | settings lost in `docker run`; row written first; packages not taken back; SHA-256 of another file; untracked files not counted; `.gnpdrm.pkg` a copy; no signal traps |
-| Not caught, harmless there (1) | one build folder kept between runs: the changed source was built again |
+**Time of `ticket_after`** (20 min 34 s with 3 processors, by the report):
+- Nothing in it repeats `tools/checks.sh`: `PACKAGES` is empty, and the lanes build with `make`, never `make pkg`.
+- It already runs four chains side by side. With 3 processors more chains gain little. In the whole run it has 6 processors and comes after the queue, alone: six chains fit there.
+  Split `sdlrender sdlfiles starfall` (one source file, so give each its own copy of the repo), and move the hand-overs of `starfall` and `breakout` to chains of their own.
+- The signing can go from the `plain` builds, as `package_test.sh` does it: the mark is looked for in the ELF before it is signed, so no check reads the signed program. The four
+  hand-overs still sign for real. One try each, with other jobs beside them: `hello` 42 s and 29 s, `kart` 81 s and 75 s. That is 6 to 13 s for each of 26 builds.
+- Do not start it beside the lanes: it would take processors from the emulator tests, which have time limits.
 
-## Tried and found right
-- `TERM` during the build, in the container and on the Mac: exit 143, no package, no row, no lock, and docker's container is removed.
-- After `kill -9` the next run stops and names the lock to remove.
-- A `mv` that fails on the table: the packages are taken back.
-- A clone with one branch gives 01.01 though the remote has 01.07. `git fetch` cannot help there; the docs could say so.
+I did not measure the total with these changes. They are optional.
 
-## Fit with 046
-- `run.sh` will find and run `package_test.sh`: it exits 0 or 1, writes nothing in the repo, and needs only what the lanes container has. Only m6 does not fit.
-- The ticket's `checks.sh` must be written again from 046's template: as it is, `tools/checks.sh` refuses it. Its own checks (the table, `make -j4 pkg`, the four hand-overs) go in
-  `ticket_before` and `ticket_after`. `apps/versions.txt` is always allowed there.
-- After the merge `base_sha` must be the new `main`, or 046's files count as outside the scope. The committed branches merge without a conflict.
-
-## Size
-The script is 215 lines and the test 243. That is much for "add 0.01", but I found no part to cut without losing a check that the plan asks for.
+## Still open
+- The whole run with `main` merged in and `base_sha` set to that `main`.
+- The owner's check in RPCS3 with Starfall 01.01.
+- The decision on m7 to m9.

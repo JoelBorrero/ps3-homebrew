@@ -27,3 +27,15 @@ decision: fix
 5. m4: stop when the setting's name is not in the program's Makefile, or when its value is not one the Makefile acts on.
 6. m5 and m6, then the nits. The script and the test must not grow more than these need.
 7. Write this ticket's `checks.sh` in 046's form. It is run after the merge of `main`.
+
+# Round 2
+
+The review approved the code: no blocker or major. The rest is small and needs no new round, then one complete run with `main` merged in, 044 included.
+
+| Finding | Severity | Decision | Reason |
+|---|---|---|---|
+| m7. In a container the other worktrees are skipped without a word | minor | accept | One line, and it stops a double number |
+| m8. `xlat_breakout/generate.sh` copies an old `build/` | minor | defer | Older than this ticket and unlikely. Backlog |
+| m9. No check hands over a program of `apps/sdlrender` by its own name | minor | accept | `sdlfiles` in place of `starfall`, in the same time |
+| The four nits | nit | reject | On the safe side, or in no program |
+| `ticket_after`: six chains, no signing in the plain builds | - | accept | The same checks in less time; the hand-overs still sign |
