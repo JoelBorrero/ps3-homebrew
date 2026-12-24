@@ -95,9 +95,9 @@ expected value. It prints `PASS` or `FAIL <name> got (r,g,b) want (r,g,b)` per p
 
 ## Checklist
 
-For the owner. The main session builds `triangle.self`, `triangle.pkg` and `triangle.gnpdrm.pkg` and sends them in
-the chat; on the owner's Mac it may run checks 1 to 4 itself and show the owner the screenshot. Results go into the
-ticket's report.
+For the owner. The main session builds `triangle.self`, and `triangle.pkg` and `triangle.gnpdrm.pkg` with
+`bash tools/package.sh triangle` ([toolchain.md](toolchain.md), "Packages for the owner"), and sends them in the chat; on the
+owner's Mac it may run checks 1 to 4 itself and show the owner the screenshot. Results go into the ticket's report.
 
 1. **Picture in RPCS3 on the Mac:** install `triangle.pkg` (File > Install Packages) and start "First Triangle" from
    the game list. Expected: the reference image above, a triangle with red top, green bottom-left and blue

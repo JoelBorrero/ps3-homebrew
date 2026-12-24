@@ -101,3 +101,37 @@ bash tools/build-sample.sh /tmp/psl   # builds samples/graphics/rsxtest; second 
   to the screen, so a run only shows them on a TTY or debug console. By their sources, `rsxtest` and the other
   `graphics/rsxtest*` samples, `graphics/blitting`, `sys/msgdialog`, `sys/osk`, `sys/threadtest`, `sys/prxload` and most `audio`, `input`,
   `network` and `spu` samples call `printf` or `puts` (`input/padtest`, `input/kbtest` and `sys/save` do not).
+
+## Packages for the owner
+
+The owner must always know which build is installed. A package made for the owner keeps its file name, title, APPID and CONTENTID, and
+its version is higher than that of every build handed over before. RPCS3 shows the version in its game list and logs it at each start.
+
+```sh
+git fetch                                   # so that the numbers given on other branches are known here
+bash tools/package.sh starfall              # or: bash tools/package.sh kart KART_REPLAY=1
+git commit -m "chore(apps): hand over Starfall 01.01" apps/versions.txt && git push
+```
+
+- Only the coordinator does this, at the hand-over, one package at a time. The row is committed and pushed at once: another clone sees
+  the number only then, and a row that is reverted or stashed is seen by nobody.
+- **[apps/versions.txt](../apps/versions.txt)** has one row per APPID, with the last version handed over. The new version is the highest one
+  of that APPID in the tables of this folder, of every other worktree and of all local and remote branches, plus 0.01 (01.99 gives
+  02.00). When a `git` command fails, the script stops. A clone with only one branch cannot see the versions of the others. When two
+  rows conflict in a merge, the higher version wins.
+- **Variants** share the counter of their APPID: `breakout BREAKOUT_PROFILE=1` ("Switch Breakout Profile"), `kart KART_REPLAY=1` ("Kart
+  Racer Replay") and `xlat_cthreads CTHREADS_SB_REPORT=1`. A program of `apps/sdlrender` goes by its own name, such as `sdlview`.
+  A setting that changes nothing, such as a misspelt one or `BREAKOUT_PROFILE=yes`, stops the script.
+- **Where:** run it on the owner's Mac, from any worktree, or on Linux with the SDK installed. Without the SDK it builds in the lanes container,
+  with no network, and the repo is mounted read-only.
+- **Output:** `<program>-<version>/` with the `.pkg`, the `.gnpdrm.pkg` and `package.txt` (title, content id, the ELF's SHA-256, the commit,
+  whether the tree had changes, the variant). It goes to `build/packages/` in the repo, which git ignores, or to the folder in `PACKAGE_OUT`.
+- **What is checked:** the script builds in an empty folder, unpacks the `.pkg` and compares both version fields, title, APPID and content
+  id with the table. The `.gnpdrm.pkg` cannot be unpacked: only its content id is read, not its version. After a failure there is no
+  package, and the table is as before. It also stops when the commit or the list of changed files is another one after the build: leave
+  the folder alone meanwhile.
+- **Plain `make pkg`** always gives 01.00, the SDK's default. That means "not handed over".
+- **A new program** gets a row with 01.00.
+- **Going back to an older version:** RPCS3 may refuse a package with a lower version than the installed one. Then the game must be
+  uninstalled first, which may delete what it saved. Copy the folder `dev_hdd0/game/<APPID>/USRDIR/save` before.
+- The test is `bash tests/tools/package_test.sh`, in the lanes container.

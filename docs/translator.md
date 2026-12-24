@@ -1245,8 +1245,9 @@ includes in `thread.c`'s place. It uses only PSL1GHT's LV2 calls from `liblv2` (
 - Tests: `tests/ps3-emulator/xlat_cthreads` and `xlat_cthreads_lse` build the committed `cthreads.c` and
   `cthreads_lse.c` with `-std=c11 -O2 -Wall -Wextra -Werror -mcpu=cell -fasm` and run them in RPCS3 headless; their
   `.expected` files are QEMU's output, byte for byte. The generated `main` ends the run with `exit()`.
-- The store-buffering package (for the owner's real PS3): `make pkg CTHREADS_SB_REPORT=1` in a copy of
-  `tests/ps3-emulator/xlat_cthreads`, with `PS3_REPO` set, in the lanes container. It runs
+- The store-buffering package (for the owner's real PS3): `bash tools/package.sh xlat_cthreads CTHREADS_SB_REPORT=1`
+  ([toolchain.md](toolchain.md), "Packages for the owner"), which runs `make pkg` with that setting in a copy of
+  `tests/ps3-emulator/xlat_cthreads`. The build runs
   `tests/translator/sb-build.sh`, which builds `libsrc/cthreads.c` with `-DCTHREADS_SB_REPORT` and `regenerate.sh`'s
   flags and translates it into the copy's `build/gen`, so the program also prints
   `store buffering: forbidden outcomes <n>`. That build alone copies everything the program prints to

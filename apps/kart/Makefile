@@ -152,7 +152,10 @@ run:
 	ps3load $(OUTPUT).self
 
 #---------------------------------------------------------------------------------
-pkg:	$(BUILD) $(OUTPUT).pkg
+# The package is made in the build folder, after the program: only that run of make knows what the program is made from
+# (with make -j, this one could start on the package before the program is there, or keep an old package).
+pkg:	$(BUILD)
+	@$(MAKE) --no-print-directory -C $(BUILD) -f $(CURDIR)/Makefile $(OUTPUT).pkg
 
 #---------------------------------------------------------------------------------
 else

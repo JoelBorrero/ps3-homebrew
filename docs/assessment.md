@@ -384,7 +384,8 @@ Frames that are one scaled picture gain far more, for the RSX scales them: [star
 
 The profiling build splits each frame's time on the PS3 itself.
 
-**Build it** in the lanes container with both volumes (as in [breakout.md](breakout.md), "Build"):
+**Build it.** For the owner, with `bash tools/package.sh breakout BREAKOUT_PROFILE=1` ([toolchain.md](toolchain.md), "Packages for the
+owner"). For a try, which says version 01.00, in the lanes container with both volumes (as in [breakout.md](breakout.md), "Build"):
 
 ```sh
 docker run --rm --platform linux/amd64 -v ps3dev-opt:/opt \
@@ -396,7 +397,7 @@ docker run --rm --platform linux/amd64 -v ps3dev-opt:/opt \
 ```
 
 (027's session left one ready-built in its scratch folder; see the ticket's implementation report.) It installs over
-"Switch Breakout" (same title ID).
+"Switch Breakout" (same title ID) and is called "Switch Breakout Profile" since ticket 045.
 
 **Run it:**
 1. Put a FAT32 USB stick in the PS3, so that it is mounted as `/dev_usb000` (with only one stick in, it usually is;

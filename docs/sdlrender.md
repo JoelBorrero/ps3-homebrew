@@ -282,6 +282,10 @@ program, `=sdlsave` the save test program and `=sdlcolours` the colour test prog
 objects are not rebuilt when it changes: use another folder, or run `make clean` first. Each program has its own title,
 `APPID` and `CONTENTID`, so all the packages can be installed.
 
+This package says version 01.00, "not handed over". One for the owner is made with `bash tools/package.sh sdlrender`
+([toolchain.md](toolchain.md), "Packages for the owner").
+The other programs go by their own names there, such as `sdlview`.
+
 The package is named after the folder make runs in. `make` alone gives the SELF; `make clean` removes `build/`, `romfs/` and
 every output, but not `save/`. Without devkitA64 at `DEVKITPRO` the build stops with `sdlrender: no devkitA64 at <path>: ...`.
 
