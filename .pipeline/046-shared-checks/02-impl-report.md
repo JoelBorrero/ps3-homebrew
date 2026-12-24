@@ -35,6 +35,17 @@ included, took 710 s of one slot.
 **Undone checks**: 35 checks undone one at a time, each with its case: all caught. The first pass missed one: that the folder on the memory disk is removed after its job was
 killed. The case now kills the job.
 
+### After the review of round 2
+- **Names that git quotes** (minor): the three lists that `tools/checks.sh` still read without `-z` (the base's tests, and the tests changed or added) now use it. The case
+  `lanes_left_out` plants new tests with a quote, a backslash and a tab in their names, and a test of the base with a quote and a backslash that is gone. With the script as it was
+  before, the case fails on exactly these four. `git status` stays without `-z`: its output is only compared with itself, before and after the run.
+- **Long comment line** in `tools/lanes-container.sh` (nit): wrapped.
+- **`memory_disk` where `/tmp` is a memory disk** (nit): the case now takes `/proc` as its folder that is not on one. Run in a
+  container whose `/tmp` is a memory disk where programs may run: it passes. Docker's `--tmpfs` forbids that by default (`noexec`), and the stand-ins for `docker` and Python
+  cannot start there: `checks_test.sh` then stops with exit 2 and says to set `TMPDIR`. With `TMPDIR` elsewhere it runs.
+- `checks_test.sh`, whole, 3 processors, beside 045's whole run: `checks test: 24 passed, 0 failed` in 117 s, on the final script.
+- `lanes_test.sh` was not run again: neither it nor a lane script changed.
+
 ## Done (map to acceptance criteria)
 - [x] **The fake repo**: `tests/tools/checks_test.sh`, 24 cases. Every fault of the plan is planted in one, which asks for the exit code, the last line
       and the reason. Result: see "Lanes run".
