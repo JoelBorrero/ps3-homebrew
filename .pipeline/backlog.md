@@ -273,12 +273,15 @@ Findings deferred at ticket close, and questions for later tickets. Add the tick
 - `xlat_starfall_boss` takes 4.5 s of the lane's 10; when lanes run side by side, set `HOST_TIMEOUT=60`.
 
 ## From 042
-- Owner's checks still open: `sdlcolours.pkg`, `starfall.pkg` and `breakout.pkg` in RPCS3 (042's summary says what to look for), then a real PS3.
-- `tests/translator/libsrc/cthreads.c`: `rec_count++` runs under two different mutexes, so a count is lost now and then and
-  `xlat_cthreads` or `xlat_cthreads_lse` fails by chance. Make it an atomic add and generate the files again.
+- The owner's three checks in RPCS3 passed, 2026-12-24. Still open: a real PS3.
+- Done in 043: the lost count in the threads test.
 - No test fails when the renderer does not free the picture's memory (`translator/runtime/sdl.c`).
 - The code around the RSX (pitch argument, vertices, textures in turn) has no automatic check: headless RPCS3 draws nothing.
 - A texture in main memory that the RSX reads by itself could save the PPU's copy of whole frames.
+
+## From 043
+- `xlat_cthreads` and `xlat_cthreads_lse` take over a minute in RPCS3, so the ps3-emulator lane needs `PS3_TIMEOUT=300`; its default is 60 s.
+- `saves_disk` mostly waits for disk syncs: give it a work folder on a memory disk (046 does this).
 
 ## Decided
 - 001 (decided at 003's close): the owner gives check results in the chat; the main session writes them into the

@@ -41,11 +41,11 @@ small picture to the screen, and the pictures stay the same. This takes in 029 (
 - Not tested: anything on a screen, video modes other than 1280x720, and a real PS3.
 
 ## Owner's checks and results
-Open at the merge, which the owner asked for on 2026-12-24.
-1. `sdlcolours.pkg` in RPCS3: each square has the colour it is named after, and nothing jumps or changes when the small white square in
-   the bottom left corner comes or goes: open.
-2. `starfall.pkg` in RPCS3: the picture looks as before and is smooth: open.
-3. `breakout.pkg` in RPCS3: the colours look as before: open.
+Passed, 2026-12-24, in RPCS3 on the owner's Mac, after the merge.
+1. `sdlcolours.pkg`: each square has the colour it is named after, and nothing jumps or changes when the small white square in
+   the bottom left corner comes or goes: passed.
+2. `starfall.pkg`: the picture looks as before and is smooth: passed.
+3. `breakout.pkg`: the colours look as before: passed.
 
 ## Plan doc update
 The online doc gets the same changes as `docs/plan.md`: this ticket's row and "Where we are".
