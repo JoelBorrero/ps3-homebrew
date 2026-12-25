@@ -304,6 +304,14 @@ Findings deferred at ticket close, and questions for later tickets. Add the tick
   `tests/tools` that is neither `run.sh` nor `*_test.sh`. In `ticket_after`, a command that fails needs `|| bad`.
 - The cases of `tools/lanes-container.sh` are run by hand; "older than 90 minutes" was tried only with a stand-in for docker.
 
+## From 047
+- The owner's checks are open (047's summary). The place and time of the first race on easy decide the level table: a modelled beginner with many slips is
+  last on easy in all 60 races.
+- No lane compiles the select and the main loop of the normal build (`apps/kart/source/main.c`). The review ran them natively with simulated pads; a test of that kind could stay.
+- A sign turned round where the rivals' line is read (`line_at` in `bot.c`) fails only by the recorded output.
+- A stick that trembles exactly at the edge of the centre can still press more than once in the select.
+- Next for the kart racer: a second track, then engine sound and music.
+
 ## Decided
 - 001 (decided at 003's close): the owner gives check results in the chat; the main session writes them into the
   ticket's report on its branch (the pull request stays open, so the ticket stays In review), and the close copies
