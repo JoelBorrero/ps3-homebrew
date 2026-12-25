@@ -6,7 +6,7 @@ round: 1
 
 Capture the Flag plays from the title to the end of a match, with 1 to 4 players on 7 stages, with sound effects, pads and computer
 players. It has no music, which is the next ticket. All tests that this ticket
-adds or changes pass on x86-64, on a big-endian CPU and in RPCS3. No complete run was made, and nobody has seen the game on a PS3 yet.
+adds or changes pass on x86-64, on a big-endian CPU and in RPCS3. The complete run passes. Nobody has seen the game on a PS3 yet.
 
 ## Done (map to acceptance criteria)
 - [x] `recomp.py --stats` reports `unsupported: 0` (`generate.sh` stops otherwise). In `translator/` only the two `GetAttached` calls and
@@ -80,7 +80,20 @@ two pictures. No picture's hash changed.
 7. `ports/capture/make-levels.sh` is new: the checks and the README use it to make the levels again.
 
 ## Lanes run
-Single tests, no complete run, as asked. All in the lanes container.
+**Complete run**, on commit `9daf2ad` with base `044f2bb` (`main` with 051, 052 and 054), 2026-12-25: passed at the first try, exit 0, 44 min 39 s
+with 6 processors. Its last lines:
+
+```
+slowest: tests-tools 1475 s, switch-ps3-emulator/capture_frames 896 s, switch-ps3-emulator/starfall_frames 748 s
+host: 68 passed (68 + 0), 18 by exit code only
+switch-host: 18 passed (15 + 3)
+big-endian: 46 passed (46 + 0), 7 by exit code only
+ps3-emulator: 15 passed (15 + 0)
+switch-ps3-emulator: 15 passed (13 + 2)
+ALL CHECKS PASSED
+```
+
+**Before it, in the first round**: single tests, all in the lanes container.
 The times are with other tickets' containers running, so they are longer than on a free machine. Each includes making and compiling
 the C.
 - host: `bash tools/host-lane.sh tests/host/sdl_input_test.c` - PASS, 9 s
@@ -91,7 +104,7 @@ the C.
   the match test runs 3 s, of 10 s.
 - switch-ps3-emulator (`PS3_TIMEOUT=300 PS3_TESTS_DIR=tests/switch-ps3-emulator bash tools/ps3-emulator-lane.sh tests/switch-ps3-emulator/<test>`):
   `capture_replays` PASS, 267 s; `capture_frames` PASS, 435 s, most of it the PS3's compiler; `sdlinput_frames` PASS, 120 s.
-- ps3-emulator: not run. Three of its tests, `heap_budget`, `xlat_cthreads` and `xlat_cthreads_lse`, compile the translator's runtime, which
+- ps3-emulator: not run then. Three of its tests, `heap_budget`, `xlat_cthreads` and `xlat_cthreads_lse`, compile the translator's runtime, which
   this ticket changes; the complete run has them.
 - `ticket_before` and `ticket_after`: no failure, on the real package; `ticket_after` takes 99 s with 3 processors. They ran by themselves, not through `tools/checks.sh`
 - The private word list, paths, e-mail addresses and home-network addresses: none in the 147 new or changed files, `third_party/capture`
