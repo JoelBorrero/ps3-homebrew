@@ -72,6 +72,13 @@ int props_build(const struct track *t, int which, prop_vertex *out, int max, str
  * length 1: that view leaves p out, or the camera would be inside it. */
 int props_in_the_way(const struct prop *p, float x, float z, float dx, float dz);
 
+/* What a view draws of the n objects in list (at most PROPS_MAX): all but those in the way of its camera, as runs of
+ * vertices that follow each other. Writes them into runs, which has room for PROPS_MAX, and returns their number. */
+struct prop_run {
+  int first, count; /* vertices */
+};
+int props_runs(const struct prop *list, int n, float x, float z, float dx, float dz, struct prop_run *runs);
+
 /* A hash of the near objects' kinds and places, for the tests: the same on every machine. */
 uint32_t props_hash(const struct prop *list, int n);
 

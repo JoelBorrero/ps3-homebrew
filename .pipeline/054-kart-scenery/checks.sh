@@ -30,9 +30,10 @@ ticket_before() {
   { test "$(wc -l < "$w/ps3")" = 2 && cmp -s "$w/ps3" "$host"; } || bad "the two lines about things beside the road are not the same in $host and $frames"
 
   # What no lane can see: every view draws the chosen track's things, before the karts, without those between its camera and its kart.
-  grep -qxF '    if (props_in_the_way(p, kart->x, kart->z, dx, dz)) {' "$main" || bad "$main does not leave out what is in the way"
-  grep -qxF '  const float dx = cosf(kart->heading), dz = sinf(kart->heading);' "$main" || bad "$main asks for another direction than the kart's"
-  grep -qxF '    const struct prop *p = &props[track].list[i];' "$main" || bad "$main does not read the chosen track's list"
+  grep -qxF '  const int n = props_runs(props[track].list, props[track].count, kart->x, kart->z, cosf(kart->heading), sinf(kart->heading), runs);' "$main" \
+    || bad "$main does not ask props_runs for the chosen track and the view's kart"
+  grep -qxF '  for (int i = 0; i < n; i++) rsxDrawVertexArray(context, GCM_TYPE_TRIANGLES, (u32)runs[i].first, (u32)runs[i].count);' "$main" \
+    || bad "$main does not draw every run"
   grep -qxF '  bind_mesh(context, props[track].vertex_offset);' "$main" || bad "$main does not draw the chosen track's things"
   grep -qF ' props[track].palette.offset, ' "$main" || bad "$main does not take the chosen track's colours"
   awk '$0 == "    draw_props(context, &view_proj, &identity, &poses[p]);" { props = NR } /^ +draw_kart\(context, / { kart = NR } END { exit !(props && kart > props) }' "$main" \

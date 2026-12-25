@@ -135,7 +135,9 @@ objects in `choose` and the shape of its skyline ([Beside the road](#beside-the-
 - parts that share no point are more than 16 units apart, so a piece between two bends is longer than that too;
 - no corner turns more than 62 degrees. At a sharp corner the asphalt is drawn a little past where the grass starts, up to 1 unit at 62 degrees;
 - a lap of 500 to 800 units, and no cut across the grass that beats the road;
-- a name of 13 characters or fewer.
+- a name of 13 characters or fewer;
+- the things beside the road fit: their vertices are about 90 % used on both tracks. HAYFIELD's shape at 1.2 times its size (a lap of about 750 units) needs 8,664 of 8,192: raise `PROPS_VERTICES` in `props.h` then;
+- the skyline stays inside the far plane (500 units), which limits the size of the world: COPPER QUARRY at 1.2 times its size is too large.
 
 Every track is built into its own vertex buffer (192 KiB) when the program starts.
 
@@ -352,5 +354,5 @@ For the owner (from the plan's "Checks for the owner"); the main session runs 1 
    HAYFIELD; the frame time on both.
 6. Sound (052): the engine over three laps, a rival beside and behind; both tunes; beeps, laps and finish over the rest; a contact, grass and sand; Square in the
    select, the pause; no crackle, also in the first countdown after installing.
-7. Beside the road (054): a race on each track: is anything ugly or in the way, are the boards seen in time, do the landmarks help, do thin things shimmer; drive off the road into a tree, a rock and a
-   board; the frame time on both tracks; the text at the top left over trees and hills.
+7. Beside the road (054): a race on each track: is anything ugly or in the way, are the boards seen in time, do the landmarks help, do thin things shimmer (fences, lamps, the crane,
+   the thin lines on the quarry's wall); drive off the road into a tree, a rock and a board; the frame time on both tracks; the text at the top left over trees, hills, the balloon and the lamps' lights.

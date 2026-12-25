@@ -103,15 +103,40 @@ RPCS3 with the keyboard is enough for 1 to 5. No lane sees the picture.
 2. The boards: are they seen in time, and are three in a row too many?
    Result:
    Log or screenshot:
-3. The distance: do the landmarks help to know where you are? Do thin things (fences, lamps, the crane) shimmer much?
+3. The distance: do the landmarks help to know where you are? Do thin things (fences, lamps, the crane, the thin lines on the quarry's wall) shimmer much?
    Result:
    Log or screenshot:
 4. Drive off the road into a tree, a rock and a board: they vanish for your own view when they come between camera and kart. Is that fine, or does it look like a fault?
    Result:
    Log or screenshot:
-5. The frame time on both tracks next to 01.04, and the text at the top left over trees and hills.
+5. The frame time on both tracks next to 01.04, and the text at the top left over trees, hills, the balloon and the lamps' lights.
    Result:
    Log or screenshot:
 6. Two to four players on one television, and a real PS3 (HEN), when they are possible.
    Result:
    Log or screenshot:
+
+## Round 1 fixes
+The three points of the fix plan in `04-triage.md`, and nothing else. No place, hash or expected output changed.
+1. **The draw and the strip have a lasting check.** `props_runs` in `props.c` finds the runs of vertices, and `main.c` only draws them. `kart_props_test` now checks:
+   - every vertex is in exactly one run, unless its object is left out, for 40 karts at or near each near object. The first object, the last near one and two neighbours are among those left out;
+   - an object whose edge is 0.05 units inside the strip's sides or ends is left out, and one 0.05 outside is not.
+
+   `checks.sh` follows the moved lines.
+2. **`docs/kart.md`, "A third track",** names both limits: the vertices are about 90 % used, and the far plane limits the size of the world.
+3. **Checks 3 and 5 for the owner** name the thin lines on the quarry's wall, the balloon and the lamps' lights: in this report, the plan and `docs/kart.md`.
+
+Faults planted again, one at a time, on copies:
+
+| Fault | Caught by |
+|---|---|
+| an object left out is drawn after all; nothing drawn after a gap; a run that starts at the object left out, or goes on over a gap; a run twice; the last object forgotten | `kart_props_test`: every vertex in one run |
+| strip without its 1.1 units; 1.0 or 1.2 instead of 1.1; 5 or 8 units long instead of 7 | `kart_props_test`: just inside, just outside |
+| `main.c`: the first track's list or vertices for both; only the first run drawn; everything drawn; the heading turned round | `checks.sh`, `ticket_before` |
+
+Results, in the lanes container:
+- `kart_props_test`: 1 passed, 0 failed. It takes 0.26 s of processor time on the Mac.
+- `kart_frames`: 1 passed, 0 failed, 167 s with its build, on a busy machine.
+- Normal build of Kart Racer: ends with 0, no line with "warning" or "error".
+- `ticket_before`: nothing reported, UBSan and ASan included.
+- Not run again: the other tests and the build of Input and Sound. The complete run covers them.

@@ -151,9 +151,9 @@ New: lamps that light the sand; two objects in one place; boards in the asphalt'
 RPCS3 with the keyboard is enough for 1 to 5. No lane sees the picture.
 1. One race on each track: do the places look like a farm and a quarry, and is anything ugly or in the way?
 2. The boards: are they seen in time, and are three in a row too many?
-3. The distance: do the landmarks help to know where you are? Do thin things (fences, lamps, the crane) shimmer much?
+3. The distance: do the landmarks help to know where you are? Do thin things (fences, lamps, the crane, the thin lines on the quarry's wall) shimmer much?
 4. Drive off the road into a tree, a rock and a board: they vanish for your own view when they come between camera and kart. Is that fine, or does it look like a fault?
-5. The frame time on both tracks next to 01.04, and the text at the top left over trees and hills.
+5. The frame time on both tracks next to 01.04, and the text at the top left over trees, hills, the balloon and the lamps' lights.
 6. Two to four players on one television, and a real PS3 (HEN), when they are possible.
 
 Decision for the owner: none. Objects, colours and landmarks are easy to change after the first look.

@@ -585,21 +585,13 @@ static void bind_mesh(gcmContextData *context, u32 vertex_offset) {
 /* The things beside the chosen track's road, with the kartlit programs (already loaded), in one draw; one more for each
  * object left out because it stands between this view's camera and its kart. */
 static void draw_props(gcmContextData *context, const mat4 *view_proj, const mat4 *identity, const kart_pose *kart) {
-  const float dx = cosf(kart->heading), dz = sinf(kart->heading);
-  int first = 0, end = 0; /* the vertices to draw next */
+  struct prop_run runs[PROPS_MAX];
+  const int n = props_runs(props[track].list, props[track].count, kart->x, kart->z, cosf(kart->heading), sinf(kart->heading), runs);
   bind_mesh(context, props[track].vertex_offset);
   set_texture(context, kart_texture_unit, props[track].palette.offset, props[track].palette.width, props[track].palette.height);
   rsxSetVertexProgramParameter(context, kartlit.vertex, kart_mvp_param, view_proj->m);
   rsxSetVertexProgramParameter(context, kartlit.vertex, kart_model_param, identity->m);
-  for (int i = 0; i < props[track].count; i++) {
-    const struct prop *p = &props[track].list[i];
-    if (props_in_the_way(p, kart->x, kart->z, dx, dz)) {
-      if (end > first) rsxDrawVertexArray(context, GCM_TYPE_TRIANGLES, (u32)first, (u32)(end - first));
-      first = p->first + p->count;
-    }
-    end = p->first + p->count;
-  }
-  if (end > first) rsxDrawVertexArray(context, GCM_TYPE_TRIANGLES, (u32)first, (u32)(end - first));
+  for (int i = 0; i < n; i++) rsxDrawVertexArray(context, GCM_TYPE_TRIANGLES, (u32)runs[i].first, (u32)runs[i].count);
 }
 
 /* One kart: its driver's mesh and texture from packs.c, with the kartlit programs (already loaded). */

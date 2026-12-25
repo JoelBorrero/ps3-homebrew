@@ -5,7 +5,7 @@
  *   none of their triangles crosses a line from a chase camera to the next PROPS_SIGHT units of road;
  *   before every sharp bend a board is seen whose arrows point the right way, and lamps light the road;
  *   landmarks and the skyline are out of reach and not cut off, and a landmark is nearly always in view;
- *   an object is left out of a view only between the camera and its kart;
+ *   an object is left out of a view only between the camera and its kart, and everything else is drawn once;
  *   the boards' yellow can be told from everything flat.
  * Prints the two lines that the replay build prints too (tests/ps3-emulator/kart_frames.expected; the ticket's checks.sh
  * compares them), so the PS3 has the same objects in the same places, and a line for each failure. No randomness, no clock. */
@@ -254,6 +254,62 @@ static void landmark_in_view(void) {
   expect(none * 100 <= all * 15, "a landmark is in view on 85 % of the lap");
 }
 
+/* Whether p is left out for a kart that faces (dx, dz), with p so far ahead of it and to its right. */
+static int left_out(const struct prop *p, float ahead, float right, float dx, float dz) {
+  return props_in_the_way(p, p->x - ahead * dx + right * dz, p->z - ahead * dz - right * dx, dx, dz);
+}
+
+/* The strip from the camera to the kart is 1.1 units wide to either side and past both ends: a little more than the near
+ * plane's 1.03. An object whose edge is 0.05 inside it is left out, one 0.05 outside is not. */
+static void strip(void) {
+  int in = 1, out = 1;
+  for (int o = 0; o < n && is_near(&list[o]); o++)
+    for (int k = 0; k < 8; k++) {
+      const float dx = cosf((float)k * 0.785398f), dz = sinf((float)k * 0.785398f);
+      const float inside = list[o].r + 1.05f, outside = list[o].r + 1.15f;
+      for (int side = -1; side <= 1; side += 2)
+        for (float back = 0.0f; back <= CAMERA_BACK; back += 3.5f) {
+          in &= left_out(&list[o], -back, (float)side * inside, dx, dz);
+          out &= !left_out(&list[o], -back, (float)side * outside, dx, dz);
+        }
+      in &= left_out(&list[o], inside, 0.0f, dx, dz) && left_out(&list[o], -CAMERA_BACK - inside, 0.0f, dx, dz);
+      out &= !left_out(&list[o], outside, 0.0f, dx, dz) && !left_out(&list[o], -CAMERA_BACK - outside, 0.0f, dx, dz);
+    }
+  expect(in, "an object whose edge is just inside the strip is left out");
+  expect(out, "one whose edge is just outside is not");
+}
+
+/* The runs of vertices that main.c draws, for karts at and near every near object. */
+static void runs(void) {
+  static struct prop_run run[PROPS_MAX];
+  static unsigned char drawn[PROPS_VERTICES];
+  int right = 1, first = 0, last = 0, neighbours = 0, near_ones = 0;
+  while (near_ones < n && is_near(&list[near_ones])) near_ones++;
+  for (int o = 0; o < near_ones; o++)
+    for (int k = 0; k < 40; k++) {
+      const float dx = cosf((float)(k % 8) * 0.785398f), dz = sinf((float)(k % 8) * 0.785398f), off = (float)(k / 8 - 2);
+      const float x = list[o].x + 2.6f * off, z = list[o].z + 1.1f * off;
+      const int count = props_runs(list, n, x, z, dx, dz, run);
+      memset(drawn, 0, sizeof drawn);
+      for (int i = 0; i < count; i++) {
+        right &= run[i].count > 0 && run[i].first >= 0 && run[i].first + run[i].count <= PROPS_VERTICES;
+        for (int j = run[i].first; right && j < run[i].first + run[i].count; j++) drawn[j]++;
+      }
+      int before = 0;
+      for (int i = 0; i < n; i++) {
+        const int gone = props_in_the_way(&list[i], x, z, dx, dz);
+        for (int j = list[i].first; j < list[i].first + list[i].count; j++) right &= drawn[j] == !gone;
+        first += gone && i == 0;
+        last += gone && i == near_ones - 1;
+        neighbours += gone && before;
+        before = gone;
+      }
+      for (int j = list[n - 1].first + list[n - 1].count; j < PROPS_VERTICES; j++) right &= drawn[j] == 0;
+    }
+  expect(right, "every vertex is in one run, unless its object is left out");
+  expect(first > 0 && last > 0 && neighbours > 0, "the first object, the last near one and two neighbours were left out");
+}
+
 static void in_the_way(void) {
   int out = 1, kept = 1, from_road = 0, far_ones = 0;
   for (int o = 0; o < n; o++) {
@@ -320,6 +376,8 @@ int main(void) {
     bends();
     landmark_in_view();
     in_the_way();
+    strip();
+    runs();
     colours(which);
   }
   return failures == 0 ? 0 : 1;

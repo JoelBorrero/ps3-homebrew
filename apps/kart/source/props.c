@@ -663,6 +663,20 @@ int props_in_the_way(const struct prop *p, float x, float z, float dx, float dz)
   return along * along + across * across < r * r;
 }
 
+int props_runs(const struct prop *list, int n, float x, float z, float dx, float dz, struct prop_run *runs) {
+  int runs_n = 0, open = 0;
+  for (int i = 0; i < n; i++) {
+    if (props_in_the_way(&list[i], x, z, dx, dz)) {
+      open = 0;
+      continue;
+    }
+    if (!open) runs[runs_n++] = (struct prop_run){list[i].first, 0};
+    runs[runs_n - 1].count += list[i].count;
+    open = 1;
+  }
+  return runs_n;
+}
+
 uint32_t props_hash(const struct prop *list, int n) {
   uint32_t h = 2166136261u; /* FNV-1a over whole words */
   for (int i = 0; i < n; i++) {
