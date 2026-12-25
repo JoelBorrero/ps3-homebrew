@@ -51,6 +51,7 @@ of the track, 72 dots with the finish line in yellow.
 |---|---|
 | Left and right (D-pad or left stick) | previous or next driver, across all packs (wraps round) |
 | Up and down (D-pad or left stick) | the rivals' level: easy, normal or hard, one for all players, kept between races |
+| Square | the music off or on for all players, also after confirming; on at first, kept between races. Two players in one frame change it twice. Left of the portrait stands `SQUARE MUSIC ON` or `OFF` |
 | Triangle | the next track, one for all players, also with 4 players; HAYFIELD at first, kept between races |
 | Cross | confirm |
 | Circle | un-confirm |
@@ -224,20 +225,41 @@ so a kart can never be found on the other side of the infield.
 
 ## Sounds
 
-Made at start by `synth_blip` (013), no sound file: the countdown beep (0.12 s at 660 Hz), GO (0.35 s at 1320 Hz), a
-lap (0.1 s rising from 990 to 1480 Hz) and a finish (two notes together, 523 and 659 Hz, 0.5 s). Lap and finish
-sounds are panned to the side of the screen the player's view is on. Rivals make no sound.
+No sound file: `game/kart/src/sound.c` makes every sound at the start, and `music.c` both tunes. It reads the race after each tick and never changes it, so
+the race's hashes do not depend on it. Integers only: the samples are the same on every machine. All of it plays through the mixer of [input.md](input.md): 8 voices for sounds that
+play once, and 10 loops.
+
+| Sound | What |
+|---|---|
+| Engine, one per kart | rises from 52 Hz standing still to 147 Hz at top speed. It drops by up to 6 % in a bend, is loud while the kart gains speed and half as loud at a steady speed. Each kart has its own pitch |
+| Grass, sand | noise under a player's kart off the road, louder up to 8 units/s and higher with the speed; sand is higher than grass |
+| Contact | a thump when a player's kart touches another, more than 20 ticks after the last touch of the two. One at a time; contacts between rivals are silent |
+| Countdown, GO | 0.12 s at 660 Hz for 3, 2 and 1; 0.35 s at 1320 Hz |
+| Lap, finish | 0.1 s rising from 990 to 1480 Hz; two notes together, 523 and 659 Hz, 0.5 s. Only for players |
+| Tune | one per track, 32 bars: HAYFIELD 56 s in G major, COPPER QUARRY 68 s in A minor |
+
+- **Where:** a player's sounds are on the side of the screen of its view. A rival is heard as its nearest player hears it: from its side, quieter with the distance, silent from 45 units.
+  When several players touch karts in one tick, the thump is on the side of the first of them.
+- **When there is music:** the select plays the chosen track's tune. The countdown has none. At GO the tune starts from its beginning. It is at half for 0.75 s after a lap or a finish, and
+  at a third in a pause, which also silences the engines.
+- **Square in the select** turns the music off and on.
+- **Loudness:** gains get lower with more players, so that all sounds at once stay below full scale: 86 % with 1 player, 96 % with 4.
+- **Limits:** the race says that karts touched, not which ones. `sound.c` finds them by their distance after the tick. When a third kart pushes the two apart in the same tick, the thump is missed: 2 of
+  130,872 touches in 480 races. A touch that goes on is one thump.
+- **The thread:** sound is written 75 ms ahead. In the normal build a thread does it every 4 ms (`engine/ps3/extra/ticker.c`), so a long frame makes no gap. `main.c` holds its lock around every call of
+  `sound.c`, and prints nothing while it does. When the thread cannot be made, each frame writes the sound, as before. The test builds have no thread.
+- The replay build also prints a hash of all its samples, the same as in `tests/host/kart_sound_test.expected`.
 
 ## TTY
 
 `kart: start`, `kart: pack <folder> skipped: <rule>` for each pack folder that fails, `kart: packs <n>` and `kart: pack
 <i> <folder>: <name>: <drivers>` per pack, `kart: audio port open` (or the audio back end's `input: error audio ...`
-line), `kart: players <n>` and `kart: player <p> drives <driver> (<pack>)` at each race start, `kart: rivals <n> <level>
+line), `ticker: error <call> <code>` when the audio thread cannot be made, `kart: players <n>` and `kart: player <p> drives <driver> (<pack>)` at each race start, `kart: rivals <n> <level>
 seed <s>` when there are any, all after `kart: track <name>`, the first two again when a pad joins in the countdown, `kart: go`, `kart: player <p> lap <n>` when lap n starts (from lap 2), `kart: player <p> finished
 <place> <m:ss.cc>`, `kart: rival <kart> finished <place> <m:ss.cc>`, `kart: race over`, `kart: frame <n>` every 60 frames, `kart: frame time avg <us> us over 120
 frames, dropped <d>` every 120 frames (ticks dropped by the fixed step after stalls), and at exit `kart: dropped <d>`
 and `kart: done after <n> frames`. The replay build prints no timing lines; it ends with `kart: hash <16 hex>`,
-`kart: replay ended after <ticks> ticks`, `kart: sounds finished <n>` and `kart: done after <n> frames`. When START ends a race early, after every player has
+`kart: replay ended after <ticks> ticks`, `kart: sounds finished <n>`, `kart: sound hash <16 hex>` and `kart: done after <n> frames`. When START ends a race early, after every player has
 finished, there is no `kart: race over`.
 
 ## What is tested where
@@ -250,8 +272,11 @@ finished, there is no `kart: race over`.
 | host | `tests/host/kart_cuts_test.c` | no cut across the grass or sand beats the road, on both tracks |
 | host | `tests/host/kart_scene_test.c` | both tracks' pictures: vertices, colours that can be told apart, the small map |
 | host | `tests/host/kart_trig_test.c` | the table against `sin`, within 1 unit |
+| host | `tests/host/kart_sound_test.c` | what is heard, from which side and how loud, in single ticks and in four modelled races; Square, the pause, the tune's start; nothing can clip; hashes of the waves, tunes, two races and the replay |
+| big-endian | `tests/big-endian/kart_sound.c` | the same hashes on big-endian PowerPC |
+| ps3-emulator | `tests/ps3-emulator/ticker_thread` | the audio thread's clock: it stands still while the lock is held, runs again after it, and stops |
 | big-endian | `tests/big-endian/kart_replay.c` | the replay test built for big-endian PowerPC: the same hash |
-| ps3-emulator | `tests/ps3-emulator/kart_frames` | the replay build in RPCS3: 4 views drawn every frame, the same hash, about 530 frames |
+| ps3-emulator | `tests/ps3-emulator/kart_frames` | the replay build in RPCS3: 4 views drawn every frame, the same race hash and sound hash, about 530 frames |
 | host, big-endian | `tests/host/kart_bot_test.c`, `tests/big-endian/kart_bot.c` | whole races with 1 to 3 scripted players and their hashes; rivals finish against players who stand still, reverse, drive the wrong way, block or hunt them, from any place, and pushed |
 | host | `tests/host/kart_levels_test.c` | easy, normal and hard are apart, no rival is too fast, rivals pass each other, few contacts |
 | host, big-endian | `tests/host/kart_bot_track2_test.c`, `tests/host/kart_levels_track2_test.c`, `tests/big-endian/kart_bot_track2.c` | the same on COPPER QUARRY, shorter |
@@ -295,3 +320,5 @@ For the owner (from the plan's "Checks for the owner"); the main session runs 1 
    drives the wrong way; the results; START after your own finish; a second pad that connects in the countdown.
 5. Tracks (049): Triangle in the select, the name and the map; a race on COPPER QUARRY; its colours, also the dark tyres on the asphalt; back to
    HAYFIELD; the frame time on both.
+6. Sound (052): the engine over three laps, a rival beside and behind; both tunes; beeps, laps and finish over the rest; a contact, grass and sand; Square in the
+   select, the pause; no crackle, also in the first countdown after installing.

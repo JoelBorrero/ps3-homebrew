@@ -5,14 +5,14 @@
 #   make clean
 # Another Makefile can include this one (tests/ps3-emulator/kart_frames does): sources are found from this file's own
 # folder, and the target is named after the folder make runs in. Builds source/, the race (game/kart/src), the
-# portable engine (engine/src), the PS3 video module (engine/ps3) and the PS3 pad and audio back ends
-# (engine/ps3/extra; links -laudio). The race's headers come from game/kart/include; tests/kart is on the include
-# path for the committed replay (replay1.h, replay1_hash.h).
+# portable engine (engine/src), the PS3 video module (engine/ps3) and the PS3 pad and audio back ends and
+# the audio thread (engine/ps3/extra; links -laudio). The race's headers come from game/kart/include; tests/kart is on
+# the include path for the committed replay (replay1.h, replay1_hash.h).
 # Built with -std=c11, never gnu11, so the mixer's floats are never contracted into fused multiply-adds; -fasm
 # keeps the asm keyword that PSL1GHT's headers use (ISO modes turn it off).
 # KART_REPLAY=1 (environment or make argument) builds the replay program: it plays tests/kart/replay1.h with 4
-# players at 8 ticks a frame instead of reading pads, simulates the audio port, prints the race hash and exits at
-# the race's end (see source/main.c). Its title is "Kart Racer Replay", with the same APPID, so installing one
+# players at 8 ticks a frame instead of reading pads, simulates the audio port, prints the race and sound hashes
+# and exits at the race's end (see source/main.c). Its title is "Kart Racer Replay", with the same APPID, so installing one
 # package replaces the other. Run make clean before building with another value.
 # KART_RIVALS_TEST=1 builds the emulator lane's rivals test (tests/ps3-emulator/kart_rivals_frames): three races with 1,
 # 2 and 3 scripted players against easy, normal and hard rivals, and one on the second track, whose hashes it prints.

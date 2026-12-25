@@ -39,11 +39,90 @@ static void finish_empty(struct mixer *m) {
   }
 }
 
-void mixer_render(struct mixer *m, float *out, uint32_t frames) {
-  if (m == NULL || out == NULL) return;
-  finish_empty(m); /* voices of length 0 */
+int mixer_loop_start(struct mixer *m, int n, const int16_t *samples, uint32_t length, int32_t step) {
+  if (m == NULL || n < 0 || n >= MIXER_LOOPS || step < 0 || step > MIXER_STEP_MAX ||
+      (samples != NULL && (length < MIXER_LOOP_MIN || length > MIXER_LOOP_MAX)))
+    return -1;
+  struct mixer_loop *p = &m->loops[n];
+  memset(p, 0, sizeof *p);
+  p->samples = samples;
+  p->length = length;
+  p->to_step = step;
+  p->step = step * MIXER_GLIDE;
+  return 0;
+}
+
+void mixer_loop_set(struct mixer *m, int n, int32_t step, int gain, int pan) {
+  if (m == NULL || n < 0 || n >= MIXER_LOOPS || step < 0 || step > MIXER_STEP_MAX || gain < 0 || gain > MIXER_GAIN_ONE ||
+      pan < -MIXER_PAN_MAX || pan > MIXER_PAN_MAX)
+    return;
+  struct mixer_loop *p = &m->loops[n];
+  const int32_t left = (int32_t)gain * (256 - (int32_t)pan) / 2, right = (int32_t)gain * (256 + (int32_t)pan) / 2;
+  if (step == p->to_step && left == p->to_left && right == p->to_right) return;
+  p->to_step = step;
+  p->to_left = left;
+  p->to_right = right;
+  p->d_step = (step * MIXER_GLIDE - p->step) / MIXER_GLIDE;
+  p->d_left = (left * MIXER_GLIDE - p->left) / MIXER_GLIDE;
+  p->d_right = (right * MIXER_GLIDE - p->right) / MIXER_GLIDE;
+  p->glide = MIXER_GLIDE;
+}
+
+/* Adds the next frames of loop p to sums (left, right). The largest product, -32768 * 65536, just fits an int32_t. */
+static void add_loop(struct mixer_loop *p, int32_t *sums, uint32_t frames) {
+  const int16_t *const samples = p->samples;
+  const uint32_t length = p->length;
+  uint32_t pos = p->pos, frac = p->frac;
+  int32_t step = p->step, left = p->left, right = p->right;
+  while (frames > 0) {
+    uint32_t n = frames;
+    int32_t d_step = 0, d_left = 0, d_right = 0;
+    if (p->glide > 0) {
+      if (n > (uint32_t)p->glide) n = (uint32_t)p->glide;
+      d_step = p->d_step;
+      d_left = p->d_left;
+      d_right = p->d_right;
+    }
+    for (uint32_t i = 0; i < n; i++) {
+      const int32_t a = samples[pos], b = samples[pos + 1 == length ? 0 : pos + 1];
+      const int32_t s = a + (b - a) * (int32_t)(frac >> 2) / 16384;
+      sums[0] += s * (left / MIXER_GLIDE) / 256;
+      sums[1] += s * (right / MIXER_GLIDE) / 256;
+      sums += 2;
+      frac += (uint32_t)(step / MIXER_GLIDE);
+      pos += frac >> 16;
+      frac &= 65535u;
+      if (pos >= length) pos -= length;
+      step += d_step;
+      left += d_left;
+      right += d_right;
+    }
+    frames -= n;
+    if (p->glide > 0 && (p->glide -= (int32_t)n) == 0) {
+      /* There, but for less than one part in 65536 when the glide began in the middle of another. */
+      step = p->to_step * MIXER_GLIDE;
+      left = p->to_left * MIXER_GLIDE;
+      right = p->to_right * MIXER_GLIDE;
+    }
+  }
+  p->pos = pos;
+  p->frac = frac;
+  p->step = step;
+  p->left = left;
+  p->right = right;
+}
+
+#define CHUNK 256 /* frames mixed at a time: a block of the PS3's audio port */
+
+static void render_chunk(struct mixer *m, float *out, uint32_t frames) {
+  int32_t sums[2 * CHUNK];
+  memset(sums, 0, 2 * frames * sizeof sums[0]);
+  for (int i = 0; i < MIXER_LOOPS; i++) {
+    struct mixer_loop *p = &m->loops[i];
+    if (p->samples != NULL && (p->glide > 0 || p->left != 0 || p->right != 0)) add_loop(p, sums, frames);
+  }
   for (uint32_t f = 0; f < frames; f++) {
-    int32_t l = 0, r = 0;
+    int32_t l = sums[2 * f], r = sums[2 * f + 1];
     for (int i = 0; i < MIXER_VOICES; i++) {
       struct mixer_voice *v = &m->voices[i];
       if (v->samples == NULL) continue;
@@ -61,6 +140,17 @@ void mixer_render(struct mixer *m, float *out, uint32_t frames) {
     if (r > SUM_MAX) r = SUM_MAX;
     out[2 * f] = (float)l / (32768.0f * 256.0f);
     out[2 * f + 1] = (float)r / (32768.0f * 256.0f);
+  }
+}
+
+void mixer_render(struct mixer *m, float *out, uint32_t frames) {
+  if (m == NULL || out == NULL) return;
+  finish_empty(m); /* voices of length 0 */
+  while (frames > 0) {
+    const uint32_t n = frames < CHUNK ? frames : CHUNK;
+    render_chunk(m, out, n);
+    out += 2 * n;
+    frames -= n;
   }
 }
 

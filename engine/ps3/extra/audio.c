@@ -1,6 +1,6 @@
 /* The PS3 audio back end; see audio.h. Follows the calls described in PSL1GHT's audio/audio.h (audioInit,
  * audioPortOpen, audioGetPortConfig, audioPortStart, the read index, audioPortStop, audioPortClose, audioQuit);
- * written for this project. The port's read index is polled once per frame, so no event queue is used. */
+ * written for this project. The port's read index is polled by audio_pump, so no event queue is used. */
 #include "audio.h"
 
 #include <stdint.h>

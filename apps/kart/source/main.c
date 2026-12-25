@@ -2,24 +2,26 @@
  * drives those without a player (game/kart/src/bot.c), at a level chosen in the select. Two original tracks, 3 laps, a
  * countdown, a race timer and positions. The race is game/kart (portable integer C, the same code the host tests
  * and the big-endian lane run); this file reads the pads, runs the race in a 60 Hz fixed step (engine/src/fixedstep.c,
- * at most 5 ticks a frame), plays sounds (engine/src/mixer.c through engine/ps3/extra/audio.c) and draws one view per
+ * at most 5 ticks a frame), plays its sounds (game/kart/src/sound.c, on engine/src/mixer.c) and draws one view per
  * player (engine/src/viewport.c, 016's layout) with a chase camera, using Split-Screen's lit and sprite shaders
  * (apps/split/shaders, used in place) and 012's 8x8 text for the HUD. The karts are the drivers' meshes and textures
  * from packs (018, packs.c: the built-in default pack and the packs installed under /dev_hdd0/game/KPAK*), drawn
  * with Kart Racer's own textured lit shader (shaders/kartlit); the HUD shows each driver's portrait and name.
+ * The sound: a thread (engine/ps3/extra/ticker.c) writes the audio port's blocks (engine/ps3/extra/audio.c), so it
+ * goes on while a frame takes long. Every call of sound.c that uses the mixer is between ticker_lock and ticker_unlock.
  * Driver select (before each race): one panel per player; left and right change driver across all packs, Cross
- * confirms, Circle un-confirms; up and down change the rivals' level and Triangle the track, one for all; the
- * countdown starts when every player has confirmed. Players keep their last choice for the next select; a pad that
- * connects during the select joins with the first driver. Packs only change looks.
+ * confirms, Circle un-confirms; up and down change the rivals' level, Triangle the track and Square the music, one for
+ * all; the countdown starts when every player has confirmed. Players keep their last choice for the next select; a pad
+ * that connects during the select joins with the first driver. Packs only change looks.
  * Players (game/kart/src/lineup.c): every pad connected at the select is a player, in pad order; pads that connect
  * during the countdown join after them, each taking over a rival's kart (a dropped pad changes nothing until the next
  * race); with none, pad 1 stands in for player 1 until a pad connects. Controls: Cross throttle, Square brake and
  * reverse, left stick or D-pad steer, START pauses (and goes back to the select once every player has finished),
  * SELECT and START together exit.
  * TTY: kart: start; kart: pack <folder> skipped: <rule> for each pack folder that fails; kart: packs <n> and kart:
- * pack <i> <folder>: <name>: <drivers>; kart: audio port open (or the audio error line); kart: player <p> drives
- * <driver> (<pack>), kart: players <n> and kart: rivals <n> <level> seed <s> at each race start (the first two again
- * when a pad joins), after kart: track <name>; kart: go; kart: player <p> lap <n>; kart: player <p> finished <place>
+ * pack <i> <folder>: <name>: <drivers>; kart: audio port open (or the audio error line, or the ticker's); kart:
+ * player <p> drives <driver> (<pack>), kart: players <n> and kart: rivals <n> <level> seed <s> at each
+ * race start (the first two again when a pad joins), after kart: track <name>; kart: go; kart: player <p> lap <n>; kart: player <p> finished <place>
  * <m:ss.cc>; kart: rival <kart> finished <place> <m:ss.cc>; kart: race over; kart: frame <n> every 60 frames; every 120
  * frames kart: frame time avg <us> us over 120 frames, dropped <d>; kart: dropped <d> and kart: done after <n> frames
  * at exit.
@@ -27,7 +29,8 @@
  * instead of reading pads (pads only exit), at exactly KART_REPLAY_TICKS_PER_FRAME (8) ticks a frame and drawing
  * at a fixed interpolation of 0, so it does not depend on the speed of the machine; it simulates the audio port as
  * Input and Sound's test build does, prints no timing lines (the frame time shows on screen only), and at the race's
- * end prints kart: hash <16 hex digits> (race_hash, the same as tests/kart/replay1_hash.h) and exits. It skips the
+ * end prints kart: hash <16 hex digits> (race_hash, the same as tests/kart/replay1_hash.h) and kart: sound hash <16 hex
+ * digits> (all samples, the same as in tests/host/kart_sound_test.expected) and exits. It skips the
  * select, uses the default pack's drivers 1 to 4, and neither scans for packs nor prints pack lines.
  * KART_RIVALS_TEST=1, together with KART_REPLAY=1 (the emulator lane's rivals test), runs four races in place of the
  * replay, with 1, 2 and 3 players against easy, normal and hard rivals, at 48 ticks a frame, and prints each race's
@@ -72,11 +75,13 @@
 #include "kart/lineup.h"
 #include "kart/race.h"
 #include "kart/replay.h"
+#include "kart/sound.h"
 #include "kart/track.h"
 #include "kart/trig.h"
 #include "packs.h"
 #include "pad.h" /* engine/ps3/extra/pad.h */
 #include "scene.h"
+#include "ticker.h" /* engine/ps3/extra/ticker.h */
 #include "video.h" /* engine/ps3/video.h */
 
 #ifdef KART_RIVALS_TEST
@@ -109,8 +114,7 @@ static const struct replay_event replay1[] = {
 #define MAX_STEPS 5
 #define COUNTER_FRAMES 30
 #define TIME_WINDOW 120
-#define RATE AUDIO_RATE
-#define SOUND_GAIN 150
+#define PUMP_US 4000 /* between two looks at the audio port; a block lasts 5,333 */
 #define SIM_BLOCKS 16
 #define SIM_LEAD 14
 #define SIM_ADVANCE 3
@@ -123,11 +127,6 @@ static const struct replay_event replay1[] = {
 #define SELECT_BACKGROUND 0xff1c2030u
 #define STICK_EDGE 600 /* stick travel (of 1000) that counts as a left or right press in the select */
 #define PACK_VERTEX_STRIDE 32 /* .pmsh: position 3, normal 3, UV 2 floats */
-
-#define BEEP_SAMPLES (RATE * 12 / 100)   /* 0.12 s at 660 Hz: 3, 2, 1 */
-#define GO_SAMPLES (RATE * 35 / 100)     /* 0.35 s at 1320 Hz */
-#define LAP_SAMPLES (RATE * 10 / 100)    /* 0.1 s rising 990 to 1480 Hz */
-#define FINISH_SAMPLES (RATE * 50 / 100) /* 0.5 s, two notes together: 523 and 659 Hz */
 
 SYS_PROCESS_PARAM(1001, 0x100000)
 
@@ -194,8 +193,7 @@ static int stick_dir[INPUT_PLAYERS]; /* each pad's last stick direction in the s
 static viewport_rect rects[VIEWPORT_MAX];
 
 static struct mixer mixer;
-static int16_t beep_sound[BEEP_SAMPLES], go_sound[GO_SAMPLES], lap_sound[LAP_SAMPLES];
-static int16_t finish_low[FINISH_SAMPLES], finish_high[FINISH_SAMPLES];
+static struct kart_sound sound;
 
 static const float white[4] = {1.0f, 1.0f, 1.0f, 1.0f};
 static const float yellow[4] = {1.0f, 0.9f, 0.2f, 1.0f};
@@ -605,9 +603,9 @@ static void draw_frame(const char *counter, int buffer, int alpha) {
 
 #ifndef KART_REPLAY
 /* The driver select: one panel per player, in its view, with the portrait, "< name >" in the driver's colour, the
- * pack's name, the driver's number of all, whether the player has confirmed, the track with a small map, and the
- * rivals' level when there are any. In a view lower than a panel there is no map, and the track's name takes the pack's
- * line; the lines below it may not fit. */
+ * pack's name, the driver's number of all, whether the player has confirmed, the track with a small map, whether the
+ * music is on, and the rivals' level when there are any. In a view lower than a panel there is no map, and the track's
+ * name takes the pack's line; the lines below it may not fit. */
 static void layout_select(text_buffer *t, const char *counter) {
   const int players = lineup.players;
   char line[64];
@@ -641,6 +639,9 @@ static void layout_select(text_buffer *t, const char *counter) {
       snprintf(line, sizeof line, "%sRIVALS %s", ready[p] ? "" : "UP DOWN: ", level_names[level]);
       add_centred(t, line, cx, y + 40 + SELECT_PORTRAIT + 156, 2, white);
     }
+    /* Three lines left of the portrait: 96 pixels, which a quadrant at 720x480 has too. */
+    snprintf(line, sizeof line, "SQUARE\nMUSIC\n%s", sound.music_on ? "ON" : "OFF");
+    add_text(t, line, cx - SELECT_PORTRAIT / 2 - 8 - 6 * 16, y + 74, 2, white);
     for (int i = 0; i < MAP_DOTS && !low; i++) {
       int x, z;
       scene_map_dot(&tracks[track], i, MAP_DOTS, MAP_SIZE, &x, &z);
@@ -663,26 +664,11 @@ static void draw_select(const char *counter, int buffer) {
 }
 #endif
 
-/* Each player's sound pan: the side of the screen its view is on. */
-static int pan_of(int p) {
-  if (lineup.players <= 1) return 0;
-  if (lineup.players == 2) return p == 0 ? -128 : 128;
-  return p % 2 == 0 ? -192 : 192;
-}
-
-static void play(const int16_t *s, uint32_t n, int pan) {
-  mixer_play(&mixer, s, n, SOUND_GAIN, pan);
-}
-
-/* Sounds and TTY lines for what the last race_step did. Rivals make no sound, and only their finish is printed. */
+/* TTY lines for what the last race_step did. Of rivals only the finish is printed. */
 static void race_events(void) {
   const uint32_t ev = race.events;
   if (ev == 0) return;
-  if (ev & RACE_EV_BEEP) play(beep_sound, BEEP_SAMPLES, 0);
-  if (ev & RACE_EV_GO) {
-    play(go_sound, GO_SAMPLES, 0);
-    printf("kart: go\n");
-  }
+  if (ev & RACE_EV_GO) printf("kart: go\n");
   for (int i = 0; i < race.karts_count; i++) {
     const struct kart *k = &race.karts[i];
     if (i >= lineup.players) {
@@ -693,14 +679,9 @@ static void race_events(void) {
       }
       continue;
     }
-    if (ev & RACE_EV_LAP(i)) {
-      play(lap_sound, LAP_SAMPLES, pan_of(i));
-      printf("kart: player %d lap %d\n", i + 1, (int)k->lap);
-    }
+    if (ev & RACE_EV_LAP(i)) printf("kart: player %d lap %d\n", i + 1, (int)k->lap);
     if (ev & RACE_EV_FINISH(i)) {
       char time[16];
-      play(finish_low, FINISH_SAMPLES, pan_of(i));
-      play(finish_high, FINISH_SAMPLES, pan_of(i));
       format_time(time, sizeof time, k->finish_time);
       printf("kart: player %d finished %s %s\n", i + 1, ordinal(k->place), time);
     }
@@ -716,6 +697,9 @@ static void tick(const struct kart_input players_inputs[RACE_MAX_KARTS]) {
   bots_drive(&rivals, &race, lineup.players, inputs);
   memcpy(prev_karts, race.karts, sizeof prev_karts);
   race_step(&race, inputs);
+  ticker_lock();
+  kart_sound_tick(&sound, &race, lineup.players);
+  ticker_unlock();
   race_events();
 }
 
@@ -740,6 +724,9 @@ static void start_race(uint32_t seed) {
   lineup_start(&lineup, packs_driver_count);
   race_init(&race, &tracks[track], RACE_MAX_KARTS);
   bots_init(&rivals, &tracks[track], level, seed);
+  ticker_lock();
+  kart_sound_race(&sound, &race, track, lineup.players);
+  ticker_unlock();
   memcpy(prev_karts, race.karts, sizeof prev_karts);
   set_layout(lineup.players);
   paused = 0;
@@ -807,8 +794,8 @@ static int direction_press(int i) {
 
 /* One frame of the select: pads that connect join with the first driver (as during the countdown, no player moves
  * to another pad or view); left and right change the driver across all packs, up and down the rivals' level, Triangle
- * the track, Cross confirms, Circle un-confirms. A player who has confirmed changes none of them. Returns 1 when every
- * player has confirmed. */
+ * the track, Cross confirms, Circle un-confirms. A player who has confirmed changes none of them. Square turns the
+ * music off and on, also for those who have confirmed. Returns 1 when every player has confirmed. */
 static int select_step(void) {
   int connected[LINEUP_PADS];
   connected_pads(connected);
@@ -817,9 +804,16 @@ static int select_step(void) {
     for (int p = before; p < lineup.players; p++) ready[p] = 0;
     set_layout(lineup.players);
   }
-  int triangle[RACE_MAX_KARTS] = {0};
-  for (int p = 0; p < lineup.players; p++) triangle[p] = (pads[lineup.pad[p]].pressed & INPUT_TRIANGLE) != 0;
+  int triangle[RACE_MAX_KARTS] = {0}, square[RACE_MAX_KARTS] = {0};
+  for (int p = 0; p < lineup.players; p++) {
+    triangle[p] = (pads[lineup.pad[p]].pressed & INPUT_TRIANGLE) != 0;
+    square[p] = (pads[lineup.pad[p]].pressed & INPUT_SQUARE) != 0;
+  }
   track = lineup_next_track(track, TRACKS, lineup.players, ready, triangle);
+  ticker_lock();
+  kart_sound_select(&sound, track);
+  kart_sound_music(&sound, kart_sound_press(sound.music_on, lineup.players, square));
+  ticker_unlock();
   int all = lineup.players > 0;
   for (int p = 0; p < lineup.players; p++) {
     const struct input_player *pl = &pads[lineup.pad[p]];
@@ -853,11 +847,24 @@ static void counter_text(char *out, size_t size, u64 ticks, u64 freq, u32 n) {
 #ifdef KART_REPLAY
 static float sim_port[SIM_BLOCKS * 2 * 256];
 static struct audio_ring sim_ring;
+#ifndef KART_RIVALS_TEST
+static uint64_t sound_hash = RACE_HASH_START; /* FNV-1a, as race_hash, over the floats' bits */
+#endif
 
 static void sim_pump(uint32_t frame) {
   unsigned due[AUDIO_RING_MAX_BLOCKS];
   const unsigned n = audio_ring_due(&sim_ring, (unsigned)((frame * SIM_ADVANCE) % SIM_BLOCKS), due);
-  for (unsigned i = 0; i < n; i++) mixer_render(&mixer, sim_port + (size_t)due[i] * 2 * 256, 256);
+  for (unsigned i = 0; i < n; i++) {
+    float *const block = sim_port + (size_t)due[i] * 2 * 256;
+    mixer_render(&mixer, block, 256);
+#ifndef KART_RIVALS_TEST
+    for (int k = 0; k < 2 * 256; k++) {
+      uint32_t v;
+      memcpy(&v, &block[k], 4);
+      sound_hash = (sound_hash ^ v) * 0x100000001b3ull;
+    }
+#endif
+  }
 }
 #endif
 
@@ -879,15 +886,6 @@ static void rivals_test_start(int n, struct bots *test_players) {
 #elif !defined(KART_PADS)
 static const int four_pads[LINEUP_PADS] = {1, 1, 1, 1};
 #endif
-
-static void make_sounds(void) {
-  synth_blip(beep_sound, BEEP_SAMPLES, RATE, 660, 660);
-  synth_blip(go_sound, GO_SAMPLES, RATE, 1320, 1320);
-  synth_blip(lap_sound, LAP_SAMPLES, RATE, 990, 1480);
-  synth_blip(finish_low, FINISH_SAMPLES, RATE, 523, 523);
-  synth_blip(finish_high, FINISH_SAMPLES, RATE, 659, 659);
-  mixer_init(&mixer);
-}
 
 int main(void) {
   uint32_t frames = 0;
@@ -917,13 +915,15 @@ int main(void) {
 #endif
   /* Player p starts on driver p (the default pack's four karts in 017's colours). */
   for (int p = 0; p < RACE_MAX_KARTS; p++) lineup.choice[p] = p % packs_driver_count;
-  make_sounds();
+  mixer_init(&mixer);
+  kart_sound_init(&sound, &mixer);
 #ifdef KART_REPLAY
   audio_ring_init(&sim_ring, SIM_BLOCKS, SIM_LEAD);
   printf("kart: audio simulated\n");
 #elif !defined(KART_PACKS_TEST)
   const int audio = audio_open(&mixer) == 0;
   if (audio) printf("kart: audio port open\n");
+  const int threaded = audio && ticker_start(audio_pump, PUMP_US) == 0; /* else each frame pumps */
 #endif
   fflush(stdout);
   const int pad_rc = pad_init();
@@ -1019,7 +1019,12 @@ int main(void) {
         if ((pads[p].pressed & INPUT_START) && !(pads[p].held & INPUT_SELECT)) start_pressed = 1;
       if (start_pressed) {
         if (race.state == RACE_OVER || lineup_all_finished(&race, lineup.players)) begin_select();
-        else paused = !paused;
+        else {
+          paused = !paused;
+          ticker_lock();
+          kart_sound_pause(&sound, paused);
+          ticker_unlock();
+        }
       }
     }
     /* A pad that drops during the countdown changes nothing until the next race; pads that connect after GO wait for
@@ -1040,7 +1045,7 @@ int main(void) {
       }
     }
     const int alpha = paused || race.state == RACE_OVER ? 1000 : fixedstep_alpha(&step);
-    audio_pump();
+    if (!threaded) audio_pump();
 #endif
 
     counter_text(counter, sizeof counter, recent_sum, freq, recent_count);
@@ -1090,6 +1095,7 @@ int main(void) {
       printf("kart: %s after %d ticks\n", race.tick == KART_REPLAY1_TICKS ? "replay ended" : "replay ended early",
              (int)race.tick);
       printf("kart: sounds finished %u\n", (unsigned)mixer.finished);
+      printf("kart: sound hash %016" PRIx64 "\n", sound_hash);
       break;
     }
 #endif
@@ -1101,6 +1107,7 @@ int main(void) {
   printf("kart: done after %u frames\n", (unsigned)frames);
   video_finish();
 #if !defined(KART_REPLAY) && !defined(KART_PACKS_TEST)
+  ticker_stop();
   audio_close();
 #endif
   sysUtilUnregisterCallback(0);

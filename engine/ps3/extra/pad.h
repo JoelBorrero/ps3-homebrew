@@ -1,6 +1,7 @@
-/* The PS3 pad back end (PS3 only; engine/ps3/extra is compiled only by apps that list it, today apps/input): reads
- * pads 0 to 3 through PSL1GHT's io library (-lio) into engine/include/engine/input.h's players. The folder is not
- * named io/, so this file never shadows PSL1GHT's own <io/pad.h> in apps that have engine/ps3 in their include path.
+/* The PS3 pad back end (PS3 only; engine/ps3/extra is compiled only by apps that list it, today apps/input and
+ * apps/kart): reads pads 0 to 3 through PSL1GHT's io library (-lio) into engine/include/engine/input.h's players.
+ * The folder is not named io/, so this file never shadows PSL1GHT's own <io/pad.h> in apps that have engine/ps3 in
+ * their include path.
  * Byte order: the pad data is PPU memory written by the system, read through PSL1GHT's named fields. */
 #ifndef ENGINE_PS3_EXTRA_PAD_H
 #define ENGINE_PS3_EXTRA_PAD_H
