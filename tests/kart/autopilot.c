@@ -55,7 +55,7 @@ static struct kart_input decide(const struct race *r, int i) {
 int main(void) {
   static struct track track;
   static struct race race;
-  if (track_init(&track) != 0) {
+  if (track_init(&track, TRACK_HAYFIELD) != 0) {
     fprintf(stderr, "autopilot: track_init failed\n");
     return 1;
   }

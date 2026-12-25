@@ -16,13 +16,27 @@
 #define Z_NEAR 0.5f
 #define Z_FAR 500.0f
 
-const float scene_layer_colors[SCENE_LAYERS][4] = {
-    {0.30f, 0.58f, 0.24f, 1.0f}, /* grass */
-    {0.36f, 0.36f, 0.39f, 1.0f}, /* asphalt */
-    {0.86f, 0.16f, 0.12f, 1.0f}, /* kerb red */
-    {0.95f, 0.95f, 0.95f, 1.0f}, /* kerb white */
-    {0.98f, 0.98f, 0.98f, 1.0f}, /* finish white */
-    {0.06f, 0.06f, 0.07f, 1.0f}, /* finish black */
+const uint32_t scene_sky[TRACKS] = {0xff7aa8d8u, 0xff3f2c68u};
+
+const float scene_layer_colors[TRACKS][SCENE_LAYERS][4] = {
+    /* HAYFIELD */
+    {
+        {0.30f, 0.58f, 0.24f, 1.0f}, /* grass */
+        {0.36f, 0.36f, 0.39f, 1.0f}, /* asphalt */
+        {0.86f, 0.16f, 0.12f, 1.0f}, /* kerb red */
+        {0.95f, 0.95f, 0.95f, 1.0f}, /* kerb white */
+        {0.98f, 0.98f, 0.98f, 1.0f}, /* finish white */
+        {0.06f, 0.06f, 0.07f, 1.0f}, /* finish black */
+    },
+    /* COPPER QUARRY, at dusk */
+    {
+        {0.66f, 0.40f, 0.24f, 1.0f}, /* sand */
+        {0.33f, 0.31f, 0.36f, 1.0f}, /* asphalt: light enough for the karts' dark tyres */
+        {0.10f, 0.55f, 0.58f, 1.0f}, /* kerb teal, in the red's place */
+        {0.96f, 0.88f, 0.72f, 1.0f}, /* kerb cream, in the white's place */
+        {0.98f, 0.98f, 0.98f, 1.0f}, /* finish white */
+        {0.06f, 0.06f, 0.07f, 1.0f}, /* finish black */
+    },
 };
 
 static float q(int32_t v) {
@@ -119,7 +133,8 @@ int scene_build_track(const struct track *t, scene_vertex *out, int max, scene_r
   }
   ranges[SCENE_ASPHALT].count = n - ranges[SCENE_ASPHALT].first;
 
-  /* Kerbs: stripes about KERB_STRIPE long inside both edges, red and white in turn all the way round. */
+  /* Kerbs: stripes about KERB_STRIPE long inside both edges, red and white (each track has its own two colours) in turn
+   * all the way round. */
   for (int colour = 0; colour < 2; colour++) {
     const int layer = colour == 0 ? SCENE_KERB_RED : SCENE_KERB_WHITE;
     ranges[layer].first = n;
@@ -165,6 +180,17 @@ int scene_build_track(const struct track *t, scene_vertex *out, int max, scene_r
     ranges[layer].count = n - ranges[layer].first;
   }
   return n;
+}
+
+void scene_map_dot(const struct track *t, int i, int n, int size, int *x, int *y) {
+  /* The world rectangle without its margin is the points' bounds. */
+  const float w = q(t->max_x) - q(t->min_x) - 2.0f * (float)TRACK_WORLD_MARGIN;
+  const float h = q(t->max_z) - q(t->min_z) - 2.0f * (float)TRACK_WORLD_MARGIN;
+  const float middle = 0.5f * (float)(size - 1), scale = (float)(size - 1) / (w > h ? w : h);
+  int32_t dot_x, dot_z;
+  track_point_at(t, (int32_t)((int64_t)t->length * i / n), 0, &dot_x, &dot_z);
+  *x = (int)(middle + (q(dot_x) - 0.5f * (q(t->min_x) + q(t->max_x))) * scale + 0.5f);
+  *y = (int)(middle + (q(dot_z) - 0.5f * (q(t->min_z) + q(t->max_z))) * scale + 0.5f);
 }
 
 mat4 scene_kart_model(float x, float z, float heading) {

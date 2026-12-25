@@ -34,7 +34,7 @@ int main(void) {
   struct replay player;
   const int32_t count = (int32_t)(sizeof replay1 / sizeof replay1[0]);
 
-  check(track_init(&track) == 0, "track_init");
+  check(track_init(&track, TRACK_HAYFIELD) == 0, "track_init");
   check(race_init(&race, &track, 4) == 0, "race_init with 4 karts");
   check(count == KART_REPLAY1_EVENTS, "replay1 has KART_REPLAY1_EVENTS events");
   replay_start(&player, replay1, count);

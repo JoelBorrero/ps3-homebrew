@@ -1,19 +1,34 @@
-/* The race track; see ../include/kart/track.h. Portable C11, integers only (Q16.16, products in int64_t).
+/* The race tracks; see ../include/kart/track.h. Portable C11, integers only (Q16.16, products in int64_t).
  * Byte order: plain integers in the machine's own order. */
 #include "../include/kart/track.h"
 
 #include "../include/kart/fixed.h"
 
-/* The centre line, in units, written for this project. Travel is from point 0 towards point 1 along the long
- * straight (+x), then left around the loop. */
-const int16_t track_points[TRACK_POINTS][2] = {
-    {0, 0},       {30, 0},      {60, 0},      {90, 0},     /* the long straight, finish line at point 0 */
-    {116, -6},    {132, -24},   {136, -48},                /* the first sweeping left */
-    {122, -66},   {126, -88},                              /* the S-bend */
-    {142, -104},  {140, -128},  {122, -142},  {100, -138}, /* the hairpin */
-    {92, -118},   {86, -96},    {64, -86},                 /* the second S */
-    {40, -92},    {18, -108},   {-6, -112},   {-30, -102}, /* the back sweep */
-    {-48, -84},   {-60, -60},   {-56, -24},   {-30, 0},    /* the long left back onto the straight */
+const char *const track_names[TRACKS] = {"HAYFIELD", "COPPER QUARRY"};
+
+/* The centre lines, in units, written for this project. Travel is from point 0 towards point 1 along a straight (+x).
+ * */
+const int16_t track_points[TRACKS][TRACK_POINTS][2] = {
+    /* HAYFIELD: left around the loop. */
+    {
+        {0, 0},       {30, 0},      {60, 0},      {90, 0},     /* the long straight, finish line at point 0 */
+        {116, -6},    {132, -24},   {136, -48},                /* the first sweeping left */
+        {122, -66},   {126, -88},                              /* the S-bend */
+        {142, -104},  {140, -128},  {122, -142},  {100, -138}, /* the hairpin */
+        {92, -118},   {86, -96},    {64, -86},                 /* the second S */
+        {40, -92},    {18, -108},   {-6, -112},   {-30, -102}, /* the back sweep */
+        {-48, -84},   {-60, -60},   {-56, -24},   {-30, 0},    /* the long left back onto the straight */
+    },
+    /* COPPER QUARRY: right around the loop. */
+    {
+        {0, 0},       {36, 0},      {72, 0},                   /* the straight, finish line at point 0 */
+        {104, 5},     {132, 21},    {152, 47},    {158, 79},   /* the long fast right */
+        {148, 110},   {124, 133},   {94, 142},
+        {60, 142},    {51, 126},    {62, 107},    {53, 92},    /* the first tight part: right, then left */
+        {26, 91},     {-4, 95},     {-34, 106},   {-65, 104},  /* the fast sweep */
+        {-94, 90},    {-96, 71},    {-112, 63},   {-115, 25},  /* the second tight part: right, left, right */
+        {-92, 8},     {-46, 0},                                /* fast back onto the straight */
+    },
 };
 
 uint32_t kart_isqrt(uint64_t v) {
@@ -68,11 +83,12 @@ int64_t track_segment_gap2(const struct track *t, int i, int j) {
   return best;
 }
 
-int track_init(struct track *t) {
+int track_init(struct track *t, int which) {
+  if (which < 0 || which >= TRACKS) return -1;
   int32_t cum = 0;
   for (int i = 0; i < TRACK_POINTS; i++) {
-    t->px[i] = KART_Q(track_points[i][0]);
-    t->pz[i] = KART_Q(track_points[i][1]);
+    t->px[i] = KART_Q(track_points[which][i][0]);
+    t->pz[i] = KART_Q(track_points[which][i][1]);
   }
   t->min_x = t->max_x = t->px[0];
   t->min_z = t->max_z = t->pz[0];

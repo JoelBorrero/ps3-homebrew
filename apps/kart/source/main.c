@@ -1,5 +1,5 @@
 /* Kart Racer v0.1: the project's own kart race for 1 to 4 players in split-screen, always with 4 karts: the computer
- * drives those without a player (game/kart/src/bot.c), at a level chosen in the select. One original track, 3 laps, a
+ * drives those without a player (game/kart/src/bot.c), at a level chosen in the select. Two original tracks, 3 laps, a
  * countdown, a race timer and positions. The race is game/kart (portable integer C, the same code the host tests
  * and the big-endian lane run); this file reads the pads, runs the race in a 60 Hz fixed step (engine/src/fixedstep.c,
  * at most 5 ticks a frame), plays sounds (engine/src/mixer.c through engine/ps3/extra/audio.c) and draws one view per
@@ -8,9 +8,9 @@
  * from packs (018, packs.c: the built-in default pack and the packs installed under /dev_hdd0/game/KPAK*), drawn
  * with Kart Racer's own textured lit shader (shaders/kartlit); the HUD shows each driver's portrait and name.
  * Driver select (before each race): one panel per player; left and right change driver across all packs, Cross
- * confirms, Circle un-confirms; up and down change the rivals' level, one for all; the countdown starts when every
- * player has confirmed. Players keep their last choice for the next select; a pad that connects during the select joins
- * with the first driver. Packs only change looks.
+ * confirms, Circle un-confirms; up and down change the rivals' level and Triangle the track, one for all; the
+ * countdown starts when every player has confirmed. Players keep their last choice for the next select; a pad that
+ * connects during the select joins with the first driver. Packs only change looks.
  * Players (game/kart/src/lineup.c): every pad connected at the select is a player, in pad order; pads that connect
  * during the countdown join after them, each taking over a rival's kart (a dropped pad changes nothing until the next
  * race); with none, pad 1 stands in for player 1 until a pad connects. Controls: Cross throttle, Square brake and
@@ -19,8 +19,8 @@
  * TTY: kart: start; kart: pack <folder> skipped: <rule> for each pack folder that fails; kart: packs <n> and kart:
  * pack <i> <folder>: <name>: <drivers>; kart: audio port open (or the audio error line); kart: player <p> drives
  * <driver> (<pack>), kart: players <n> and kart: rivals <n> <level> seed <s> at each race start (the first two again
- * when a pad joins); kart: go; kart: player <p> lap <n>; kart: player <p> finished <place> <m:ss.cc>; kart: rival <kart>
- * finished <place> <m:ss.cc>; kart: race over; kart: frame <n> every 60 frames; every 120
+ * when a pad joins), after kart: track <name>; kart: go; kart: player <p> lap <n>; kart: player <p> finished <place>
+ * <m:ss.cc>; kart: rival <kart> finished <place> <m:ss.cc>; kart: race over; kart: frame <n> every 60 frames; every 120
  * frames kart: frame time avg <us> us over 120 frames, dropped <d>; kart: dropped <d> and kart: done after <n> frames
  * at exit.
  * KART_REPLAY=1 (the emulator lane's test build) plays the committed replay tests/kart/replay1.h with 4 players
@@ -29,10 +29,11 @@
  * Input and Sound's test build does, prints no timing lines (the frame time shows on screen only), and at the race's
  * end prints kart: hash <16 hex digits> (race_hash, the same as tests/kart/replay1_hash.h) and exits. It skips the
  * select, uses the default pack's drivers 1 to 4, and neither scans for packs nor prints pack lines.
- * KART_RIVALS_TEST=1, together with KART_REPLAY=1 (the emulator lane's rivals test), runs three races in place of the
+ * KART_RIVALS_TEST=1, together with KART_REPLAY=1 (the emulator lane's rivals test), runs four races in place of the
  * replay, with 1, 2 and 3 players against easy, normal and hard rivals, at 48 ticks a frame, and prints each race's
- * hash. The players' inputs are made as pads would make them, before tick, by a second struct bots with another seed;
- * the second player joins during the countdown. The hashes are those of tests/host/kart_bot_test.c.
+ * hash; the fourth is the second one again on the second track. The players' inputs are made as pads would make them,
+ * before tick, by a second struct bots with another seed; the second player of races 2 and 4 joins during the
+ * countdown. The hashes are those of tests/host/kart_bot_test.c and kart_bot_track2_test.c.
  * KART_PACKS_TEST=1 (the emulator lane's packs test) makes its own pack folders under /dev_hdd0/game (packs.h),
  * scans and prints them, draws the select screen with 4 players, confirms the first driver for each, draws a few
  * race frames without running the race, removes its folders and exits; it opens no audio port.
@@ -80,7 +81,8 @@
 
 #ifdef KART_RIVALS_TEST
 #define KART_REPLAY_TICKS_PER_FRAME 48
-#define RIVALS_TEST_RACES 3
+#define RIVALS_TEST_RACES 4
+#define RIVALS_TEST_TRACK2 4 /* this race is race 2 again, on the second track */
 #define RIVALS_TEST_PLAYERS_SEED 1000 /* as in tests/host/kart_bot_test.c */
 #elif defined(KART_REPLAY)
 #include "replay1_hash.h" /* tests/kart, on the include path */
@@ -115,6 +117,9 @@ static const struct replay_event replay1[] = {
 #define GO_SHOWN_TICKS 60 /* "GO" stays on screen this long after the countdown */
 #define HUD_PORTRAIT 64
 #define SELECT_PORTRAIT 128
+#define SELECT_HEIGHT 340 /* a panel of the select; in a lower view it has no map */
+#define MAP_SIZE 112      /* the small map of the track, beside the portrait */
+#define MAP_DOTS 72
 #define SELECT_BACKGROUND 0xff1c2030u
 #define STICK_EDGE 600 /* stick travel (of 1000) that counts as a left or right press in the select */
 #define PACK_VERTEX_STRIDE 32 /* .pmsh: position 3, normal 3, UV 2 floats */
@@ -165,11 +170,12 @@ static u8 texture_unit, kart_texture_unit;
 static texture_info font_texture;
 static text_buffer texts[TEXT_BUFFERS];
 static f32 screen_uniform[4];
-static lit_buffer track_buffer;
-static scene_range ranges[SCENE_LAYERS];
+static lit_buffer track_buffers[TRACKS]; /* every track, built once at the start */
+static scene_range ranges[TRACKS][SCENE_LAYERS];
 static float light[4];
 
-static struct track track;
+static struct track tracks[TRACKS];
+static int track = TRACK_HAYFIELD; /* one for all players; kept between races, changed only in the select */
 static struct race race;
 static struct kart prev_karts[RACE_MAX_KARTS]; /* the karts before the last tick, for interpolation */
 static struct input_player pads[INPUT_PLAYERS];
@@ -246,7 +252,7 @@ static int lit_alloc(lit_buffer *b, int count, const char *what) {
   return 0;
 }
 
-/* Programs, uniforms, the track and kart meshes, the font and the text buffers, all once. */
+/* Programs, uniforms, the tracks, the font and the text buffers, all once. */
 static int screen_init(void) {
   if (programs_load(&lit, lit_vpo, lit_fpo, "lit") != 0 || programs_load(&sprite, sprite_vpo, sprite_fpo, "sprite") != 0 ||
       programs_load(&kartlit, kartlit_vpo, kartlit_fpo, "kartlit") != 0)
@@ -259,10 +265,12 @@ static int screen_init(void) {
       (kart_light_param = uniform(kartlit.vertex, "light")) == NULL)
     return -1;
 
-  if (lit_alloc(&track_buffer, SCENE_TRACK_VERTICES, "track") != 0) return -1;
-  if (scene_build_track(&track, track_buffer.vertices, SCENE_TRACK_VERTICES, ranges) < 0) {
-    printf("kart: error the track does not fit its vertex buffer\n");
-    return -1;
+  for (int i = 0; i < TRACKS; i++) {
+    if (lit_alloc(&track_buffers[i], SCENE_TRACK_VERTICES, "track") != 0) return -1;
+    if (scene_build_track(&tracks[i], track_buffers[i].vertices, SCENE_TRACK_VERTICES, ranges[i]) < 0) {
+      printf("kart: error the track does not fit its vertex buffer\n");
+      return -1;
+    }
   }
   scene_light(light);
 
@@ -554,7 +562,7 @@ static void draw_frame(const char *counter, int buffer, int alpha) {
   const mat4 identity = mat4_identity();
 
   video_begin_frame();
-  video_clear_screen(SCENE_SKY);
+  video_clear_screen(scene_sky[track]);
   video_clear_depth();
 
   for (int p = 0; p < lineup.players; p++) {
@@ -567,13 +575,14 @@ static void draw_frame(const char *counter, int buffer, int alpha) {
     rsxSetVertexProgramParameter(context, lit.vertex, light_param, light);
     rsxSetDepthTestEnable(context, GCM_FALSE);
     rsxSetDepthWriteEnable(context, GCM_FALSE);
-    bind_lit(context, &track_buffer);
+    bind_lit(context, &track_buffers[track]);
     rsxSetVertexProgramParameter(context, lit.vertex, mvp_param, view_proj.m);
     rsxSetVertexProgramParameter(context, lit.vertex, model_param, identity.m);
     for (int l = 0; l < SCENE_LAYERS; l++) {
-      if (ranges[l].count == 0) continue;
-      rsxSetVertexProgramParameter(context, lit.vertex, color_param, scene_layer_colors[l]);
-      rsxDrawVertexArray(context, GCM_TYPE_TRIANGLES, (u32)ranges[l].first, (u32)ranges[l].count);
+      const scene_range *layer = &ranges[track][l];
+      if (layer->count == 0) continue;
+      rsxSetVertexProgramParameter(context, lit.vertex, color_param, scene_layer_colors[track][l]);
+      rsxDrawVertexArray(context, GCM_TYPE_TRIANGLES, (u32)layer->first, (u32)layer->count);
     }
 
     /* The karts, with depth: each driver's mesh and texture. */
@@ -596,8 +605,9 @@ static void draw_frame(const char *counter, int buffer, int alpha) {
 
 #ifndef KART_REPLAY
 /* The driver select: one panel per player, in its view, with the portrait, "< name >" in the driver's colour, the
- * pack's name, the driver's number of all, whether the player has confirmed, and the rivals' level when there
- * are any. */
+ * pack's name, the driver's number of all, whether the player has confirmed, the track with a small map, and the
+ * rivals' level when there are any. In a view lower than a panel there is no map, and the track's name takes the pack's
+ * line, the last one that fits. */
 static void layout_select(text_buffer *t, const char *counter) {
   const int players = lineup.players;
   char line[64];
@@ -605,7 +615,7 @@ static void layout_select(text_buffer *t, const char *counter) {
   int px[PORTRAITS], py[PORTRAITS], top[PORTRAITS];
   for (int p = 0; p < players; p++) {
     const viewport_rect *r = &rects[p];
-    top[p] = r->y + (r->h > 340 ? (r->h - 340) / 2 : 4);
+    top[p] = r->y + (r->h > SELECT_HEIGHT ? (r->h - SELECT_HEIGHT) / 2 : 4);
     tex[p] = &packs_drivers[lineup.choice[p]].portrait;
     px[p] = r->x + r->w / 2 - SELECT_PORTRAIT / 2;
     py[p] = top[p] + 40;
@@ -614,19 +624,28 @@ static void layout_select(text_buffer *t, const char *counter) {
   for (int p = 0; p < players; p++) {
     const viewport_rect *r = &rects[p];
     const struct kart_driver *d = &packs_drivers[lineup.choice[p]];
-    const int cx = r->x + r->w / 2, y = top[p];
+    const int cx = r->x + r->w / 2, y = top[p], low = r->h < SELECT_HEIGHT;
     snprintf(line, sizeof line, "PLAYER %d", p + 1);
     add_centred(t, line, cx, y, 3, white);
     snprintf(line, sizeof line, "< %s >", d->name);
     add_centred(t, line, cx, y + 40 + SELECT_PORTRAIT + 12, 3, d->color);
-    add_centred(t, packs_list[d->pack].name, cx, y + 40 + SELECT_PORTRAIT + 48, 2, white);
+    if (!low) add_centred(t, packs_list[d->pack].name, cx, y + 40 + SELECT_PORTRAIT + 48, 2, white);
     snprintf(line, sizeof line, "DRIVER %d/%d", lineup.choice[p] + 1, packs_driver_count);
     add_centred(t, line, cx, y + 40 + SELECT_PORTRAIT + 72, 2, white);
     if (ready[p]) add_centred(t, "READY  CIRCLE: CHANGE", cx, y + 40 + SELECT_PORTRAIT + 108, 2, yellow);
     else add_centred(t, "CROSS: READY", cx, y + 40 + SELECT_PORTRAIT + 108, 2, white);
+    /* Without the colon the longest name still fits a quadrant at 720x480. */
+    snprintf(line, sizeof line, "%s%s", ready[p] ? "" : low ? "TRIANGLE " : "TRIANGLE: ", track_names[track]);
+    add_centred(t, line, cx, y + 40 + SELECT_PORTRAIT + (low ? 48 : 132), 2, white);
     if (players < RACE_MAX_KARTS) {
       snprintf(line, sizeof line, "%sRIVALS %s", ready[p] ? "" : "UP DOWN: ", level_names[level]);
-      add_centred(t, line, cx, y + 40 + SELECT_PORTRAIT + 132, 2, white);
+      add_centred(t, line, cx, y + 40 + SELECT_PORTRAIT + 156, 2, white);
+    }
+    for (int i = 0; i < MAP_DOTS && !low; i++) {
+      int x, z;
+      scene_map_dot(&tracks[track], i, MAP_DOTS, MAP_SIZE, &x, &z);
+      /* The font's full stop is a dot of 2 pixels, 3 across and 5 down in its cell. */
+      add_text(t, ".", cx + SELECT_PORTRAIT / 2 + 40 + x - 3, y + 48 + z - 5, 1, i == 0 ? yellow : white);
     }
   }
   add_text(t, counter, video_width() - 13 * 16 - 12, video_height() - 28, 2, white);
@@ -700,6 +719,10 @@ static void tick(const struct kart_input players_inputs[RACE_MAX_KARTS]) {
   race_events();
 }
 
+#if defined(KART_PADS) || defined(KART_RIVALS_TEST)
+static void print_track(void) { printf("kart: track %s\n", track_names[track]); }
+#endif
+
 /* The TTY's lines about players from first on. The replay build does not print drivers. */
 static void print_players(int first) {
   printf("kart: players %d\n", lineup.players);
@@ -711,15 +734,18 @@ static void print_players(int first) {
 #endif
 }
 
-/* A new race of 4 karts for the players in lineup, whose pads and choices stay as they are. seed makes the rivals'
- * race another one each time. */
+/* A new race of 4 karts on the chosen track for the players in lineup, whose pads and choices stay as they are. seed
+ * makes the rivals' race another one each time. */
 static void start_race(uint32_t seed) {
   lineup_start(&lineup, packs_driver_count);
-  race_init(&race, &track, RACE_MAX_KARTS);
-  bots_init(&rivals, &track, level, seed);
+  race_init(&race, &tracks[track], RACE_MAX_KARTS);
+  bots_init(&rivals, &tracks[track], level, seed);
   memcpy(prev_karts, race.karts, sizeof prev_karts);
   set_layout(lineup.players);
   paused = 0;
+#ifdef KART_PADS
+  print_track();
+#endif
   print_players(0);
   if (lineup.players < RACE_MAX_KARTS)
     printf("kart: rivals %d %s seed %u\n", RACE_MAX_KARTS - lineup.players, level_names[level], (unsigned)seed);
@@ -780,9 +806,9 @@ static int direction_press(int i) {
 }
 
 /* One frame of the select: pads that connect join with the first driver (as during the countdown, no player moves
- * to another pad or view); left and right change the driver across all packs, up and down the rivals' level, Cross
- * confirms, Circle un-confirms. A player who has confirmed changes neither. Returns 1 when every player has
- * confirmed. */
+ * to another pad or view); left and right change the driver across all packs, up and down the rivals' level, Triangle
+ * the track, Cross confirms, Circle un-confirms. A player who has confirmed changes none of them. Returns 1 when every
+ * player has confirmed. */
 static int select_step(void) {
   int connected[LINEUP_PADS];
   connected_pads(connected);
@@ -791,6 +817,9 @@ static int select_step(void) {
     for (int p = before; p < lineup.players; p++) ready[p] = 0;
     set_layout(lineup.players);
   }
+  int triangle[RACE_MAX_KARTS] = {0};
+  for (int p = 0; p < lineup.players; p++) triangle[p] = (pads[lineup.pad[p]].pressed & INPUT_TRIANGLE) != 0;
+  track = lineup_next_track(track, TRACKS, lineup.players, ready, triangle);
   int all = lineup.players > 0;
   for (int p = 0; p < lineup.players; p++) {
     const struct input_player *pl = &pads[lineup.pad[p]];
@@ -833,12 +862,18 @@ static void sim_pump(uint32_t frame) {
 #endif
 
 #ifdef KART_RIVALS_TEST
-/* Test race n, 1 to 3: n players against level n - 1. The second player of race 2 joins during the countdown. */
+/* Test race n, 1 to 3: n players against level n - 1, on the first track. Race 4 is race 2 again on the second track.
+ * The second player of races 2 and 4 joins during the countdown. */
 static void rivals_test_start(int n, struct bots *test_players) {
+  track = n == RIVALS_TEST_TRACK2 ? TRACK_COPPER_QUARRY : TRACK_HAYFIELD;
+  if (n == RIVALS_TEST_TRACK2) {
+    n = 2;
+    print_track(); /* only here: the lines of the first three races are those of 047 */
+  }
   const int start[LINEUP_PADS] = {1, n >= 3, n >= 3, 0};
   lineup_begin(&lineup, start);
   level = n - 1;
-  bots_init(test_players, &track, BOTS_NORMAL, RIVALS_TEST_PLAYERS_SEED + (uint32_t)n);
+  bots_init(test_players, &tracks[track], BOTS_NORMAL, RIVALS_TEST_PLAYERS_SEED + (uint32_t)n);
   start_race((uint32_t)n);
 }
 #elif !defined(KART_PADS)
@@ -859,7 +894,8 @@ int main(void) {
 
   printf("kart: start\n");
   fflush(stdout);
-  if (track_init(&track) != 0) {
+  for (int i = 0; i < TRACKS; i++) {
+    if (track_init(&tracks[i], i) == 0) continue;
     printf("kart: error the track's segments are too close\n");
     fflush(stdout);
     sysProcessExit(1);
@@ -937,7 +973,7 @@ int main(void) {
     if (quit) break;
 
 #ifdef KART_RIVALS_TEST
-    if (test_race == 2 && race.state == RACE_COUNTDOWN && race.tick > 0) {
+    if ((test_race == 2 || test_race == RIVALS_TEST_TRACK2) && race.state == RACE_COUNTDOWN && race.tick > 0) {
       const int two[LINEUP_PADS] = {1, 1, 0, 0};
       join_race(two);
     }
