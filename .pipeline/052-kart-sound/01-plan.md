@@ -1,7 +1,7 @@
 ---
 status: approved
 ticket: 052
-base_sha: 25157edb8435df9b0175a3c6c8675346c099cd4d
+base_sha: 480e8e75189d97740b603fb0bba7a87fdc805aac
 lanes: host, big-endian, ps3-emulator
 round: 1
 ---
