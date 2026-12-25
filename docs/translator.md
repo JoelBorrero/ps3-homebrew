@@ -756,7 +756,8 @@ its bits 32 to 62. The constant, the shift and the start value were read in the 
 not on the wrapper list, `recomp.py` translates that function too, from the program's own ELF, and whatever it branches to in
 `libm.a`. The linker map gives the sections. So there is no list of names: `sqrtf`, `powf`, `atan2` and the rest work, and give
 the bits a Switch gives, on every host. A wrapper wins over newlib's code: `sin`, `sinf` and `cosf` stay 040's. If anything
-was added, all of `libm.a`'s read-only data stays in the generated C (12 kB at most). glibc programs (`--map`) stop as before.
+was added, all of `libm.a`'s read-only data stays in the generated C (12 kB at most). So
+does the code of the `libm.a` functions that are linked but not translated, as data that nothing reads. glibc programs (`--map`) stop as before.
 
 **Direct calls.** A `BL` to such a function calls its chunk at once and does not go through `rt_run`. If PC is not the return
 address afterwards (the function went on in another chunk), the caller returns to `rt_run`, which goes on from PC. In PowerPC
@@ -2518,7 +2519,8 @@ little-endian. SDL's streams have none.
 - `fclose`: 0, or -1 when the save failed; the file is closed all the same. `fclose(NULL)` gives 0.
 - `fflush`: 0, or -1 when a save failed; the next `fflush` or `fclose` tries again.
 - `remove`: 0, or -1 when there is no such file.
-- `errno` is 2 (`ENOENT`) after an `fopen` to read finds no file (051). Nothing else here sets it.
+- `errno` is 2 (`ENOENT`) after an `fopen` to read finds no file (051). `SDL_RWFromFile` and the SDL calls that open a file through
+  it set it too. Nothing else here does.
 
 **A failed save is normal**: a full disk, a folder that cannot be written. The calls say so, the file is as it was, and the
 program goes on. At the program's end nobody hears of it but the TTY.
@@ -2828,6 +2830,8 @@ program, its own code included. How much the system takes on a real PS3 is not m
 - `tests/{host,big-endian}/heap_test.c` (ticket 044): random `malloc`, `calloc`, `realloc` and `free` against a model, with walks over the whole
   heap that read the headers' bytes one by one; exact fits; how many headers a search reads; the lock, counted; and what stops.
   `tests/ps3-emulator/heap_budget` (044): see "Memory on the PS3 (044)".
+- `tests/host/xlat_refused` (ticket 051) changes each fixed bit of each form of "SIMD forms (051)", one at a time, and prints which of these
+  neighbours the translator takes; it must refuse the others. The ones it takes were compared with objdump. It needs no cross tools.
 - `tests/host/xlat_entry` (ticket 028) checks the entry points with a program `gen.py` writes in Python; see "Entry
   points (028)". It is not made by `regenerate.sh` and needs no cross tools.
 - The host and big-endian lanes build and run the `xlat_*` tests, so the translation runs on a little-endian and a

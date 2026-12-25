@@ -104,8 +104,14 @@ static void check_assert(void)
 
 static uint64_t span(const char *s, const char *reject) { return call(rt_c_strcspn, text(ONE, s), text(TWO, reject)); }
 
+static void span_bad_string(void) { call(rt_c_strcspn, NOWHERE, text(TWO, "a")); }
+static void span_bad_reject(void) { call(rt_c_strcspn, text(ONE, "a"), NOWHERE); }
+
 static void check_strcspn(void)
 {
+  static const char bad[] = "recomp: bad guest address 0x500 at 0x10000\n";
+  expect(stops(span_bad_string, bad), "strcspn: a bad string stops");
+  expect(stops(span_bad_reject, bad), "strcspn: a bad second string stops");
   expect(span("", "abc") == 0, "strcspn: an empty string");
   expect(span("hello", "") == 5, "strcspn: nothing to look for");
   expect(span("", "") == 0, "strcspn: both empty");

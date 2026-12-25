@@ -6,6 +6,7 @@ SCOPE=(translator/recomp.py translator/runtime/libc.c translator/runtime/files.c
   tests/translator/src/simd4.S tests/translator/fpgen.py tests/translator/regenerate.sh
   tests/translator/generated/simd4.c tests/translator/expected/simd4.txt
   'tests/host/xlat_simd4*' 'tests/big-endian/xlat_simd4*' 'tests/host/nx_libc_test*' 'tests/big-endian/nx_libc_test*'
+  'tests/host/xlat_refused*'
   'tests/switch/maths/*' 'tests/switch-host/xlat_maths*' 'tests/switch-ps3-emulator/maths_frames*'
   docs/translator.md docs/third-party.md)
 REMOVED_TESTS=()
@@ -108,8 +109,8 @@ ticket_after() {
   export -f job job_same job_maths job_forms job_cost job_note switch_program build run
   {
     printf 'maths ppc64\nmaths x86-64\nforms 1\nforms 2\nforms 3\ncost sqrtf\nnote expf\n'
-    # Every program of the lane that the base has.
-    for name in nxhello breakout breakout_count sdlaudio sdlcolours sdlfiles sdlinput sdlrender sdlsave sdlsurface sdlview \
+    # Every program of the lane that the base has; breakout_count is breakout.
+    for name in nxhello breakout sdlaudio sdlcolours sdlfiles sdlinput sdlrender sdlsave sdlsurface sdlview \
       sdlwindow starfall starfall_boss; do echo "same xlat_$name"; done
   } > "$work/jobs"
   WORK=$work PYTHONDONTWRITEBYTECODE=1 xargs -P "${JOBS:-6}" -L 1 bash -c 'job "$1" "$2"' _ < "$work/jobs"

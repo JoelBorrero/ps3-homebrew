@@ -7,6 +7,8 @@ ok   __assert_func: without a function
 ok   __assert_func: a bad file name stops
 ok   __assert_func: a bad function name stops
 ok   __assert_func: a bad text stops
+ok   strcspn: a bad string stops
+ok   strcspn: a bad second string stops
 ok   strcspn: an empty string
 ok   strcspn: nothing to look for
 ok   strcspn: both empty

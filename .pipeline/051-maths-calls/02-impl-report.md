@@ -96,3 +96,26 @@ trace lines between two calls of `rand` around 64 calls, less those of the same 
 
 ## Owner's checklist and results
 none
+
+## Round 1 fixes
+The "Fix plan" of [04-triage.md](04-triage.md), and nothing else. The generated C of all programs is as it was.
+- **m1.** `recomp.py` refuses size 3 with Q = 0 among the instructions with three registers of the same type (the bitwise ones have no size). objdump calls
+  `0x0ee28420` and `0x2ee28420` undefined too.
+- **m2.** `xlat_maths/generate.sh` fails when the C has no direct call. It also translates `tests/switch/maths/note/note.c`, which takes the address of `expf`,
+  `tanhf` and `sinf`: the note must name `expf` and no other. `maths_frames` runs the same script.
+- **m3.** New host test `tests/host/xlat_refused`, without cross tools. It takes one word of each of 32 new forms, changes each fixed bit, one at a time,
+  and prints which neighbours the decoder takes; all others must be refused. The two words of m1 are in it. This is more than the short list
+  that was asked for, but shorter to write, and no fixed bit is left out. Every word it takes has the same name in objdump.
+- **Nits.** `strcspn` with either address bad; the two sentences in `docs/translator.md`; `breakout_count` is out of `job_same`.
+
+| Fault, planted again | Caught by |
+|---|---|
+| A `UQSUB` takes `SQSUB`; B `FCMLT` takes `Dd`; E `NEG` takes `.8B` and `.4H`; J `FABD` takes its neighbours with U = 0 | `xlat_refused`, each |
+| m1's line removed | `xlat_refused` |
+| C direct calls off; D no notes | `xlat_maths`, in `generate.sh`, each |
+| G, I `strcspn` without either check | `nx_libc_test`, each |
+
+**Run again**, single tests, 3 processors:
+- host: `xlat_refused`, `nx_libc_test.c`, `xlat_simd4` - 3 passed, 0 failed; big-endian: `nx_libc_test.c` - 1 passed, 0 failed
+- switch-host: `xlat_maths` - 1 passed, 0 failed; switch-ps3-emulator: `maths_frames` - 1 passed, 0 failed
+- `ticket_before`: no failure. `job_same`: the same C for all 13 programs. `regenerate.sh` in a copy: no file differs.

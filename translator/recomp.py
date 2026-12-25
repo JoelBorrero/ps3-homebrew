@@ -1227,6 +1227,8 @@ def decode_simd(w, pc):
     if w & 0x9f200400 == 0x0e200400:
         opcode = (w >> 11) & 0x1f
         arr = int_arr(size, q)
+        if opcode != 3 and arr == '1D':  # no such instruction (051): ADD and SUB Dd are scalar forms
+            return None
         if opcode == 3:
             name, arr = [['AND', 'BIC', 'ORR', 'ORN'], ['EOR', 'BSL', 'BIT', 'BIF']][u][size], int_arr(0, q)
         elif opcode == 0x10:
