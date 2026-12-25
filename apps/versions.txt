@@ -19,6 +19,6 @@ HSDL00037  01.00  sdlinput       SDL2 input test
 HSDL00038  01.00  sdlaudio       SDL2 audio test
 HSDL00039  01.00  sdlfiles       SDL2 files test
 HSDL00041  01.00  sdlsave        SDL2 save test
-HSDL00042  01.00  sdlcolours     SDL2 colour test
+HSDL00042  01.01  sdlcolours     SDL2 colour test
 HSDL00048  01.02  sdlwindow      SDL2 window test
 HSTF00040  01.01  starfall       Starfall
