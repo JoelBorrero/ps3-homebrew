@@ -1,7 +1,7 @@
 ---
 status: approved
 ticket: 055
-base_sha: 044f2bb281765bafcb01fe9f00623063df911af7
+base_sha: 55822f1abf886ea85fa2db0629ca50d12932829d
 lanes: host, ps3-emulator
 round: 1
 ---
