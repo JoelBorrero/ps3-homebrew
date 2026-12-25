@@ -4,7 +4,7 @@ round: 1
 ---
 # Implementation report
 
-Measured on 2026-12-25. "Natively" is ARM64 code on the Mac; the lanes ran in the lanes container. There was no complete run: it comes after the code review.
+Measured on 2026-12-25. "Natively" is ARM64 code on the Mac; the lanes ran in the lanes container. The complete run came after the code review and the round 1 fixes.
 
 ## Done (map to acceptance criteria)
 - [x] **Two tracks.** `track_init` takes both and refuses -1 and `TRACKS`. The largest corner is 61 degrees, the limit 62 (`kart_track_test`).
@@ -76,13 +76,25 @@ Each was the only change in a copy. All ten kart tests of the race, the select a
 | `main.c` starts the race on the wrong track | `kart_rivals_frames` in RPCS3: other times and hash `1c3f6ef996ce1da2` in race 4, the first three races unchanged |
 
 ## Lanes run
-Through `tools/lanes-container.sh` with 3 processors, emulator tests one at a time with the lane's own limit of 60 s. Only the kart racer's tests: no other test reads a changed file.
+**The complete run**, on commit `a3dcba6` (with 048 from `main`): `bash tools/lanes-container.sh --whole 'bash tools/checks.sh 049-second-track'`, with the private words. It passed the first time, in about 18 minutes. Its last lines:
+
+```
+slowest: tests-tools 987 s, ps3-emulator/kart_frames 258 s, ps3-emulator/kart_rivals_frames 257 s
+host: 63 passed (59 + 4), 18 by exit code only
+big-endian: 43 passed (42 + 1), 7 by exit code only
+ps3-emulator: 3 passed (14 + 0); left out by PS3_TESTS: basics3d_frames heap_budget hello_frames input_frames lane_selftest saves_disk split_frames sprites_frames triangle_frames xlat_cthreads xlat_cthreads_lse
+switch-ps3-emulator: NOT RUN, the plan's lanes: line does not name it (12 tests)
+switch-host: NOT RUN, the plan's lanes: line does not name it (14 tests)
+ALL CHECKS PASSED
+```
+
+**Before it, while building the ticket.** Through `tools/lanes-container.sh` with 3 processors, emulator tests one at a time with the lane's own limit of 60 s. Only the kart racer's tests: no other test reads a changed file.
 - host: `bash tools/host-lane.sh <tests/host/kart_*>` - 13 passed, 0 failed, each inside the lane's 10 s
 - big-endian: `bash tools/big-endian-lane.sh <tests/big-endian/kart_*.c>` - 4 passed, 0 failed
 - ps3-emulator: `bash tools/ps3-emulator-lane.sh tests/ps3-emulator/<test>` - `kart_rivals_frames`, `kart_frames` and `kart_packs_frames` passed. The first run of `kart_rivals_frames` failed as expected: it had
   no recorded fourth race yet. Its output was recorded after its hash was the host's, and the next run passed.
 - normal build: `make pkg` in a temporary folder - built, no warnings
-- `ticket_before` of the ticket's `checks.sh` - no failure. `ticket_after` and `tools/checks.sh` itself were not run: they belong to the complete run.
+- `ticket_before` of the ticket's `checks.sh` - no failure. `ticket_after` and `tools/checks.sh` itself were not run then: they belong to the complete run.
 
 **By hand, outside the lanes.** The select's own code from `main.c`, built natively with simulated pads: 2,000 selects with 1 to 4 pads, pads that join, and random presses. 20,813 presses of Triangle counted,
 1,991 races started, and the track was always the right one. `add_text` never ran out of room: at most 574 characters of 1,200.
@@ -116,7 +128,7 @@ Run again, in one container with 3 processors:
 - ps3-emulator: `kart_rivals_frames`, `kart_frames` and `kart_packs_frames`, one at a time - each passed with the lane's own limit
 - normal build: `make pkg` in a temporary folder - built, no warnings
 - `ticket_before` - no failure
-- Not run: the big-endian lane, since none of its tests reads a changed file, and the complete run with `ticket_after`, which comes after the commit.
+- Not run: the big-endian lane, since none of its tests reads a changed file, and the complete run with `ticket_after`, which came after the commit ("Lanes run").
 
 ## Owner's checklist and results
 RPCS3 with the keyboard is enough for 1 to 4. Triangle is V in RPCS3's default keyboard setup (from memory, not checked).
