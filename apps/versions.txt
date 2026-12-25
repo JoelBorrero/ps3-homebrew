@@ -2,7 +2,7 @@
 #   APPID, version, program, title
 # Only tools/package.sh writes a version here, when it makes a package. Commit and push the row at once. When two rows
 # conflict in a merge, the higher version wins. 01.00 is also what plain `make pkg` gives: "not handed over".
-HBKR00010  01.00  hello          Hello PS3
+HBKR00010  01.01  hello          Hello PS3
 HBKR00011  01.00  triangle       First Triangle
 HBKR00012  01.00  sprites        Sprites and Text
 HBKR00013  01.00  input          Input and Sound
