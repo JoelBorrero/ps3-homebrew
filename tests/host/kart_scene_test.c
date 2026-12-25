@@ -1,7 +1,9 @@
 /* Host test for the tracks' pictures (apps/kart/source/scene.c), which no lane can see: every track fits the vertex
- * buffer, every layer has vertices, and the asphalt is as long as the lap; the colours of a track can be told apart,
- * and no two tracks look the same; the small map lies in its square, keeps the track's shape and starts at the finish
- * line. Prints one line per failure and a summary; exits 0 only when every check passes. */
+ * buffer, every layer has vertices, and the asphalt is as long as the lap; the ground reaches around the whole track,
+ * the kerbs lie on the asphalt along its edges and the finish line across it at point 0; the colours of a track can be
+ * told apart, and no two tracks look the same; the small map lies in its square, keeps the track's shape, is the right
+ * way up and starts at the finish line. Prints one line per failure and a summary; exits 0 only when every check
+ * passes. */
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -39,6 +41,63 @@ static void colours(int which, float out[5][4]) {
     for (int k = 0; k < 4; k++) out[1 + l][k] = scene_layer_colors[which][l][k];
 }
 
+/* Which side of the line from a to b the point (x, z) lies on: twice the triangle's area, with a sign. */
+static float side_of(const scene_vertex *a, const scene_vertex *b, float x, float z) {
+  return (b->x - a->x) * (z - a->z) - (b->z - a->z) * (x - a->x);
+}
+
+/* Whether (x, z) lies in one of the layer's triangles. */
+static int covered(const scene_vertex *v, scene_range layer, float x, float z) {
+  for (int i = layer.first; i + 2 < layer.first + layer.count; i += 3) {
+    const float a = side_of(&v[i], &v[i + 1], x, z), b = side_of(&v[i + 1], &v[i + 2], x, z), c = side_of(&v[i + 2], &v[i], x, z);
+    if ((a >= -0.01f && b >= -0.01f && c >= -0.01f) || (a <= 0.01f && b <= 0.01f && c <= 0.01f)) return 1;
+  }
+  return 0;
+}
+
+/* The distance from (x, z) to the centre line. */
+static float off_centre(const struct track *t, float x, float z) {
+  float least = 1e9f;
+  for (int i = 0; i < TRACK_POINTS; i++) {
+    const int j = (i + 1) % TRACK_POINTS;
+    const float ax = (float)t->px[i] / 65536.0f, az = (float)t->pz[i] / 65536.0f;
+    const float dx = (float)t->px[j] / 65536.0f - ax, dz = (float)t->pz[j] / 65536.0f - az;
+    float f = ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz);
+    f = f < 0.0f ? 0.0f : f > 1.0f ? 1.0f : f;
+    const float d = hypotf(x - ax - dx * f, z - az - dz * f);
+    if (d < least) least = d;
+  }
+  return least;
+}
+
+/* The ground, the kerbs and the finish line are where they belong. */
+static void places(const struct track *t, const scene_vertex *v, const scene_range ranges[SCENE_LAYERS]) {
+  const float hw = (float)t->half_width / 65536.0f;
+  const float x0 = (float)t->min_x / 65536.0f, x1 = (float)t->max_x / 65536.0f;
+  const float z0 = (float)t->min_z / 65536.0f, z1 = (float)t->max_z / 65536.0f;
+  const scene_range ground = ranges[SCENE_GROUND];
+  expect(covered(v, ground, x0, z0) && covered(v, ground, x1, z0) && covered(v, ground, x1, z1) && covered(v, ground, x0, z1) &&
+             covered(v, ground, (x0 + x1) / 2.0f, (z0 + z1) / 2.0f),
+         "the ground reaches every corner of the track's world");
+
+  int on_asphalt = 1, at_edge = 1;
+  for (int i = ranges[SCENE_KERB_RED].first; i < ranges[SCENE_KERB_WHITE].first + ranges[SCENE_KERB_WHITE].count; i++) {
+    at_edge &= off_centre(t, v[i].x, v[i].z) >= hw - 1.0f;
+    if (i % 3 == 0) /* every layer starts at a multiple of 3 */
+      on_asphalt &= covered(v, ranges[SCENE_ASPHALT], (v[i].x + v[i + 1].x + v[i + 2].x) / 3.0f, (v[i].z + v[i + 1].z + v[i + 2].z) / 3.0f);
+  }
+  expect(on_asphalt, "the kerbs lie on the asphalt");
+  expect(at_edge, "the kerbs lie along its edges");
+
+  int at_start = 1;
+  const float dx = (float)t->dirx[0] / 65536.0f, dz = (float)t->dirz[0] / 65536.0f;
+  for (int i = ranges[SCENE_FINISH_WHITE].first; i < ranges[SCENE_FINISH_BLACK].first + ranges[SCENE_FINISH_BLACK].count; i++) {
+    const float x = v[i].x - (float)t->px[0] / 65536.0f, z = v[i].z - (float)t->pz[0] / 65536.0f;
+    at_start &= fabsf(x * dx + z * dz) <= 1.01f && fabsf(z * dx - x * dz) <= hw + 0.01f;
+  }
+  expect(at_start, "the finish line lies across the track at point 0");
+}
+
 static void vertices(const struct track *t) {
   static scene_vertex v[SCENE_TRACK_VERTICES];
   scene_range ranges[SCENE_LAYERS];
@@ -57,6 +116,7 @@ static void vertices(const struct track *t) {
   for (int i = ranges[SCENE_ASPHALT].first; i + 2 < ranges[SCENE_ASPHALT].first + ranges[SCENE_ASPHALT].count; i += 3)
     area += fabsf((v[i + 1].x - v[i].x) * (v[i + 2].z - v[i].z) - (v[i + 1].z - v[i].z) * (v[i + 2].x - v[i].x)) / 2.0f;
   expect(fabsf(area / ((float)t->length / 65536.0f * TRACK_WIDTH) - 1.0f) < 0.01f, "the asphalt covers the lap, and no part of it twice");
+  places(t, v, ranges);
 }
 
 static void map(const struct track *t, const char *name) {
@@ -78,6 +138,13 @@ static void map(const struct track *t, const char *name) {
   expect(fabsf((float)(x1 - x0) - w * SIZE / longer) <= 4.0f && fabsf((float)(y1 - y0) - h * SIZE / longer) <= 4.0f,
          "the map fills the longer side and keeps the shape");
   expect(abs(x0 + x1 + 1 - SIZE) <= 4 && abs(y0 + y1 + 1 - SIZE) <= 4, "the map is in the middle");
+  int x, y;
+  scene_map_dot(t, 0, DOTS, SIZE, &x, &y);
+  const float from_x = ((float)t->px[0] - ((float)t->min_x + (float)t->max_x) / 2.0f) / 65536.0f;
+  const float from_z = ((float)t->pz[0] - ((float)t->min_z + (float)t->max_z) / 2.0f) / 65536.0f;
+  const float middle = (float)(SIZE - 1) / 2.0f, scale = (float)(SIZE - 1) / longer;
+  expect(fabsf((float)x - middle - from_x * scale) <= 1.0f && fabsf((float)y - middle - from_z * scale) <= 1.0f,
+         "dot 0 is on the finish line, with z down");
 }
 
 /* t turned by a quarter: a tall track from a wide one. */
@@ -116,11 +183,6 @@ int main(void) {
     expect(other, "another sky and ground than every other track");
 
     map(&t, track_names[i]);
-    int x, y;
-    scene_map_dot(&t, 0, DOTS, SIZE, &x, &y);
-    const float w = (float)(t.max_x - t.min_x) / 65536.0f - 2 * TRACK_WORLD_MARGIN;
-    const float left = (float)(t.px[0] - t.min_x) / 65536.0f - TRACK_WORLD_MARGIN;
-    expect(fabsf((float)x - left / w * (SIZE - 1)) <= 1.0f, "dot 0 is on the finish line"); /* every track so far is wider than tall */
     const struct track tall = quarter_turn(&t);
     map(&tall, "a tall track");
   }

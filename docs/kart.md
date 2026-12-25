@@ -62,8 +62,9 @@ player n starts on driver n (the default pack's four drivers, Bolt, Dulce, Vera 
 select with each player on its last choice, nobody confirmed. A pad that connects during the select joins as the
 next player with the first driver; one that connects during the countdown joins too (see Players below). Rivals get the
 first drivers that no player and no other rival has. With 3 or 4 views the select and the results need 720p: at 720x480 a
-quadrant is too narrow for them. In a view under 340 pixels high (720x480 with 2 to 4 views) the select has no map, the track's name takes the pack's
-line, and the lines below it do not fit. The
+quadrant is too narrow for them. In a view under 340 pixels high (720x480 or 720x576 with 2 to 4 views) the
+select has no map and the track's name takes the pack's line. At 720x480 the lines below it do not fit; at 720x576 the
+driver's number still fits, and the lines from Cross on do not. The
 driver changes only the kart's mesh and texture, the HUD portrait and the name: every kart drives the same.
 
 ## Controls

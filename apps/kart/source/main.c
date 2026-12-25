@@ -607,7 +607,7 @@ static void draw_frame(const char *counter, int buffer, int alpha) {
 /* The driver select: one panel per player, in its view, with the portrait, "< name >" in the driver's colour, the
  * pack's name, the driver's number of all, whether the player has confirmed, the track with a small map, and the
  * rivals' level when there are any. In a view lower than a panel there is no map, and the track's name takes the pack's
- * line, the last one that fits. */
+ * line; the lines below it may not fit. */
 static void layout_select(text_buffer *t, const char *counter) {
   const int players = lineup.players;
   char line[64];

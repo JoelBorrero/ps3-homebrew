@@ -95,6 +95,29 @@ Through `tools/lanes-container.sh` with 3 processors, emulator tests one at a ti
 - The 60 s rule cuts off slow players more often on the new track (table above). For the backlog.
 - `docs/plan.md`, the backlog and the version are left to the coordinator.
 
+## Round 1 fixes
+The fix plan of `04-triage.md`, and nothing else. No expected output and no race hash changed; the game's code changed only in one comment.
+- `kart_scene_test` has 46 checks now. New: the ground reaches every corner of the track's world; the kerbs lie on the asphalt and along its edges; the finish line lies across the track at point 0;
+  dot 0 of the map is at the right x and y, on the tall copies of the tracks too.
+- The head comment of `kart_cuts_test` says that cuts over the finish line are left out. The reviewer tried them: none is faster than the road.
+- The comment above `layout_select`, the low views in `docs/kart.md` (720x480 and 720x576) and the long comment line in the rivals' test Makefile are put right.
+
+The review's four faults, planted again one at a time in copies, with the ten kart host tests run natively. A copy without a fault passed them all.
+
+| Fault | Caught by |
+|---|---|
+| The map upside down | `kart_scene_test`: dot 0 |
+| The finish line drawn at point 1 | `kart_scene_test`: the finish line |
+| The kerbs outside the asphalt | `kart_scene_test`: the kerbs lie on the asphalt |
+| The ground smaller than the track's world (by 5 units a side) | `kart_scene_test`: the ground |
+
+Run again, in one container with 3 processors:
+- host: `kart_scene_test` and `kart_cuts_test` - 2 passed, 0 failed
+- ps3-emulator: `kart_rivals_frames`, `kart_frames` and `kart_packs_frames`, one at a time - each passed with the lane's own limit
+- normal build: `make pkg` in a temporary folder - built, no warnings
+- `ticket_before` - no failure
+- Not run: the big-endian lane, since none of its tests reads a changed file, and the complete run with `ticket_after`, which comes after the commit.
+
 ## Owner's checklist and results
 RPCS3 with the keyboard is enough for 1 to 4. Triangle is V in RPCS3's default keyboard setup (from memory, not checked).
 1. In the select, Triangle changes the track, and the name and the map can be read (the map's dots are 2 pixels wide).

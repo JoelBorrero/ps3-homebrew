@@ -1,10 +1,11 @@
 /* Host test that no cut across the grass or the sand is faster than the road, on every track. A scripted driver without
  * mistakes drives a flying lap on the short way round. Then, for each cut, it drives that lap again: at one place it
  * leaves for another one further along the lap, in a straight line, and drives on from there. All places are 10 units
- * apart and a cut has no greatest length; cuts that save less than 20 units of road are left out. A cut that the race
- * does not count costs a whole lap more, so only counted ones can be fast. Some do count: from point 9 to 14 on COPPER
- * QUARRY, over the first tight part, the kart's tracker finds each next segment, so the checkpoint is marked; it costs
- * time all the same. A cut may gain 0.1 s: the driver follows its line a little better or worse from lap to lap.
+ * apart and a cut has no greatest length; cuts that save less than 20 units of road are left out. Cuts over the finish
+ * line are left out too: a cut ends in the lap it starts in. A cut that the race does not count costs a whole lap more,
+ * so only counted ones can be fast. Some do count: from point 9 to 14 on COPPER QUARRY, over the first tight part, the
+ * kart's tracker finds each next segment, so the checkpoint is marked; it costs time all the same. A cut may gain
+ * 0.1 s: the driver follows its line a little better or worse from lap to lap.
  * Integers only; exits 0 only when all pass. */
 #include <stdint.h>
 #include <stdio.h>
