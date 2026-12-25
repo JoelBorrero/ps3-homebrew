@@ -1,11 +1,11 @@
 ---
-status: ready-for-review
+status: done
 round: 1
 ---
 # Implementation report
 
 The eight fixes are in, with `tests/tools/small_tools_test.sh` (8 cases). Every case fails with the tools of e4fade6 and passes with the new ones.
-No complete run was made, as asked. All runs were in the lanes container with 3 processors, beside containers of other tickets.
+The complete run passed: see "Lanes run". All earlier runs were in the lanes container with 3 processors, beside containers of other tickets.
 
 ## Done (map to acceptance criteria)
 - [x] **Each case fails before and passes after.** Both outputs are below. Sixteen partial fixes were also planted, one at a time, and each made its case fail.
@@ -53,12 +53,26 @@ small tools test: 8 passed, 0 failed
 - `docs/switch-toolchain.md` also says that a copy needs twice the room for a while. That was so before.
 
 ## Lanes run
+**The complete run**, `bash tools/lanes-container.sh --whole 'bash tools/checks.sh 055-small-fixes'`, on fad9a1d with base 55822f1 (053 and 054 merged in): passed the first
+time, in 21 minutes. A small container of 056 ran beside it at the start.
+```
+ticket_after: the same results as the base's tools: 50 images and meshes, 3 packs, 4 pictures; nxhello_frames passed
+tools tests: 4 passed, 0 failed
+slowest: tests-tools 1089 s, ps3-emulator/kart_packs_frames 254 s, ps3-emulator/kart_rivals_frames 252 s
+host: 68 passed (68 + 0), 18 by exit code only
+ps3-emulator: 15 passed (15 + 0)
+switch-ps3-emulator: NOT RUN, the plan's lanes: line does not name it (15 tests)
+switch-host: NOT RUN, the plan's lanes: line does not name it (18 tests)
+big-endian: NOT RUN, the plan's lanes: line does not name it (46 tests)
+ALL CHECKS PASSED
+```
+Before that, in the implementation round:
 - host: `bash tools/host-lane.sh tests/host/kart_default_pack tests/host/kart_pack_test.c tests/host/asset_test.c` - 3 passed, 0 failed, 13 s. Only the first runs a changed file
 - ps3-emulator, one at a time with `PS3_TIMEOUT=300`: `lane_selftest` 25 s, `input_frames` 71 s, `kart_packs_frames` 184 s - 3 passed, 0 failed. The other tests of the
   lane were not run
 - `ticket_after` of `checks.sh`, called by hand: no failure, 233 s, with `nxhello_frames` passed
 - `bash tests/tools/lanes_test.sh ps3_environment` - 1 passed, 0 failed
-- Not run: `tools/checks.sh` itself, `checks_test.sh`, `package_test.sh` and the rest of `lanes_test.sh`. They come with the complete run
+- Not run then: `tools/checks.sh` itself, `checks_test.sh`, `package_test.sh` and the rest of `lanes_test.sh`. They come with the complete run
 
 ## Round 1 fixes
 From the fix plan in `04-triage.md`, on top of the merge with `main`.
@@ -72,7 +86,7 @@ Each fix taken out again makes its case fail: `early: exit 143, and the emulator
 
 `small_tools_test.sh` on 2 processors, beside 053's complete run: two side by side, 96 s each, then one alone, 83 s: 8 passed, 0 failed, three times. No process or folder was left.
 
-**Not run:** `lane_selftest` with the real RPCS3. 053's complete run held the machine, so it is left to this ticket's complete run. The path without a signal did not change
+**Not run in this round:** `lane_selftest` with the real RPCS3; it passed in the complete run. 053's complete run held the machine, so it is left to this ticket's complete run. The path without a signal did not change
 in this round.
 
 ## Known gaps / doubts
