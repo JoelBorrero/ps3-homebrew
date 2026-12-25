@@ -3,8 +3,8 @@
  *     too fast, and karts do not touch all the time;
  *   with a player parked on the grid: the rivals pass each other.
  * What it checks holds for any sensible table. The numbers it prints, in kart_levels_test.expected, change with the
- * table; tests/kart/levels.c prints more of them. 72 races, for the lane's 10 seconds. Integers only; exits 0 only when
- * all pass. */
+ * table; tests/kart/levels.c prints more of them. KART_TEST_TRACK is the track, the first one by default. 72 races, for
+ * the lane's 10 seconds. Integers only; exits 0 only when all pass. */
 #include <stdint.h>
 #include <stdio.h>
 
@@ -16,6 +16,14 @@
 
 #include "../kart/models.h"
 
+#ifndef KART_TEST_TRACK
+#define KART_TEST_TRACK TRACK_HAYFIELD
+#define CASUAL_SEEDS SEEDS
+#define MIN_PASSES SEEDS         /* on each level, all races together */
+#define PASSES_TEXT "rivals pass each other once a race or more, on each level"
+#define FASTEST (57 * KART_TICK_HZ) /* ticks: no rival may be faster */
+#define FASTEST_TEXT "no rival is faster than 57 s"
+#endif
 #define KARTS RACE_MAX_KARTS
 #define SEEDS 12
 #define FIRST_TICK (10 * KART_TICK_HZ) /* passes count from here on: the start is a crowd */
@@ -36,11 +44,11 @@ static void check(int ok, const char *what) {
   if (!ok) failures++;
 }
 
-/* All seeds of one level, with the casual model as the player or (parked) one who never moves. */
-static struct result race_level(int level, int parked) {
+/* The first seeds of one level, with the casual model as the player or (parked) one who never moves. */
+static struct result race_level(int level, int parked, uint32_t seeds) {
   struct result res = {0, INT32_MAX, 0, 0, 0};
   int64_t sum = 0;
-  for (uint32_t seed = 0; seed < SEEDS; seed++) {
+  for (uint32_t seed = 0; seed < seeds; seed++) {
     struct race r;
     struct bots b;
     struct model_hands hands = {{{0, 0, 0}}, {0, 0, 0}};
@@ -69,7 +77,7 @@ static struct result race_level(int level, int parked) {
       if (time < res.fastest) res.fastest = time;
     }
   }
-  res.mean = (int32_t)(sum / (SEEDS * (KARTS - 1)));
+  res.mean = (int32_t)(sum / (seeds * (KARTS - 1)));
   return res;
 }
 
@@ -78,23 +86,23 @@ int main(void) {
   struct result casual[BOTS_LEVELS];
   int enough = 1, fair = 1, missing = 0;
   uint32_t contacts = 0;
-  check(track_init(&track) == 0, "track_init");
+  check(track_init(&track, KART_TEST_TRACK) == 0, "track_init");
   for (int level = 0; level < BOTS_LEVELS; level++) {
-    const struct result parked = race_level(level, 1);
-    casual[level] = race_level(level, 0);
+    const struct result parked = race_level(level, 1, SEEDS);
+    casual[level] = race_level(level, 0, CASUAL_SEEDS);
     printf("%s: mean %d ticks, fastest %d, contacts %u with a casual player; %d passes in %d races\n", names[level],
            (int)casual[level].mean, (int)casual[level].fastest, (unsigned)casual[level].contacts, parked.passes, SEEDS);
     contacts += casual[level].contacts;
     missing += parked.missing + casual[level].missing;
-    if (parked.passes < SEEDS) enough = 0;
-    if (casual[level].fastest < 57 * KART_TICK_HZ || parked.fastest < 57 * KART_TICK_HZ) fair = 0;
+    if (parked.passes < MIN_PASSES) enough = 0;
+    if (casual[level].fastest < FASTEST || parked.fastest < FASTEST) fair = 0;
   }
   check(missing == 0, "every rival finished");
   check(casual[BOTS_EASY].mean >= casual[BOTS_NORMAL].mean + 3 * KART_TICK_HZ, "easy is slower than normal by 3 s or more");
   check(casual[BOTS_NORMAL].mean >= casual[BOTS_HARD].mean + 3 * KART_TICK_HZ, "normal is slower than hard by 3 s or more");
-  check(fair, "no rival is faster than 57 s");
-  check(enough, "rivals pass each other once a race or more, on each level");
-  check(contacts <= 200u * SEEDS * BOTS_LEVELS, "200 contacts a race or fewer");
+  check(fair, FASTEST_TEXT);
+  check(enough, PASSES_TEXT);
+  check(contacts <= 200u * CASUAL_SEEDS * BOTS_LEVELS, "200 contacts a race or fewer");
   printf("kart_levels: %s\n", failures == 0 ? "all passed" : "FAILED");
   return failures == 0 ? 0 : 1;
 }

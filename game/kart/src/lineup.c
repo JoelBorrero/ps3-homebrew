@@ -69,6 +69,13 @@ int lineup_seconds_left(const struct race *r) {
   return (r->first_finish + RACE_OVER_AFTER_TICKS - r->timer + KART_TICK_HZ - 1) / KART_TICK_HZ;
 }
 
+int lineup_next_track(int track, int tracks, int players, const int ready[RACE_MAX_KARTS],
+                      const int pressed[RACE_MAX_KARTS]) {
+  for (int p = 0; p < players; p++)
+    if (pressed[p] && !ready[p]) track = (track + 1) % tracks;
+  return track;
+}
+
 int lineup_stick(int x, int y, int edge) {
   const int across = x < 0 ? -x : x, along = y < 0 ? -y : y;
   if (across >= along) return across <= edge ? LINEUP_CENTRE : x < 0 ? LINEUP_LEFT : LINEUP_RIGHT;

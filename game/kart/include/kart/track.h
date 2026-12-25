@@ -1,7 +1,7 @@
-/* The race track (game/kart/src/track.c): a closed centre line of 24 hand-placed control points, written for this
- * project (a long straight with the finish line, a sweeping left turn, an S-bend, a hairpin, a second S and a long
- * left-hand sweep back), and a width. Everything per segment (direction, length, cumulative distance) is derived in
- * fixed point at start-up. Portable C11, integers only.
+/* The race tracks (game/kart/src/track.c): each a closed centre line of 24 hand-placed control points, written for this
+ * project, and a width. Everything per segment (direction, length, cumulative distance) is derived in fixed point at
+ * start-up. A new track is one more number here, a name and a row of points in track.c, and a row of colours in
+ * apps/kart/source/scene.c. Portable C11, integers only.
  * Coordinates: x and z in the ground plane (world y is up), Q16.16 units. A heading of 0 points along +x; it grows
  * towards +z, which is a right turn for a driver with y up.
  * Byte order: plain integers in the machine's own order. */
@@ -15,9 +15,14 @@
 #define TRACK_MARGIN 4   /* non-adjacent segments are more than TRACK_WIDTH + TRACK_MARGIN apart */
 #define TRACK_WORLD_MARGIN 40 /* the world rectangle: the points' bounds plus this, in units */
 
-/* The control points in whole units, segment i runs from point i to point i + 1 (the last back to point 0). The
- * finish line is at point 0, across segment 0's start. */
-extern const int16_t track_points[TRACK_POINTS][2];
+enum { TRACK_HAYFIELD = 0, TRACK_COPPER_QUARRY = 1, TRACKS = 2 };
+
+/* For the screen: capitals, at most 13 characters. */
+extern const char *const track_names[TRACKS];
+
+/* Each track's control points in whole units, segment i runs from point i to point i + 1 (the last back to point 0).
+ * The finish line is at point 0, across segment 0's start. */
+extern const int16_t track_points[TRACKS][TRACK_POINTS][2];
 
 struct track {
   int32_t px[TRACK_POINTS], pz[TRACK_POINTS];     /* point i, Q16.16 */
@@ -38,9 +43,9 @@ struct track_pos {
   int32_t on_track; /* 1 when that distance is at most half_width */
 };
 
-/* Derives t from track_points. Returns 0, or -1 when two segments that do not share a point are no more than
- * TRACK_WIDTH + TRACK_MARGIN apart (or cross), or a segment has no length. */
-int track_init(struct track *t);
+/* Derives t from the points of track which. Returns 0, or -1 when there is no such track, two segments that do not
+ * share a point are no more than TRACK_WIDTH + TRACK_MARGIN apart (or cross), or a segment has no length. */
+int track_init(struct track *t, int which);
 
 /* The squared distance (Q32.32) between segments i and j (0 when they cross). */
 int64_t track_segment_gap2(const struct track *t, int i, int j);
