@@ -1522,6 +1522,14 @@ SDL_LoadWAV_RW
 SDL_FreeWAV
 SDL_GetRenderDrawBlendMode
 SDL_memset
+SDL_GetWindowSize
+SDL_SetWindowSize
+SDL_SetWindowFullscreen
+SDL_GetWindowFlags
+SDL_GetNumDisplayModes
+SDL_GetDisplayMode
+SDL_GetCurrentDisplayMode
+SDL_GetDesktopDisplayMode
 ```
 <!-- /sdl-list -->
 
@@ -1531,9 +1539,10 @@ renderers `SDL_CreateRenderer` and `SDL_DestroyRenderer`; textures `SDL_CreateTe
 drawing `SDL_SetRenderDrawColor`, `SDL_SetRenderDrawBlendMode`, `SDL_RenderClear`, `SDL_RenderFillRect`,
 `SDL_RenderFillRects`, `SDL_RenderCopy` and `SDL_RenderPresent`. The 15 after them are in "SDL2 render part 2 (035)",
 the next 14 in "SDL2 surfaces (036)", the next 37 in "SDL2 events, controllers and timers (037)", the next 22 in
-"SDL2 audio (038)" and the next 31 in "SDL2 files and images (039)", which also extend some of the rules below. The last
+"SDL2 audio (038)" and the next 31 in "SDL2 files and images (039)", which also extend some of the rules below. The next
 two came with Starfall (040): `SDL_GetRenderDrawBlendMode` writes the draw blend mode as a little-endian 32-bit value and
 returns 0; `SDL_memset` is the C library's `memset`, which `SDL_zero` and `SDL_zerop` call.
+The last 8 are in "SDL2 windows (048)".
 
 **Arguments.** The caller leaves the register bits above a parameter's C type undefined (GCC passes
 `SDL_SetRenderDrawColor(r, f, 2 * f, 3 * f, 255)` with 357 in `w3` and `0xffffffff` in `w4`), so each argument is
@@ -1557,8 +1566,9 @@ wrong-kind or destroyed handle stops the program with `recomp: SDL_<name>: 0x<ad
 returns an empty guest string.
 - `SDL_Init(flags)`: every subsystem since 038 (034 had `SDL_INIT_VIDEO` and `_EVENTS`, 037 added `_TIMER`,
   `_JOYSTICK` and `_GAMECONTROLLER`), and `_NOPARACHUTE`, which is ignored. `SDL_Quit()`.
-- `SDL_CreateWindow(title, x, y, w, h, flags)`: one window at a time, 1280x720 only, after `SDL_Init(SDL_INIT_VIDEO)`.
-  The title, position and flags are ignored. `SDL_DestroyWindow(window)`.
+- `SDL_CreateWindow(title, x, y, w, h, flags)`: one window at a time, after `SDL_Init(SDL_INIT_VIDEO)`. The title and
+  position are ignored. The size is 1280x720, or any up to 1920x1080 when the host has the window hook (048), as every program of
+  `apps/sdlrender` has: see "SDL2 windows (048)", also for the flags. `SDL_DestroyWindow(window)`.
 - `SDL_CreateRenderer(window, index, flags)`: one per window; `index` -1 or 0; `flags` from `SDL_RENDERER_SOFTWARE`,
   `_ACCELERATED`, `_PRESENTVSYNC` and (035) `_TARGETTEXTURE`. `SDL_DestroyRenderer(renderer)`.
 - `SDL_CreateTexture(renderer, format, access, w, h)`: `SDL_PIXELFORMAT_ABGR8888`, `SDL_PIXELFORMAT_ARGB8888` or (036)
@@ -1584,7 +1594,7 @@ returns an empty guest string.
 
 **Renderer rules** (decision D24: our own software renderer, the same pixels on every lane; real SDL's pixels are not
 matched bit for bit):
-- The target is one 1280x720 buffer in host memory, R, G, B, A bytes in memory order, all zero when the renderer is
+- The target is one buffer in host memory, of the window's size (1280x720 below; 048 for the others), R, G, B, A bytes in memory order, all zero when the renderer is
   made. `SDL_RenderPresent` calls 026's framebuffer hook, `rt_nx_host_framebuffer`, with it and a stride of 5120, in
   the same byte order as `framebufferEnd`. The target keeps its pixels after a present. A host that defines
   `RT_SDL_HOST_PICTURE` gets the simplest frames another way: see "The picture hook (042)".
@@ -1612,7 +1622,7 @@ matched bit for bit):
   memory on the little-endian guest, `ARGB8888` is B, G, R, A. Each texture keeps its converted copy in host memory,
   freed on destroy; a streaming texture's guest buffer goes back to the guest heap then.
 
-**Limits.** One window, 1280x720 only, one renderer, four pixel formats (and two more in surfaces loaded from a file,
+**Limits.** One window, 1920x1080 at most (048), one renderer, four pixel formats (and two more in surfaces loaded from a file,
 039), two blend modes. Not supported: what "SDL2
 render part 2 (035)" and "SDL2 surfaces (036)" list.
 Events, game controllers and time are in "SDL2 events, controllers and timers (037)" and audio in "SDL2 audio (038)";
@@ -1990,8 +2000,8 @@ that programs written before still link:
 - `rt_nx_host_running` (025) is what makes `SDL_QUIT`.
 
 **Deviations from SDL** that a program could see:
-- No window events: SDL queues some at `SDL_CreateWindow` (shown, focus gained). A program that waits for one waits
-  forever.
+- No window events at `SDL_CreateWindow`, where SDL queues some (shown, focus gained). A program that waits for one waits
+  forever. A change of the window's size does send its events (048).
 - An unplugged pad reads as nothing pressed and sticks at 0, so releases arrive. SDL keeps the last state.
 - A stop where SDL returns an error or goes on: an index out of range (NULL in SDL), a NULL or closed handle, a call
   without its subsystem, a joystick closed or ended under its controller (SDL then reads freed memory), the event types
@@ -2467,7 +2477,7 @@ void rt_sdl_host_picture(const rt_sdl_picture *p);   /* guest.h: pixels, stride,
 them all, 8 bytes or more at a time: newlib's goes byte by byte when an address is not a multiple of 8. They are good until the hook
 returns. Without the define nothing below happens. The hook changes no picture, no result of a call and no time.
 
-**What is noted.** With the screen as the target, `SDL_RenderClear` is not drawn but noted, and so is the first `SDL_RenderCopy`
+**What is noted.** With the screen as the target, in a window of 1280x720 (048), `SDL_RenderClear` is not drawn but noted, and so is the first `SDL_RenderCopy`
 after it, if all of this is true:
 - the texture is plain: blend mode `NONE`, alpha and colour mods of 255, no X format (`sdl_plain`, the rule of 040's fast copy);
 - the source is the whole texture, after clipping to it;
@@ -2502,6 +2512,75 @@ of it in software (`tests/switch-host/xlat_sdlcolours`), the PS3's test build ta
 (`tests/switch-ps3-emulator/sdlcolours_frames`). What the RSX makes of a picture only a screen shows ([sdlrender.md](sdlrender.md),
 "The colour test program").
 
+## SDL2 windows (048)
+
+A window can have any size up to 1920x1080, change it, and go to fullscreen. All of this is what SDL 2.28.5's own code for the Switch
+does: `libSDL2.a` ran under QEMU with the console's calls replaced, and 300 random runs of 60 calls each gave the same sizes, flags,
+modes, views and events as the runtime, but for the deviations below. No Switch was used.
+
+**The size.** `SDL_CreateWindow` takes the size asked for; a side below 1 becomes 1. The renderer's screen has that size, all zero bytes
+at first. `SDL_SetWindowSize(window, w, h)` changes it: the screen starts again, all zero. A side below 1, or the size it has, changes
+nothing. `SDL_GetWindowSize(window, &w, &h)` takes NULL for either. `SDL_GetRendererOutputSize` gives the window's size too.
+
+**The display** has two modes, both 60 Hz and `SDL_PIXELFORMAT_RGBA8888`: 0 is 1920x1080, 1 is 1280x720.
+- `SDL_GetNumDisplayModes(0)` gives 2. `SDL_GetDisplayMode(0, mode, &m)`, `SDL_GetDesktopDisplayMode(0, &m)` (always 1920x1080) and
+  `SDL_GetCurrentDisplayMode(0, &m)` write an `SDL_DisplayMode`, 24 little-endian bytes, and give 0. A NULL `m` is left alone.
+- The current mode is the desktop's, or that of the window in fullscreen.
+- A display or a mode that does not exist gives -1. **Deviation:** `SDL_GetError` stays empty.
+- Before `SDL_INIT_VIDEO` the four calls stop the program.
+
+**Fullscreen.** `SDL_SetWindowFullscreen(window, flags)` gives 0.
+- `SDL_WINDOW_FULLSCREEN_DESKTOP`: the window becomes 1920x1080.
+- `SDL_WINDOW_FULLSCREEN`: it becomes the smallest mode that holds the size last asked for, so 640x480 gives 1280x720. A
+  `SDL_SetWindowSize` in this state picks the mode again. In desktop fullscreen it changes nothing at once, but counts for the next mode.
+- 0: the window keeps the size it has. A game that wants its old size back asks for it.
+- A window made with a fullscreen flag has the mode's size from the start and keeps that mode for good, also after it left fullscreen and
+  came back.
+- A hidden window (`SDL_WINDOW_HIDDEN`) only gets the flag, no other size, unless it was made so.
+
+**Flags.** `SDL_GetWindowFlags` gives OpenGL, input focus and mouse focus, always; shown or hidden; and what `SDL_CreateWindow` got of:
+fullscreen, borderless, resizable, mouse and keyboard grabbed, high DPI, always on top, skip taskbar, utility, tooltip and popup menu.
+
+**Events.** They have the window's id (1, 2 and so on; 1 again after `SDL_Quit`) and its new size.
+- A change of size, and each step into or out of fullscreen, sends `SDL_WINDOWEVENT_SIZE_CHANGED`. It takes the place of one that still
+  waits, so a program that resizes twice before it polls sees one.
+- `SDL_WINDOWEVENT_RESIZED` comes after it, only when fullscreen changed the size. If one still waits at the next change, it goes first,
+  with the new size.
+
+**The view.** With the event, the viewport becomes the whole window, or the logical size is fitted again. The scale and the clip rect, in
+pixels, stay. A target texture stays the target, and its own view starts again. With `SDL_WINDOWEVENT` disabled the view stays as it was, as
+in SDL, whose renderer listens to the event.
+
+**The window hook.** A window that is not 1280x720 needs a host that defines `RT_SDL_HOST_WINDOW`:
+
+```c
+void rt_sdl_host_window(const uint8_t *rgba, uint32_t stride, uint32_t w, uint32_t h);   /* guest.h */
+```
+
+`SDL_RenderPresent` calls it with the whole frame, rows of `w * 4` bytes, instead of the framebuffer hook. 1280x720 frames go where they
+always went: the framebuffer hook, or 042's picture hook, which never gets anything of another size. Without the define a window of another
+size stops the program, as before 048. How the PS3 shows such a frame is in [sdlrender.md](sdlrender.md), "How a frame reaches the screen".
+
+**Deviations and limits:**
+- More than 1920x1080 stops. SDL allows up to 16384 a side, but the PS3 has neither the memory nor the time.
+- A second window stops; SDL gives NULL.
+- `SDL_CreateWindow` with two or more of the utility, tooltip and popup menu flags makes a window; SDL gives NULL.
+- In `SDL_WINDOW_FULLSCREEN`, a `SDL_SetWindowSize` over 1920x1080, which no mode holds, makes the window 1920x1080, with both events. SDL
+  leaves the window's size as it is and sends `SIZE_CHANGED` alone.
+- No events when a window is made, and no mouse motion after a change of fullscreen, which SDL sends.
+- After it leaves fullscreen a Switch's window may show only a part of the picture, for its buffer keeps the old size; here the whole
+  frame is always shown.
+- `SDL_RenderSetLogicalSize` works its box out in integers (035), SDL in floats: a side can differ by one pixel.
+  SDL also takes a shape very near the window's as equal to it, so the scale can differ in the third decimal: 0.880 there and 0.879 here
+  for 2183x1228 in 1920x1080.
+
+**Speed.** The software renderer writes every pixel, and 1920x1080 has 2.25 times as many as 1280x720. A game that takes desktop
+fullscreen for granted may be too slow: its port can ask for 1280x720.
+
+**Tests.** `tests/host/sdl_window_test.c`, also on a big-endian CPU: sizes, events, fullscreen, views, modes, ids, stops, and the box on the
+screen. `tests/switch/sdlwindow` goes through six windows ([sdlrender.md](sdlrender.md), "The window test program"), in
+`tests/switch-host/xlat_sdlwindow` and `tests/switch-ps3-emulator/sdlwindow_frames`, with the same expected file.
+
 ## Memory on the PS3 (044)
 
 A PS3 program shares its memory between the arena (the heap and the image), the RSX's host buffer, and what the host keeps itself:
@@ -2516,6 +2595,8 @@ program, its own code included. How much the system takes on a real PS3 is not m
 - **Files.** A file is read into a host block that doubles, so while it moves the old and the new one are both there; then `SDL_LoadFile` puts
   a copy into the guest heap. Files up to 24 MiB have room to spare. From 32 MiB on nearly all the memory is in use (3.3 MiB free in
   RPCS3), and a file of 64 MiB, the limit elsewhere, does not load on a PS3.
+- **A window of 1920x1080** (048) takes 4.4 MiB more than one of 1280x720. So a file of 32 MiB does not load beside it; one of 24 MiB does.
+  A new size frees the old screen before it takes the new one.
 
 ## System calls
 

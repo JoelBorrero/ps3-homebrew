@@ -27,6 +27,21 @@ void picture_copy(uint8_t *out, uint32_t pitch, const uint8_t *rgba, uint32_t st
   for (uint32_t y = 0; y < height; y++) memcpy(out + (size_t)y * pitch, rgba + (size_t)y * stride, row);
 }
 
+picture_view picture_window(uint32_t width, uint32_t height, uint32_t screen_w, uint32_t screen_h, int keep_shape) {
+  picture_view v = {width, height, picture_pitch(width), 0, 0, 0, SCREEN_W, SCREEN_H};
+  if (keep_shape && width * SCREEN_H > height * SCREEN_W) {
+    v.h = (int32_t)(height * SCREEN_W / width);
+    if (v.h < 1) v.h = 1;
+  } else if (keep_shape) {
+    v.w = (int32_t)(width * SCREEN_H / height);
+    if (v.w < 1) v.w = 1;
+  }
+  v.x = (SCREEN_W - v.w) / 2;
+  v.y = (SCREEN_H - v.h) / 2;
+  v.linear = (uint32_t)v.w * screen_w % (SCREEN_W * width) != 0 || (uint32_t)v.h * screen_h % (SCREEN_H * height) != 0;
+  return v;
+}
+
 /* Written pixel by pixel from the definition, unlike the renderer's own (sdl_settle in sdl.c). */
 void picture_compose(uint8_t *out, const rt_sdl_picture *p) {
   for (int32_t y = 0; y < SCREEN_H; y++) {
