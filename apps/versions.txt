@@ -12,7 +12,7 @@ HBKR00017  01.05  kart           Kart Racer
 HBKR00025  01.00  nxhello        Switch Hello
 HBKR00026  01.00  breakout       Switch Breakout
 HBKR00033  01.00  xlat_cthreads  Translated cthreads (store buffering)
-HCTF00053  01.00  capture        Capture the Flag
+HCTF00053  01.01  capture        Capture the Flag
 HSDL00034  01.00  sdlrender      SDL2 render test
 HSDL00035  01.00  sdlview        SDL2 view test
 HSDL00036  01.00  sdlsurface     SDL2 surface test
