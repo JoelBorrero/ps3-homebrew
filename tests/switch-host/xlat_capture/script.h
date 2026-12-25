@@ -4,8 +4,9 @@
  * (tests/switch-ps3-emulator/capture_frames), so x86-64 and the PS3 play the same game. Included after guest.h
  * (rt_sdl_pad). Buttons are the Switch's, by position (apps/sdlrender/source/padmap.h).
  *
- * - 20: pad 0 opens the match menu with START; 40: pad 1 joins as player 2.
- * - 66: TEAMS puts pad 1 in player 1's team, as player 3; 80 to 96: the stage before the first, Factory; 110: START.
+ * - 20: pad 0 opens the match menu with START; 40: pad 1 joins as player 2 with Cross, which must not start the match.
+ * - 66: TEAMS puts pad 1 in player 1's team, as player 3; 78 to 85: stick up, and PLAYERS below the number of people, so pad 1
+ *   is player 2 again; 88 to 95: TEAMS again; 98 to 105: the stage before the first, Factory; 110: START.
  * - 112 to 330: 3, 2, 1, GO. Players 1 and 3 run, jump, dash and attack; the computer is player 2.
  * - 450: pad 2 takes player 2 over and goes on playing it.
  * - 560: pad 1 pauses; CONTROLS, Circle back; CREDITS (640), Circle back; Circle resumes (690).
@@ -31,9 +32,10 @@ typedef struct {
 static inline int capture_script_pad(uint32_t frames, int index, rt_sdl_pad *pad) {
   enum { CIRCLE = 0, CROSS = 1, SQUARE = 3, R1 = 7, START = 10, SELECT = 11, LEFT = 12, UP = 13, RIGHT = 14, DOWN = 15 };
   static const capture_input script[] = {
-      {20, 24, 0, START, -1, 0},     {40, 44, 1, SQUARE, -1, 0},    {50, 54, 0, DOWN, -1, 0},
-      {58, 62, 0, DOWN, -1, 0},      {66, 70, 0, RIGHT, -1, 0},     {80, 84, 0, DOWN, -1, 0},
-      {92, 96, 0, LEFT, -1, 0},      {110, 114, 0, START, -1, 0},   {335, 400, 0, RIGHT, -1, 0},
+      {20, 24, 0, START, -1, 0},     {40, 44, 1, CROSS, -1, 0},    {50, 54, 0, DOWN, -1, 0},
+      {58, 62, 0, DOWN, -1, 0},      {66, 70, 0, RIGHT, -1, 0},     {78, 81, 0, 0, 1, -32767},
+      {83, 86, 0, LEFT, -1, 0},      {88, 91, 0, DOWN, -1, 0},      {93, 96, 0, RIGHT, -1, 0},
+      {98, 101, 0, DOWN, -1, 0},     {103, 106, 0, LEFT, -1, 0},    {110, 114, 0, START, -1, 0},   {335, 400, 0, RIGHT, -1, 0},
       {345, 365, 0, CROSS, -1, 0},   {375, 379, 0, CROSS, -1, 0},   {385, 389, 0, CIRCLE, -1, 0},
       {400, 550, 0, LEFT, -1, 0},    {405, 409, 0, SQUARE, -1, 0},  {430, 450, 0, CROSS, -1, 0},
       {460, 464, 0, R1, -1, 0},      {500, 520, 0, CROSS, -1, 0},   {335, 420, 1, 0, 0, -32767},
@@ -64,12 +66,13 @@ static inline int capture_script_running(uint32_t frames) {
   return frames < CAPTURE_FRAMES + 60;
 }
 
-/* Whether to print frame `frame`: the title (1), the match menu (30, 45), the teams changed (75), another stage (100), 3
- * (150), GO (330), play (380, 408, 462, 530), pause (570), CONTROLS (600), pause (620), CREDITS (650), play (710), a pad
- * out (735), the computer's play (790), the pad's again (840), pause (865) and the title (880). */
+/* Whether to print frame `frame`: the title (1), the match menu (30, 45), the teams changed (75), one player less (87), the
+ * picture that changes the stage (104) and a later one (108), 3 (150), GO (330), play (380, 408, 462, 530), pause (570),
+ * CONTROLS (600), pause (620), CREDITS (650), play (710), a pad out (735), the computer's play (790), the pad's again (840),
+ * pause (865) and the title (880). */
 static inline int capture_checkpoint(uint32_t frame) {
-  static const uint16_t frames[] = {1,   30,  45,  75,  100, 150, 330, 380, 408, 462, 530,
-                                    570, 600, 620, 650, 710, 735, 790, 840, 865, 880};
+  static const uint16_t frames[] = {1,   30,  45,  75,  87,  104, 108, 150, 330, 380, 408, 462,
+                                    530, 570, 600, 620, 650, 710, 735, 790, 840, 865, 880};
   for (unsigned i = 0; i < sizeof frames / sizeof frames[0]; i++)
     if (frames[i] == frame) return 1;
   return 0;

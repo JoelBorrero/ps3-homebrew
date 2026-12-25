@@ -1,12 +1,13 @@
 /* The speed check of ticket 053: plays Capture the Flag, translated with recomp.py --count, on the host and estimates how
  * long each picture's work takes on a PS3, by 040's method at its high end (docs/starfall.md, "Cost"). Built by checks.sh
  * with -DRT_COUNTING=1, from a copy of translator/ with pixels.patch, whose px_n counts the renderer's pixels.
- *   ROMFS=<folder> STAGE=<0 to 6, or 7> ./count
- * STAGE 0 to 6: one player who runs, jumps, dashes and attacks, with three computer players, 1,100 pictures of play on that
- * stage and one pause. 7: two computer players win a round against a player who stands still (as xlat_capture_match).
- * It prints one line. From the start of the match on it fails when a picture is over 15.5 ms, or when one is over 8.0 ms that does
- * not draw the whole canvas again. That happens three times in each run: a match starts, pause and resume, or a match starts, a
- * round is won and the next one starts. Each time it may take two pictures, one after the other. */
+ *   ROMFS=<folder> STAGE=<0 to 6> RUN=<one, four or won> ./count
+ * - one: one player who runs, jumps, dashes and attacks, with three computer players, 1,100 pictures of play and one pause.
+ * - four: four people who do the same, a pause, and later a pause because three pads are pulled out in the same picture.
+ * - won: two computer players win one or two rounds against a player who stands still (as xlat_capture_match).
+ * It prints one line. From the start of the match on it fails when a picture is over 15.5 ms, or when pictures are over 8.0 ms at
+ * more moments than the canvas is drawn whole: a match's start, each pause and its end, each won round and the next one's start.
+ * That is 3 moments for one, and 5 for four and won. A moment is up to three pictures, one after the other. */
 #define RT_NX_HOST_HOOKS
 #define RT_NX_HOST_FRAMEBUFFER
 #define RT_SDL_HOST_PAD
@@ -24,10 +25,18 @@
 
 static uint32_t frames;
 static int stage = -1;
+static int people, won; /* RUN is four, or won */
 
 static uint32_t end(void)
 {
-  return stage == 7 ? 1800 : START_AT + 200 + 1100;
+  return won ? 3600 : START_AT + 200 + 1100;
+}
+
+static void setup(void)
+{
+  stage = atoi(getenv("STAGE"));
+  people = !strcmp(getenv("RUN"), "four");
+  won = !strcmp(getenv("RUN"), "won");
 }
 
 int rt_sdl_host_pad(int index, rt_sdl_pad *pad)
@@ -35,40 +44,47 @@ int rt_sdl_host_pad(int index, rt_sdl_pad *pad)
   enum { CIRCLE = 0, CROSS = 1, SQUARE = 3, START = 10, LEFT = 12, RIGHT = 14, DOWN = 15 };
   const uint32_t n = frames;
   if (stage < 0)
-    stage = atoi(getenv("STAGE"));
-#define PRESS(at, b) \
-  if (n >= (at) && n < (at) + 3u) pad->buttons |= 1u << (b)
+    setup();
+#define PRESS(at, b) (pad->buttons |= n >= (at) && n < (at) + 3u ? 1u << (b) : 0u)
+  if (index > (people ? 3 : won ? 1 : 0))
+    return 0;
   if (index == 0)
     PRESS(20, START);
-  if (stage == 7) {
-    if (index == 1) {
-      PRESS(40, SQUARE);
-      PRESS(50, RIGHT);
-      PRESS(70, RIGHT);
-      PRESS(80, DOWN);
-      PRESS(90, RIGHT);
-      PRESS(START_AT, START);
-    }
-    return index == 1 || (index == 0 && n < 110);
+  else
+    PRESS(94 + 4 * (unsigned)index, SQUARE);
+  if (index == 0)
+    for (unsigned i = 0; i < (unsigned)stage; i++)
+      PRESS(40 + 8 * i, RIGHT);
+  if (won) {
+    if (index == 0)
+      return n < 150;
+    PRESS(110, DOWN);
+    PRESS(120, RIGHT);
+    PRESS(START_AT, START);
+    return 1;
   }
-  if (index != 0)
+  if (people && index > 0 && n >= 1000 && n < 1060)
     return 0;
-  for (unsigned i = 0; i < (unsigned)stage; i++)
-    PRESS(40 + 8 * i, RIGHT);
-  PRESS(100, DOWN);
-  PRESS(110, RIGHT);
-  PRESS(120, RIGHT);
-  PRESS(START_AT, START);
-  PRESS(900, START);
-  PRESS(930, START);
-  if (n >= START_AT + 200 && (n < 890 || n > 940)) {
-    const uint32_t t = n % 160;
+  if (index == 0) {
+    if (!people) {
+      PRESS(100, DOWN);
+      PRESS(110, RIGHT);
+      PRESS(120, RIGHT);
+    }
+    PRESS(START_AT, START);
+    PRESS(900, START);
+    PRESS(930, START);
+    if (people)
+      PRESS(1030, START);
+  }
+  if (n >= START_AT + 200 && (n < 890 || n > 940) && (!people || n < 1000 || n > 1070)) {
+    const uint32_t m = n + 37 * (unsigned)index, t = m % 160;
     pad->buttons |= 1u << (t < 90 ? RIGHT : LEFT);
-    if (n % 40 < 12 || (n % 40 >= 20 && n % 40 < 24))
+    if (m % 40 < 12 || (m % 40 >= 20 && m % 40 < 24))
       pad->buttons |= 1u << CROSS;
-    if (n % 55 < 4)
+    if (m % 55 < 4)
       pad->buttons |= 1u << SQUARE;
-    if (n % 70 < 4)
+    if (m % 70 < 4)
       pad->buttons |= 1u << CIRCLE;
   }
   return 1;
@@ -98,7 +114,7 @@ void rt_nx_host_exit(void)
 }
 
 static double sum, most;
-static unsigned count, over, bad, times, at;
+static unsigned count, over, bad, times, at, row;
 
 /* The estimate for all that ran so far. A guest instruction is 5.64 PPU instructions, a helper's call 50, a dispatch 143; a
  * pixel 14 when it is copied, 30 when it is clear, 57 when it is blended or coloured; 4 clock cycles an instruction. */
@@ -129,7 +145,8 @@ void rt_sdl_host_picture(const rt_sdl_picture *p)
     bad++;
   if (ms > PLAY) {
     over++;
-    if (over == 1 || frames > at + 1)
+    row = over > 1 && frames == at + 1 ? row + 1 : 1;
+    if (row % 3 == 1)
       times++;
     at = frames;
     printf("  picture %u: %.1f ms\n", (unsigned)frames, ms);
@@ -138,8 +155,8 @@ void rt_sdl_host_picture(const rt_sdl_picture *p)
     count++;
   }
   if (frames == end()) {
-    const int ok = !bad && times <= 3;
-    printf("stage %d: play mean %.1f ms, most %.1f ms, %u over 8.0 ms at %u times, %s\n", stage, sum / count, most, over, times, ok ? "PASS" : "FAIL");
+    const int ok = !bad && times <= (people || won ? 5 : 3);
+    printf("stage %d, %s: play mean %.1f ms, most %.1f ms, %u over 8.0 ms at %u times, %s\n", stage, getenv("RUN"), sum / count, most, over, times, ok ? "PASS" : "FAIL");
     fflush(stdout);
     _exit(!ok);
   }

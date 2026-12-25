@@ -42,6 +42,10 @@ cp -R "$repo/third_party/capture/." "$src/"
   echo "generate: ports/capture/capture.patch does not apply to third_party/capture" >&2
   exit 1
 }
+if cmp -s "$src/core/game.c" "$repo/third_party/capture/core/game.c"; then
+  echo "generate: git apply changed nothing, as it does in a git repo: use an <out dir> outside" >&2
+  exit 1
+fi
 cp "$port/Makefile" "$src/"
 export PYTHONDONTWRITEBYTECODE=1
 if test "$name" = replays; then

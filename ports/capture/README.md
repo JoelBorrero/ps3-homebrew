@@ -9,6 +9,7 @@ Brings Capture the Flag (`third_party/capture/`, C, for the Nintendo 64 and PCs)
 | `capture.patch` | the changes to upstream's files; its header says what each does and why |
 | `tools/controls.py` | our own drawing of a PS3 controller, for the CONTROLS screen |
 | `PIL/` | a stand-in for Pillow, which the lanes container does not have: only what upstream's tools use |
+| `romfs.sha256` | the hashes of the sheets and sounds that the tools make (below) |
 | `levels/` | the seven levels and the computer players' routes, made by upstream's tools (below) |
 | `CREDITS.txt` | the credits and licences that go into the package |
 | `Makefile` | builds the game, or the replay test, with devkitA64 and devkitPro's SDL2 portlib |
@@ -38,6 +39,15 @@ mkdir /var/tmp/levels && bash ports/capture/make-levels.sh /var/tmp/levels && di
 
 The ticket's checks do the same. Do it after any change to `core/`, `tools/ldtk_import.py` or `arena.ldtk`: the game stops with a
 message when a route file does not fit its level.
+
+## The hashes of the sheets and sounds
+
+The tests do not show every stage and player, so the ticket's checks compare all sheets and sounds with `romfs.sha256`. After a change
+that is meant to alter them, look at the pictures and make the list again:
+
+```sh
+cd <out dir of generate.sh>/romfs && find sheets audio -type f | LC_ALL=C sort | xargs sha256sum > <repo>/ports/capture/romfs.sha256
+```
 
 ## Changing the patch
 

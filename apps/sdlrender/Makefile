@@ -101,6 +101,7 @@ else ifeq ($(PROGRAM),capture)
 CAPTURE_SRC	:=	$(SDLRENDER_REPO)/third_party/capture
 CAPTURE_PORT	:=	$(SDLRENDER_REPO)/ports/capture
 PROGRAM_SRC	:=	$(wildcard $(CAPTURE_SRC)/core/* $(CAPTURE_SRC)/platform/common/* $(CAPTURE_SRC)/tools/*) \
+			$(shell find $(CAPTURE_SRC)/new-assets -type f | sed 's/ /\\ /g') \
 			$(CAPTURE_PORT)/capture.patch $(CAPTURE_PORT)/main.c $(CAPTURE_PORT)/Makefile
 else
 PROGRAM_SRC	:=	$(wildcard $(SDLRENDER_REPO)/tests/switch/$(PROGRAM)/source/*) \

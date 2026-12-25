@@ -178,21 +178,41 @@ static void canvas_draw(Canvas *c, const Game *g, int rows)
     c->rows = rows;
 }
 
+/* When the game stops, a bright canvas of the same step makes the dark one: that costs less than a whole new one. */
+static bool canvas_dim(int step)
+{
+    for (int i = 0; i < 2; i++)
+        if (canvas[i].step == step && !canvas[i].dark && canvas[i].rows == VIEW_H) {
+            shown = !i;
+            canvas_start(&canvas[shown], step, true);
+            SDL_SetRenderTarget(ren, canvas[shown].t);
+            SDL_RenderCopy(ren, canvas[i].t, nullptr, nullptr);
+            draw_fill(nullptr, 0, 0, VIEW_W, VIEW_H, DIM);
+            canvas[shown].rows = VIEW_H;
+            return true;
+        }
+    return false;
+}
+
 static void draw_canvas(const Game *g, bool dark)
 {
     int step = scene_sky_step(g);
     bool whole = false;         /* a whole canvas is enough work for one picture */
-    if (canvas[shown].step != step || canvas[shown].dark != dark) {
+    if (dark && !canvas[shown].dark && canvas_dim(step)) {
+        whole = true;
+    } else if (canvas[shown].step != step || canvas[shown].dark != dark) {
         shown = !shown;
         if (canvas[shown].step != step || canvas[shown].dark != dark)
             canvas_start(&canvas[shown], step, dark);
         whole = canvas[shown].rows == 0;
         canvas_draw(&canvas[shown], g, VIEW_H);
     }
+    if (g->paused)
+        return;                 /* the sky stands still, and the other canvas may serve when the game goes on */
     Canvas *next = &canvas[!shown];
     if (next->step != step + 1 || next->dark != dark)
         canvas_start(next, step + 1, dark);
-    if (!g->paused && !whole)
+    if (!whole)
         canvas_draw(next, g, (int)(g->anim % 4 + 1) * (VIEW_H / 4));
 }
 
@@ -553,8 +573,10 @@ int main(int argc, char **argv)
         if (g.title == TITLE_SETUP)
             fit_places(&g);
         if (level.name != stages[g.stage]) {
+            uint8_t humans = g.humans;      /* game_set_level starts from an empty game */
             load_stage(g.stage, &tuning);
             game_set_level(&g, &level);
+            g.humans = humans;
         }
         play_sounds(dev, g.sfx);
         draw(&g);

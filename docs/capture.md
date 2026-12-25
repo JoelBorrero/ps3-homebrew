@@ -53,8 +53,9 @@ sprites are made when a sheet is loaded.
 
 `romfs/` next to the program (`/dev_hdd0/game/HCTF00053/USRDIR/romfs` once installed) has the sheets (`sheets/*.rgba`: "RGBA", width and
 height as two big-endian 16-bit numbers, then the pixels), the levels and routes (`levels/`, big-endian), the 16 sounds
-(`audio/*.wav`, little-endian) and `CREDITS.txt`. The game reads its numbers byte by byte or through SDL. When a file is missing, cut
-short or does not fit, it prints `capture: ...` on the TTY and ends.
+(`audio/*.wav`, little-endian) and `CREDITS.txt`. The game reads its numbers byte by byte or through SDL. When a file is
+missing, or a sheet, level or route file is cut short or does not fit, it prints `capture: ...` on the TTY and ends. A sound that is cut
+short after its header only plays short, without a message.
 
 `generate.sh` makes the sheets and the sounds at build time with upstream's Python tools. The levels and routes are in the repo
 ([ports/capture/README.md](../ports/capture/README.md), "Making the levels again").
@@ -70,13 +71,14 @@ As Starfall ([starfall.md](starfall.md), "Build"), with `capture` for `starfall`
   matches, 62,594 steps, through the translated rules without pictures. Each must end on the hash that upstream recorded. The
   ticket's checks also ran it on a big-endian CPU under QEMU.
 - `tests/switch-host/xlat_capture` (x86-64) and `tests/switch-ps3-emulator/capture_frames` (RPCS3) play the same scripted game of 889
-  pictures, `xlat_capture/script.h`: title, a second controller, TEAMS, another stage, the countdown, play, a controller that joins in
-  play, pause, CONTROLS, CREDITS, a controller pulled out and back, and quitting. They print the hashes of 21 pictures and of the
+  pictures, `xlat_capture/script.h`: title, a second controller, PLAYERS and TEAMS, another stage, the countdown, play, a controller that joins in
+  play, pause, CONTROLS, CREDITS, a controller pulled out and back, and quitting. They print the hashes of 23 pictures and of the
   sound. Every picture must come through the picture hook, or the test fails.
 - `tests/switch-host/xlat_capture_match` (x86-64 only) plays a whole match of 4,280 pictures to the winner's screen and the menu. Every step of
   the game runs, but only the 20 pictures up to each checkpoint are drawn in full, to save time.
 
-The expected files of each pair are the same, so both machines draw and play exactly the same.
+The expected files of each pair are the same, so both machines draw and play exactly the same. The ticket's checks also compare all
+sheets and sounds with `ports/capture/romfs.sha256`, because the tests do not show every stage and player.
 
 ## Cost
 
@@ -85,17 +87,19 @@ x86-64; the time is by 040's method at its high end ([starfall.md](starfall.md),
 instruction, 50 for a helper, 143 for a dispatch, 14 to 57 for a pixel, and 4 clock cycles for each. The low end is a third to a half of
 it. The copy to the RSX is not in it, about 1 ms. A picture has 16.7 ms.
 
-| Stage, one player and three computer players | Play, mean | Slowest picture |
-|---|---|---|
-| Arena, Forest | 3.5 ms | 14.3 ms |
-| Desert | 4.2 ms | 14.7 ms |
-| Snow | 3.5 ms | 14.2 ms |
-| Lava | 3.5 ms | 14.1 ms |
-| Sky | 3.6 ms | 14.3 ms |
-| Factory | 4.5 ms | 15.1 ms |
+| Stage | Play, mean | Slowest picture: a pause | Slowest picture: a won round |
+|---|---|---|---|
+| Arena | 3.5 ms | 10.5 ms | 10.7 ms |
+| Forest | 3.5 ms | 10.5 ms | 9.6 ms |
+| Desert | 4.2 ms | 11.2 ms | 10.7 ms |
+| Snow | 3.5 ms | 10.5 ms | 13.5 ms |
+| Lava | 3.5 ms | 10.5 ms | 13.2 ms |
+| Sky | 3.6 ms | 11.3 ms | 10.7 ms |
+| Factory | 4.5 ms | 11.5 ms | 14.3 ms |
 
-The slowest picture is the one that pauses the game: it draws a whole dark canvas. A won round does so twice, in two pictures of 13.9 ms. All
-others are under 8.5 ms. Changing the stage takes a few pictures, in the menu only: the port loads its sheets and draws the layer.
+The pauses are the slowest of two runs: one player with three computer players, and four players of whom three lose their controllers in the
+same picture. A pause makes the dark canvas from the bright one. A won round draws the dark canvas over two or three pictures. All other
+pictures are under 8.5 ms. Changing the stage takes a few pictures, in the menu only: the port loads its sheets and draws the layer.
 
 The normal build prints a line on the TTY every 600 frames, as Starfall's does ([starfall.md](starfall.md), "The time lines"):
 

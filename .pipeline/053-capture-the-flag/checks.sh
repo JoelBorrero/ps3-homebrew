@@ -38,7 +38,7 @@ ticket_before() {
 }
 
 ticket_after() {
-  local L=$LOGS/053 W n
+  local L=$LOGS/053 W n r
   W=$(mktemp -d)
 
   # The replays on a big-endian CPU: the lane takes only committed C.
@@ -70,19 +70,25 @@ ticket_after() {
   test "$(cat "$W/levels.rc")" = 0 || bad "the levels or routes are not what the tools make (053/levels.log)"
   test "$(cat "$W/count.rc")" = 0 || { bad "the counted program does not build (053/count.log)"; rm -rf "$W"; return 0; }
 
-  # The time of a picture, estimated, on each stage.
-  for n in 0 1 2 3 4 5 6 7; do
-    (ROMFS=$W/gen/romfs STAGE=$n timeout 60 "$W/count" > "$L/speed.$n" 2>&1; echo $? > "$W/speed.$n") &
+  # The time of a picture, estimated, on each stage: one player, four with pads pulled out, and won rounds.
+  for r in one four won; do for n in 0 1 2 3 4 5 6; do echo "$r $n"; done; done |
+    ROMFS=$W/gen/romfs W=$W L=$L xargs -P 4 -L 1 bash -c \
+      'RUN=$0 STAGE=$1 timeout 60 "$W/count" > "$L/speed.$0.$1" 2>&1; echo $? > "$W/speed.$0.$1"'
+  for r in one four won; do
+    for n in 0 1 2 3 4 5 6; do
+      tail -n 1 "$L/speed.$r.$n"
+      test "$(cat "$W/speed.$r.$n")" = 0 || bad "a picture is too slow (053/speed.$r.$n)"
+    done
   done
-  wait
-  for n in 0 1 2 3 4 5 6 7; do
-    tail -n 1 "$L/speed.$n"
-    test "$(cat "$W/speed.$n")" = 0 || bad "a picture is too slow (053/speed.$n)"
-  done
+
+  # The sheets and sounds are the committed list's, all of them and no other.
+  (cd "$W/gen/romfs" && find sheets audio -type f | LC_ALL=C sort | xargs sha256sum) > "$L/romfs.sha256"
+  diff ports/capture/romfs.sha256 "$L/romfs.sha256" > "$L/sheets.log" ||
+    bad "the sheets or sounds are not those of ports/capture/romfs.sha256 (053/sheets.log)"
 
   # A missing file, a short one, and routes of another level end the program with a message.
   stops() { # <stage> <message>
-    ROMFS=$W/bad STAGE=$1 timeout 60 "$W/count" > "$L/stop.log" 2>&1
+    ROMFS=$W/bad RUN=one STAGE=$1 timeout 60 "$W/count" > "$L/stop.log" 2>&1
     test $? = 1 && grep -q "^capture: $2" "$L/stop.log" || bad "the game does not stop with 'capture: $2'"
     rm -rf "$W/bad"
   }

@@ -105,14 +105,6 @@ class _Image:
             out.data[y * w * 4:(y + 1) * w * 4] = b"".join(row[c:c + 4] for c in columns)
         return out
 
-    def save(self, path):
-        def chunk(kind, data):
-            return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
-        rows = b"".join(b"\0" + bytes(self.data[y * self.width * 4:(y + 1) * self.width * 4]) for y in range(self.height))
-        with open(path, "wb") as f:
-            f.write(SIGNATURE + chunk(b"IHDR", struct.pack(">IIBBBBB", *self.size, 8, 6, 0, 0, 0)) +
-                    chunk(b"IDAT", zlib.compress(rows, 9)) + chunk(b"IEND", b""))
-
 
 SIGNATURE = b"\x89PNG\r\n\x1a\n"
 
