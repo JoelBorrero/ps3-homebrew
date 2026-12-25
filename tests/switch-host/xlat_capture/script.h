@@ -82,18 +82,23 @@ static inline int capture_checkpoint(uint32_t frame) {
   return 0;
 }
 
-/* The second run of ../xlat_capture/main.c, which starts with what the first one saved: MUSIC OFF. START, another
- * stage, which must not turn the music on, START; the next START pauses the countdown, and MUSIC, the fourth line, is chosen. Until the
- * first press nothing may sound; the last pictures must. */
-#define CAPTURE_KEPT_FRAMES 120u
+/* The second run of ../xlat_capture/main.c, which starts with what the first one saved: MUSIC OFF. Until the first press nothing may
+ * sound, after MUSIC ON the music must, and all its sound together has the hash CAPTURE_KEPT_HASH.
+ * - 20: START; 28: another stage, which must not turn the music on; 36: START; 46: START pauses the countdown; 70: MUSIC ON, the
+ *   fourth line; 100: START goes on.
+ * - 340: a pause in play; 364: MUSIC OFF; 382: MUSIC ON, and the tune goes on where it stopped; 404: RESTART.
+ * - 660: a pause in play; 674: QUIT TO TITLE, with the menu tune. */
+#define CAPTURE_KEPT_FRAMES 750u
+#define CAPTURE_KEPT_HASH UINT64_C(0xe580327d100270e1)
 #define CAPTURE_KEPT_PRESS 20u
 #define CAPTURE_KEPT_ON 90u
 
 static inline int capture_kept_pad(uint32_t frames, int index, rt_sdl_pad *pad) {
-  enum { CROSS = 1, START = 10, RIGHT = 14, DOWN = 15 };
-  static const struct { uint8_t from, button; } script[] = {
+  enum { CROSS = 1, START = 10, UP = 13, RIGHT = 14, DOWN = 15 };
+  static const struct { uint16_t from, button; } script[] = {
       {CAPTURE_KEPT_PRESS, START}, {28, RIGHT}, {36, START}, {46, START}, {52, DOWN}, {58, DOWN},
-      {64, DOWN}, {70, CROSS}};
+      {64, DOWN}, {70, CROSS}, {100, START}, {340, START}, {346, DOWN}, {352, DOWN}, {358, DOWN}, {364, CROSS}, {382, CROSS},
+      {398, UP}, {404, CROSS}, {660, START}, {668, UP}, {674, CROSS}};
   for (unsigned i = 0; i < sizeof script / sizeof script[0]; i++)
     if (index == 0 && frames >= script[i].from && frames < script[i].from + 3u) pad->buttons |= 1u << script[i].button;
   return index == 0;

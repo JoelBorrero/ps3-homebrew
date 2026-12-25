@@ -395,9 +395,10 @@ static void keep_quiet(bool quiet)
 static bool kept_quiet(void)
 {
     FILE *f = fopen(QUIET_FILE, "rb");
-    if (f)
+    bool there = f;
+    if (there)
         fclose(f);
-    return f;
+    return there;
 }
 
 /* ---- pads ---------------------------------------------------------------------- */

@@ -149,3 +149,29 @@ In RPCS3 with the keyboard, then on the PS3.
 9. Send the work-time lines from the log.
    Result:
    Log or screenshot:
+
+## Round 1 fixes
+The fix plan of `04-triage.md`. No expected file and no picture hash changed.
+- **The second start of `xlat_capture` goes on after MUSIC ON:** play, pause, MUSIC OFF and ON, RESTART, play, pause, QUIT TO TITLE; 750 pictures instead of 120. Its sound's hash is
+  `CAPTURE_KEPT_HASH` in `script.h`; `main.c` prints a line only when it is wrong. I looked at 14 pictures of it: every press does what the script says.
+  MUSIC OFF and ON in the second pause is more than the fix plan names: without it the tune has not moved yet, and nobody sees that MUSIC ON starts it again.
+- **The review's five faults, planted again** in one build (with none of them on, the output is right):
+
+  | Fault | What `xlat_capture` prints now |
+  |---|---|
+  | after a pause the music stays quieter | the second start's sound has another hash |
+  | the title after QUIT TO TITLE keeps the match tune | the same |
+  | MUSIC ON starts the tune again | the same |
+  | the volume jumps up without a fade | the same |
+  | RESTART turns the music off | the same, and "MUSIC ON left the file" |
+- **`capture_music_test`** has codes 5 and 6, a file with a byte too many, and a 1 in each upper byte of the length. They print only when wrong. Planted, each caught: a file that is too long is taken; the upper
+  three bytes, or only the last, are not read; code 5 or code 6 moves the step wrongly.
+- `kept_quiet` no longer returns the closed file's pointer. `docs/capture.md` says which TEAMS four people can choose; the README says what Apple's clang needs.
+
+Run in one lanes container, 3 processors, side by side:
+- `bash tools/host-lane.sh tests/host/capture_music_test.c`: 1 passed, 0 failed
+- `HOST_TESTS_DIR=tests/switch-host bash tools/host-lane.sh tests/switch-host/xlat_capture`: 1 passed, 0 failed, 69 s with `generate.sh`. The program alone, built with the lane's options, takes
+  **1.5 s** of its 10 s (three runs, nothing beside it)
+- `ticket_before`: nothing wrong
+
+Not run again: `xlat_capture_match`, the emulator's tests and `ticket_after`. `main.c` of the game changed only in `kept_quiet`; the complete run has them.

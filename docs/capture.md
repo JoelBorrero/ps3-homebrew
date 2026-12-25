@@ -26,7 +26,8 @@ Carrying a flag you cannot dash or attack.
 - **Who plays.** A controller gets a place with its first press. In a match it takes a place over from the computer, and that press
   already counts. The match menu's TEAMS row shows who is red and who is blue; left and right swap two places, so two people can
   play against each other or together against the computer. "P1" is the first controller, the number of its light, wherever its player stands;
-  "CPU" is the computer. The names stand over the heads until GO is gone.
+  "CPU" is the computer. With four people TEAMS has two settings, P1 P3 against P2 P4 and P1 P2 against P3 P4; for P1 and P4 against P2 and P3
+  they join in another order. The names stand over the heads until GO is gone.
 - **A controller that is pulled out** or switched off pauses the game, and the pause names the player. After RESUME the computer plays
   that place until the controller is back and a button is pressed. Another controller without a place can take it over too.
 - The pause menu has CONTROLS, CREDITS and MUSIC, which Cross turns off and on. The choice is kept, also when the game is left. MUSIC is
@@ -103,7 +104,8 @@ As Starfall ([starfall.md](starfall.md), "Build"), with `capture` for `starfall`
 - `tests/switch-host/xlat_capture_match` (x86-64 only) plays a whole match of 4,500 pictures to the winner's screen and the menu.
   Every step of the game runs, but only the 20 pictures up to each checkpoint are drawn in full, to save time. Every file comes
   slowly there, and the sound must not have a gap.
-- `xlat_capture` also starts the game a second time with the first one's saved files: it must be silent, and MUSIC ON must delete the file.
+- `xlat_capture` also starts the game a second time with the first one's saved files: it must be silent, and MUSIC ON must delete the
+  file. Then come pauses, RESTART and QUIT TO TITLE, with the music on.
 - `tests/host/capture_music_test.c` checks the tunes' form: known codes, the limits, the end and the start again.
 
 The expected files of each pair are the same, so both machines draw and play exactly the same. The ticket's checks also compare all

@@ -8,7 +8,8 @@
  * (tests/switch-ps3-emulator/capture_frames) prints the same lines.
  * The game runs in a process of its own, with a folder made for this run, through apps/sdlrender's saves.h, as on the PS3. It
  * leaves the music off. A second process starts with that folder: it must be silent, turns the music on, and must delete the
- * file. That prints a line only when it is wrong.
+ * file. Then it goes through pauses, RESTART and QUIT TO TITLE, and its sound must have script.h's CAPTURE_KEPT_HASH. That
+ * prints a line only when it is wrong.
  * ../xlat_capture_match/main.c includes this file with another script, CAPTURE_SCRIPT, whose capture_drawn says which frames'
  * copies into the game's own textures are made, when it defines CAPTURE_DRAWN. With
  * CAPTURE_SLOW_NS each file takes that long and more, and the number of gaps in the sound is printed. */
@@ -104,6 +105,8 @@ static void done(void)
       printf("MUSIC OFF is not kept: the title is not silent\n");
     if (!late)
       printf("no music after MUSIC ON\n");
+    if (sdlaudio_hash != CAPTURE_KEPT_HASH)
+      printf("the second start's sound has hash %016llx\n", (unsigned long long)sdlaudio_hash);
     fflush(stdout);
     return;
   }

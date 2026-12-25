@@ -49,8 +49,8 @@ place: they decide the bytes. `match_bpm` there is the speed of the match's tune
 number make the hashes again (below), and the expected `audio` lines of `xlat_capture`, `xlat_capture_match` and `capture_frames`.
 
 `generate.sh` compares the tunes with `romfs.sha256` and stops when they differ. Another compiler or C library could do that: listen to
-them, then renew the lines. clang on the Mac and GCC 13 in the lanes container make the same bytes. On a Mac without C23's `stdbit.h` the
-compiler needs that header too.
+them, then renew the lines. clang on the Mac and GCC 13 in the lanes container make the same bytes. On a Mac Apple's clang
+needs two things more: C23's header `stdbit.h`, and `-D_Float32=float`.
 
 ## The hashes of the sheets, sounds and tunes
 
