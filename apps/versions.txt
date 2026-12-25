@@ -21,4 +21,4 @@ HSDL00039  01.00  sdlfiles       SDL2 files test
 HSDL00041  01.00  sdlsave        SDL2 save test
 HSDL00042  01.01  sdlcolours     SDL2 colour test
 HSDL00048  01.02  sdlwindow      SDL2 window test
-HSTF00040  01.01  starfall       Starfall
+HSTF00040  01.02  starfall       Starfall
