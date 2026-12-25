@@ -2023,7 +2023,7 @@ is 0.
   `SDL_EventState` for each and returned.
 
 **Joysticks.** Always 8, whether pads are plugged in or not: 4 axes, 28 buttons, 0 hats, name `Switch Controller`,
-instance id = index, always attached.
+instance id = index, attached while the pad is plugged in (053).
 - Buttons 0 to 15: A, B, X, Y, left stick, right stick, L, R, ZL, ZR, +, -, left, up, right, down. 16 to 23: the left
   then the right stick pushed left, up, right, down. 24 to 27 (SL, SR) are never pressed.
 - Axes 0 to 3: left x, left y, right x, right y, -32767 to 32767, down positive.
@@ -2096,6 +2096,8 @@ that programs written before still link:
 - No window events at `SDL_CreateWindow`, where SDL queues some (shown, focus gained). A program that waits for one waits
   forever. A change of the window's size does send its events (048).
 - An unplugged pad reads as nothing pressed and sticks at 0, so releases arrive. SDL keeps the last state.
+- `SDL_JoystickGetAttached` and `SDL_GameControllerGetAttached` are 0 for an open pad that was not plugged in at its last update
+  (053). SDL's Switch driver always says 1, so a program could not see a pad that was pulled out. No event says it.
 - A stop where SDL returns an error or goes on: an index out of range (NULL in SDL), a NULL or closed handle, a call
   without its subsystem, a joystick closed or ended under its controller (SDL then reads freed memory), the event types
   above, and an init with a flag that names no subsystem.

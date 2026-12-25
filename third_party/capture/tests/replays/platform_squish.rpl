@@ -1,0 +1,43 @@
+# platform_squish Sky stage. P1 stands against the left wall by the red
+level sky.lvl
+abilities 7
+tune fruit_min 0x0000ea60
+232 C / C
+3 LC / C
+7 LJC / C
+1 LC / C
+29 LJC / C
+6 C / C
+2 LC / C
+7 LJC / C
+1 LC / C
+66 LJC / C
+15 C / C
+9 JC / C
+22 C / C
+2 C / RC
+15 C / RJC
+1 C / RC
+30 C / RJC
+6 C / C
+2 C / LC
+7 C / LJC
+1 C / LC
+23 C / LJC
+6 C / C
+3 C / LC
+7 C / LJC
+1 C / LC
+33 C / LJC
+6 C / C
+53 C / LC
+2 C / LJC
+1 C / LC
+48 C / LJC
+9 C / C
+2 C / RC
+257 C / C
+11 C / JC
+121 C / C
+hash 0f7cd756
+kos 0 0

@@ -1,6 +1,6 @@
 before init: 8 joysticks, running 0x0
 joystick: running 0x4200, controllers 0 1 1 1 1 1 1 1 1 0
-joystick 6: "Switch Controller" attached 1 axes 4 buttons 28 hats 0
+joystick 6: "Switch Controller" attached 0 axes 4 buttons 28 hats 0
 after its quit: running 0x0
 a delay of 20 ms: ticks ok, ticks64 ok, counter ok at 19200000 Hz
 a wait of 3 ms: 0, *event 0x7f00
@@ -16,6 +16,7 @@ event 0 cdevice-added which 4
 event 0 cdevice-added which 5
 event 0 cdevice-added which 6
 event 0 cdevice-added which 7
+event 0 attached which 0 1
 frame 1 hash 7f0be351d1a69a45
 frame 2 hash d955e6b36e60eac5
 event 2 cbutton-down which 0 button 1
@@ -101,6 +102,7 @@ event 40 caxis which 0 axis 0 value 1750
 event 40 jaxis which 0 axis 0 value 1750
 event 40 caxis which 0 axis 1 value -7000
 event 40 jaxis which 0 axis 1 value -7000
+event 40 attached which 1 1
 event 41 caxis which 0 axis 0 value 2520
 event 41 jaxis which 0 axis 0 value 2520
 event 41 caxis which 0 axis 1 value -8400
@@ -221,6 +223,7 @@ event 85 jbutton-up which 1 button 1
 event 85 caxis which 1 axis 4 value 0
 event 85 jbutton-up which 1 button 8
 event 85 jbutton-up which 1 button 23
+event 85 attached which 1 0
 event 100 cbutton-down which 0 button 6
 event 100 jbutton-down which 0 button 10
 event 100 user 100
