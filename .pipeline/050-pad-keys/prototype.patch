@@ -1,0 +1,171 @@
+--- a/translator/recomp.py
++++ b/translator/recomp.py
+@@ -1894,7 +1894,8 @@
+            'SDL_LoadWAV_RW', 'SDL_FreeWAV',
+            'SDL_GetRenderDrawBlendMode', 'SDL_memset',
+            'SDL_GetWindowSize', 'SDL_SetWindowSize', 'SDL_SetWindowFullscreen', 'SDL_GetWindowFlags',
+-           'SDL_GetNumDisplayModes', 'SDL_GetDisplayMode', 'SDL_GetCurrentDisplayMode', 'SDL_GetDesktopDisplayMode']
++           'SDL_GetNumDisplayModes', 'SDL_GetDisplayMode', 'SDL_GetCurrentDisplayMode', 'SDL_GetDesktopDisplayMode',
++ 'SDL_GetKeyboardState', 'SDL_GetModState', 'SDL_GetKeyFromScancode', 'SDL_GetScancodeFromKey']
+ SDL_SET = frozenset(SDL_LIB)
+ 
+ 
+--- a/translator/runtime/guest.h
++++ b/translator/runtime/guest.h
+@@ -294,6 +294,10 @@
+ void rt_sdl_SDL_GetPerformanceCounter(guest_cpu *cpu, uint64_t at);
+ void rt_sdl_SDL_GetPerformanceFrequency(guest_cpu *cpu, uint64_t at);
+ void rt_sdl_SDL_Delay(guest_cpu *cpu, uint64_t at);
++void rt_sdl_SDL_GetKeyboardState(guest_cpu *cpu, uint64_t at);
++void rt_sdl_SDL_GetModState(guest_cpu *cpu, uint64_t at);
++void rt_sdl_SDL_GetKeyFromScancode(guest_cpu *cpu, uint64_t at);
++void rt_sdl_SDL_GetScancodeFromKey(guest_cpu *cpu, uint64_t at);
+ void rt_sdl_SDL_PumpEvents(guest_cpu *cpu, uint64_t at);
+ void rt_sdl_SDL_PollEvent(guest_cpu *cpu, uint64_t at);
+ void rt_sdl_SDL_WaitEvent(guest_cpu *cpu, uint64_t at);
+--- a/translator/runtime/sdl.c
++++ b/translator/runtime/sdl.c
+@@ -424,6 +424,7 @@
+   sdl_retire(h);
+ }
+ 
++static void sdl_release_keys(uint64_t at);
+ static void sdl_kill_window(sdl_handle *h, uint64_t at)
+ {
+   sdl_window *w = h->obj;
+@@ -432,6 +433,7 @@
+     if (r && !r->dead)
+       sdl_kill_renderer(r, at);
+   }
++  sdl_release_keys(at);
+   free(w);
+   sdl_retire(h);
+ }
+@@ -1630,7 +1632,79 @@
+   sdl_need(SDL_SUB_GAMECONTROLLER, "SDL_GameControllerFromInstanceID", at);
+   cpu->x[0] = id < SDL_JOYSTICKS && sdl_controllers[id] ? sdl_controllers[id]->addr : 0;
+ }
++
++/* ---- Keys (050) */
++#define SDL_KEYS 512
++#define SDL_KEYDOWN_ 0x300u
++#define SDL_KEYUP_ 0x301u
++static uint32_t sdl_window_id;
++static uint8_t sdl_key_state[SDL_KEYS]; /* SDL's */
++static uint16_t sdl_key_mod;
++static uint64_t sdl_key_block;
++static int sdl_key_map;
+ 
++static uint32_t sdl_key_code(uint32_t sc)
++{
++  static const char chars[] = "abcdefghijklmnopqrstuvwxyz1234567890\r\x1b\b\t -=[]\\#;'`,./";
++  if (sc < 4 || sc > 290 || sc == 100 || (sc >= 130 && sc <= 132) || (sc >= 135 && sc <= 152) || (sc >= 165 && sc <= 175) || sc == 222 || sc == 223 || (sc >= 232 && sc <= 256))
++    return 0;
++  if (sc < 57) return (uint8_t)chars[sc - 4];
++  return sc == 76 ? 0x7f : sc | 0x40000000u;
++}
++#ifdef RT_SDL_KEYS
++#include "keys.h"
++static void sdl_send_key(uint32_t sc, int down, const char *name, uint64_t at)
++{
++  static const uint16_t mods[8] = {0x40, 1, 0x100, 0x400, 0x80, 2, 0x200, 0x800};
++  if (sdl_key_state[sc] == down) return;
++  sdl_key_state[sc] = (uint8_t)down;
++  if (sdl_key_block) g_st8(sdl_key_block + sc, (uint64_t)down, at);
++  if (sc >= 224 && sc < 232) sdl_key_mod = (uint16_t)(down ? sdl_key_mod | mods[sc - 224] : sdl_key_mod & ~mods[sc - 224]);
++  else if (down) sdl_key_mod ^= sc == 57 ? 0x2000 : sc == 83 ? 0x1000 : sc == 71 ? 0x8000 : 0;
++  const uint32_t type = down ? SDL_KEYDOWN_ : SDL_KEYUP_;
++  if (!sdl_enabled(type)) return;
++  sdl_event e = sdl_new_event(type, (int)sdl_window_id);
++  e.b[12] = (uint8_t)down;
++  sdl_put32(&e, 16, sc); sdl_put32(&e, 20, sdl_key_code(sc)); sdl_put32(&e, 24, sdl_key_mod);
++  sdl_queue_event(e, name, at);
++}
++static sdl_window *sdl_live_window(void);
++static void sdl_update_keys(const char *name, uint64_t at)
++{
++  static uint8_t held[SDL_KEYS]; /* the driver's */
++  uint8_t now[SDL_KEYS] = {0};
++  uint32_t buttons[SDL_JOYSTICKS];
++  if (!sdl_live_window()) return;
++  for (int i = 0; i < SDL_JOYSTICKS; i++) buttons[i] = sdl_read_pad(i).buttons;
++  for (int r = 0; r < RT_KEYROWS; r++) for (int i = 0; i < SDL_JOYSTICKS; i++)
++    if (sdl_key_rows[r].pads >> i & 1 && buttons[i] >> sdl_key_rows[r].button & 1) now[sdl_key_rows[r].key] = 1;
++  for (uint32_t k = 0; k < SDL_KEYS; k++) if (now[k] != held[k]) { sdl_send_key(k, now[k], name, at); held[k] = now[k]; }
++}
++#endif
++static void sdl_release_keys(uint64_t at)
++{
++#ifdef RT_SDL_KEYS
++  for (uint32_t k = 0; k < SDL_KEYS; k++) sdl_send_key(k, 0, "SDL_DestroyWindow", at);
++#else
++  (void)at;
++#endif
++}
++void rt_sdl_SDL_GetKeyboardState(guest_cpu *cpu, uint64_t at)
++{
++  if (cpu->x[0]) g_st32(cpu->x[0], SDL_KEYS, at);
++  if (!sdl_key_block) { sdl_key_block = sdl_guest_alloc(SDL_KEYS, "SDL_GetKeyboardState", at);
++    for (int k = 0; k < SDL_KEYS; k++) g_st8(sdl_key_block + (unsigned)k, sdl_key_state[k], at); }
++  cpu->x[0] = sdl_key_block;
++}
++void rt_sdl_SDL_GetModState(guest_cpu *cpu, uint64_t at) { (void)at; cpu->x[0] = sdl_key_mod; }
++void rt_sdl_SDL_GetKeyFromScancode(guest_cpu *cpu, uint64_t at) { (void)at; cpu->x[0] = sdl_key_map ? sdl_key_code((uint32_t)cpu->x[0]) : 0; }
++void rt_sdl_SDL_GetScancodeFromKey(guest_cpu *cpu, uint64_t at)
++{
++  const uint32_t key = (uint32_t)cpu->x[0]; (void)at; uint32_t sc = 0;
++  while (sc < SDL_KEYS && (sdl_key_map ? sdl_key_code(sc) : 0) != key) sc++;
++  cpu->x[0] = sc < SDL_KEYS ? sc : 0;
++}
++
+ /* ---- Event calls (037) */
+ 
+ /* Whether any joystick event type, 0x600 to 0x607, is enabled. */
+@@ -1648,6 +1722,10 @@
+ {
+   if (sdl_counts[SDL_SUB_VIDEO] && !rt_nx_host_running())
+     sdl_queue_event(sdl_new_event(SDL_QUIT_, 0), name, at);
++#ifdef RT_SDL_KEYS
++  else if (sdl_counts[SDL_SUB_VIDEO])
++    sdl_update_keys(name, at);
++#endif
+   if (sdl_joystick_events())
+     sdl_update_joysticks(name, at);
+   sdl_serve(cpu, at);
+@@ -1837,6 +1915,7 @@
+   }
+   if (sub == SDL_SUB_AUDIO && sdl_enabled(SDL_AUDIODEVICEADDED_)) /* the one output device; iscapture, at 12, is 0 */
+     sdl_queue_event(sdl_new_event(SDL_AUDIODEVICEADDED_, 0), name, at);
++  if (sub == SDL_SUB_VIDEO) sdl_key_map = 1;
+   if (sub == SDL_SUB_JOYSTICK)
+     for (int i = 0; i < SDL_JOYSTICKS; i++) /* not the axes: SDL's driver keeps them apart */
+       sdl_pads[i].buttons = sdl_read_pad(i).buttons;
+@@ -1845,7 +1924,7 @@
+       sdl_queue_event(sdl_new_event(SDL_CONTROLLERDEVICEADDED_, i), name, at);
+ }
+ 
+-static uint32_t sdl_window_id; /* the newest window's id; they start again with SDL_INIT_VIDEO */
++/* moved */ static uint32_t sdl_window_id; /* the newest window's id; they start again with SDL_INIT_VIDEO */
+ 
+ /* Destroys every live window (with its renderer and textures), renderer and texture. Surfaces stay, as in SDL. */
+ static void sdl_end_video(uint64_t at)
+--- a/translator/runtime/keys.h
++++ b/translator/runtime/keys.h
+@@ -0,0 +1,17 @@
++/* names for the rows of a port's keys.h (prototype) */
++enum { RT_KEYPAD_ANY = 0xff, RT_KEYPAD_0 = 1, RT_KEYPAD_1 = 2, RT_KEYPAD_2 = 4, RT_KEYPAD_3 = 8, RT_KEYPAD_4 = 16, RT_KEYPAD_5 = 32, RT_KEYPAD_6 = 64, RT_KEYPAD_7 = 128 };
++enum { RT_KEYBTN_CIRCLE, RT_KEYBTN_CROSS, RT_KEYBTN_TRIANGLE, RT_KEYBTN_SQUARE, RT_KEYBTN_L3, RT_KEYBTN_R3, RT_KEYBTN_L1, RT_KEYBTN_R1, RT_KEYBTN_L2, RT_KEYBTN_R2, RT_KEYBTN_START, RT_KEYBTN_SELECT,
++  RT_KEYBTN_LEFT, RT_KEYBTN_UP, RT_KEYBTN_RIGHT, RT_KEYBTN_DOWN, RT_KEYBTN_LSTICK_LEFT, RT_KEYBTN_LSTICK_UP, RT_KEYBTN_LSTICK_RIGHT, RT_KEYBTN_LSTICK_DOWN, RT_KEYBTN_RSTICK_LEFT, RT_KEYBTN_RSTICK_UP, RT_KEYBTN_RSTICK_RIGHT, RT_KEYBTN_RSTICK_DOWN };
++enum { RT_KEY_A = 4, RT_KEY_B, RT_KEY_C, RT_KEY_D, RT_KEY_W = 26, RT_KEY_1 = 30, RT_KEY_2, RT_KEY_RETURN = 40, RT_KEY_ESCAPE, RT_KEY_BACKSPACE, RT_KEY_TAB, RT_KEY_SPACE, RT_KEY_CAPSLOCK = 57, RT_KEY_SCROLLLOCK = 71, RT_KEY_RIGHT = 79, RT_KEY_LEFT, RT_KEY_DOWN, RT_KEY_UP, RT_KEY_NUMLOCKCLEAR,
++  RT_KEY_LCTRL = 224, RT_KEY_LSHIFT, RT_KEY_LALT, RT_KEY_LGUI, RT_KEY_RCTRL, RT_KEY_RSHIFT, RT_KEY_RALT };
++#define PAD_KEY(pad, button, key) RT_KEYROW_##pad##_##button##_##key,
++enum {
++#include RT_SDL_KEYS
++  RT_KEYROWS };
++#undef PAD_KEY
++_Static_assert(RT_KEYROWS > 0, "the table of keys has no rows");
++#define PAD_KEY(pad, button, key) {RT_KEYPAD_##pad, RT_KEYBTN_##button, RT_KEY_##key},
++static const struct { uint8_t pads, button, key; } sdl_key_rows[] = {
++#include RT_SDL_KEYS
++};
++#undef PAD_KEY
