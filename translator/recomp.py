@@ -634,9 +634,9 @@ def decode(w, pc):
         return decode_fp(w, pc)
     if w & 0x9e000000 == 0x0e000000:
         return decode_simd(w, pc)
-    # Advanced SIMD scalar (bits 31 and 30 01): four conversions only (040)
+    # Advanced SIMD scalar (bits 31 and 30 01): four conversions (040) and the 1H, 1S and 1D forms of the vector list
     if w & 0xde000000 == 0x5e000000:
-        return decode_fp_cvt(w)
+        return decode_fp_cvt(w) or decode_simd_scalar(w)
 
     # Loads and stores (bit 26 set: the FP and SIMD registers)
     if w & 0x0a000000 == 0x08000000:
@@ -899,7 +899,13 @@ VECTOR_LIST = ['ADD 16B vec', 'ADD 4S vec', 'ADDV 4S across', 'AND 16B vec', 'BI
                'SSHR 2S imm',  # 040
                'SSHR 4S imm',
                'SUB 4S vec', 'UMAX 16B vec',
-               'UMOV D to-x', 'ZIP1 4S vec']  # 030: the forms GCC's vectoriser makes in switch-breakout
+               'UMOV D to-x', 'ZIP1 4S vec',  # 030: the forms GCC's vectoriser makes in switch-breakout
+               # 051: what two more games, newlib's maths functions and GCC's next choices need
+               'ADD 1D vec', 'ADD 2S vec', 'ADDV 8B across', 'AND 8B vec', 'BIC 8B vec', 'BIF 8B vec', 'BIT 8B vec',
+               'BSL 8B vec', 'CNT 8B vec', 'EOR 8B vec', 'FABD 1D vec', 'FABD 1S vec', 'FCMLT 1S zero', 'MOVI 2D imm',
+               'MVNI 2S imm', 'MVNI 4S imm', 'NEG 2S vec', 'ORN 8B vec', 'ORR 8B vec', 'SHL 1D imm', 'SHL 2S imm',
+               'SUB 1D vec', 'SUB 2S vec', 'UMAXP 4S vec', 'UMOV B to-w', 'UMOV H to-w', 'UMOV S to-w', 'UQSUB 1H vec',
+               'USHR 1D imm', 'USHR 2S imm']
 VECTOR_SET = frozenset(VECTOR_LIST)
 
 FSIGN = {'S': 0x80000000, 'D': 0x8000000000000000}
@@ -1103,6 +1109,38 @@ def decode_fp_cvt(w):
     return Insn(name, sz, 'reg', '%s %s, %s' % (name.lower(), vname(sz, rd), vname(sz, rn)), vwr(sz, rd, e))
 
 
+def decode_simd_scalar(w):
+    """(051) Advanced SIMD scalar: the 1H, 1S and 1D entries of VECTOR_LIST. Each writes one element and clears the rest
+    of the register. Returns an Insn or None."""
+    rd, rn, rm = w & 0x1f, (w >> 5) & 0x1f, (w >> 16) & 0x1f
+    u, size, immhb = (w >> 29) & 1, (w >> 22) & 3, (w >> 16) & 0x7f
+    n, m = 'cpu->v[%d][0]' % rn, 'cpu->v[%d][0]' % rm
+    form, last = 'vec', None
+    if w & 0xdfe0fc00 == 0x5ee08400:
+        name, sz, e = 'SUB' if u else 'ADD', 'D', '%s %s %s' % (n, '-' if u else '+', m)
+    elif w & 0xffe0fc00 == 0x7e602c00:  # unsigned, and never below 0
+        name, sz = 'UQSUB', 'H'
+        e = '(%s & 0xffff) > (%s & 0xffff) ? (%s & 0xffff) - (%s & 0xffff) : 0' % (n, m, n, m)
+    elif w & 0xffa0fc00 == 0x7ea0d400:  # the subtraction, by its NaN rules, then the sign cleared
+        name, sz = 'FABD', 'SD'[size & 1]
+        e = 'g_fsub_%s(%s, %s) & %s' % (sz.lower(), vrd(sz, rn), vrd(sz, rm), fcst(sz, FSIGN[sz] - 1))
+    elif w & 0xfffffc00 == 0x5ea0e800:  # all ones below 0: the bits of the smallest subnormal's negative to -infinity's
+        name, sz, form, last = 'FCMLT', 'S', 'zero', '#0.0'
+        e = '%s > 0x80000000u && %s <= 0xff800000u ? 0xffffffffu : 0' % (vrd('S', rn), vrd('S', rn))
+    elif w & 0xffc0fc00 == 0x7f400400:  # by 1 to 64
+        name, sz, form, last = 'USHR', 'D', 'imm', '#%d' % (128 - immhb)
+        e = '%s >> %d' % (n, 128 - immhb) if immhb > 64 else 'UINT64_C(0)'
+    elif w & 0xffc0fc00 == 0x5f405400:  # by 0 to 63
+        name, sz, form, last = 'SHL', 'D', 'imm', '#%d' % (immhb - 64)
+        e = '%s << %d' % (n, immhb - 64)
+    else:
+        return None
+    if '%s 1%s %s' % (name, sz, form) not in VECTOR_SET:
+        return None
+    text = '%s %s, %s, %s' % (name.lower(), vname(sz, rd), vname(sz, rn), last or vname(sz, rm))
+    return Insn(name, '1' + sz, form, text, vwr('D' if sz == 'H' else sz, rd, e))
+
+
 def int_arr(size, q):
     return ['8B', '16B', '4H', '8H', '2S', '4S', '1D', '2D'][size * 2 + q]
 
@@ -1144,6 +1182,20 @@ def decode_simd(w, pc):
     def listed(name, arr, form):
         return '%s %s %s' % (name, arr, form) in VECTOR_SET
 
+    def low(name, arr, form, text, lanes):
+        """(051) A 2S result from the C expressions of its two elements, whose upper bits do not matter."""
+        return Insn(name, arr, form, text, ['uint64_t r0 = ((%s) & %s) | ((%s) << 32);' % (lanes[0], cst(1, MASK32), lanes[1]),
+                                            '%s[0] = r0;' % d, '%s[1] = 0;' % d])
+
+    # UMOV to W (051): element of 8, 16 or 32 bits, Q = 0
+    if w & 0xffe0fc00 == 0x0e003c00:
+        lg = next((i for i in (0, 1, 2) if (rm >> i) & 1), None)
+        if lg is None or not listed('UMOV', 'BHS'[lg], 'to-w'):
+            return None
+        idx, bits = rm >> (lg + 1), 8 << lg
+        return Insn('UMOV', 'BHS'[lg], 'to-w', 'umov %s, v%d.%s[%d]' % (rname(0, rd), rn, 'bhs'[lg], idx),
+                    [wr(0, rd, '(uint32_t)(%s[%d] >> %d) & 0x%xu' % (n, idx * bits // 64, idx * bits % 64, (1 << bits) - 1))])
+
     # Copy (ticket 030): INS from a general register (.S element) and UMOV to X (.D element), Q = 1, op = 0
     if w & 0xffe08400 == 0x4e000400:
         imm5, imm4 = (w >> 16) & 0x1f, (w >> 11) & 0xf
@@ -1175,6 +1227,8 @@ def decode_simd(w, pc):
     if w & 0x9f200400 == 0x0e200400:
         opcode = (w >> 11) & 0x1f
         arr = int_arr(size, q)
+        if opcode != 3 and arr == '1D':  # no such instruction (051): ADD and SUB Dd are scalar forms
+            return None
         if opcode == 3:
             name, arr = [['AND', 'BIC', 'ORR', 'ORN'], ['EOR', 'BSL', 'BIT', 'BIF']][u][size], int_arr(0, q)
         elif opcode == 0x10:
@@ -1185,6 +1239,8 @@ def decode_simd(w, pc):
             name = 'CMHI' if u else 'CMGT'
         elif opcode == 0xc:
             name = 'UMAX' if u else 'SMAX'
+        elif opcode == 0x14 and u:
+            name = 'UMAXP'
         elif opcode in (0x1a, 0x1b) and u == opcode - 0x1a and not size & 2:
             name, arr = 'FMUL' if u else 'FADD', ['2S', '4S', '1D', '2D'][(size & 1) * 2 + q]
         else:
@@ -1192,12 +1248,17 @@ def decode_simd(w, pc):
         if not listed(name, arr, 'vec'):
             return None
         text = '%s %s, %s, %s' % (name.lower(), vreg(rd, arr), vreg(rn, arr), vreg(rm, arr))
-        if name in ('AND', 'EOR', 'ORN', 'BIT', 'BSL'):
+        if opcode == 3:
             e = {'AND': '%(n)s & %(m)s', 'EOR': '%(n)s ^ %(m)s', 'ORN': '%(n)s | ~%(m)s',
+                 'BIC': '%(n)s & ~%(m)s', 'ORR': '%(n)s | %(m)s', 'BIF': '%(d)s ^ ((%(d)s ^ %(n)s) & ~%(m)s)',
                  'BIT': '%(d)s ^ ((%(d)s ^ %(n)s) & %(m)s)', 'BSL': '%(m)s ^ ((%(m)s ^ %(n)s) & %(d)s)'}[name]
             code = ['uint64_t r%d = %s;' % (i, e % {'d': '%s[%d]' % (d, i), 'n': '%s[%d]' % (n, i),
-                                                     'm': '%s[%d]' % (m, i)}) for i in (0, 1)]
-            code += ['%s[0] = r0;' % d, '%s[1] = r1;' % d]
+                                                     'm': '%s[%d]' % (m, i)}) for i in range(1 + q)]
+            code += ['%s[0] = r0;' % d, '%s[1] = %s;' % (d, 'r1' if q else '0')]
+        elif arr == '2S':  # ADD and SUB (051)
+            sign = '-' if u else '+'
+            return low(name, arr, 'vec', text, ['%s[0] %s %s[0]' % (n, sign, m),
+                                                '(%s[0] >> 32) %s (%s[0] >> 32)' % (n, sign, m)])
         else:
             code = ['rt_v_%s_%s(%s, %s, %s);' % (name.lower(), arr.lower(), d, n, m)]
         return Insn(name, arr, 'vec', text, code)
@@ -1219,9 +1280,9 @@ def decode_simd(w, pc):
         if not listed(name, arr, 'imm'):
             return None
         imm = adv_simd_expand_imm(op, cmode, imm8)
+        text = '%s %s, #0x%x' % (name.lower(), 'd%d' % rd if arr == '1D' else vreg(rd, arr), imm)
         if name == 'MVNI':
             imm = ~imm & MASK64
-        text = 'movi %s, #0x%x' % ('d%d' % rd if arr == '1D' else vreg(rd, arr), imm)
         return Insn(name, arr, 'imm', text, ['%s[0] = %s;' % (d, cst(1, imm)),
                                              '%s[1] = %s;' % (d, cst(1, imm) if q else 'UINT64_C(0)')])
 
@@ -1242,7 +1303,24 @@ def decode_simd(w, pc):
         if not listed(name, arr, 'imm'):
             return None
         text = '%s %s, %s, #%d' % (name.lower(), vreg(rd, arr), vreg(rn, arr), shift)
+        if arr == '2S' and name != 'SSHR':  # (051) USHR by 32 gives 0
+            if name == 'SHL':
+                lanes = ['%s[0] << %d' % (n, shift), '(%s[0] >> 32) << %d' % (n, shift)]
+            else:
+                lanes = ['(%s[0] & %s) >> %d' % (n, cst(1, MASK32), shift), '(%s[0] >> 32) >> %d' % (n, shift)]
+            return low(name, arr, 'imm', text, lanes)
         return Insn(name, arr, 'imm', text, ['rt_v_%s_%s(%s, %s, %du);' % (name.lower(), arr.lower(), d, n, shift)])
+
+    # Two registers, miscellaneous (051): CNT .8B and NEG .2S
+    if w & 0xfffffc00 == 0x0e205800 and listed('CNT', '8B', 'vec'):  # the bits set in each byte
+        fives, threes, fifteens = (cst(1, replicate(v, 8, 64)) for v in (0x55, 0x33, 0x0f))
+        return Insn('CNT', '8B', 'vec', 'cnt %s, %s' % (vreg(rd, '8B'), vreg(rn, '8B')),
+                    ['uint64_t r0 = %s[0];' % n, 'r0 -= (r0 >> 1) & %s;' % fives,
+                     'r0 = (r0 & %s) + ((r0 >> 2) & %s);' % (threes, threes),
+                     '%s[0] = (r0 + (r0 >> 4)) & %s;' % (d, fifteens), '%s[1] = 0;' % d])
+    if w & 0xfffffc00 == 0x2ea0b800 and listed('NEG', '2S', 'vec'):
+        return low('NEG', '2S', 'vec', 'neg %s, %s' % (vreg(rd, '2S'), vreg(rn, '2S')),
+                   ['0 - %s[0]' % n, '0 - (%s[0] >> 32)' % n])
 
     # Across lanes
     if w & 0x9f3e0c00 == 0x0e300800:
@@ -1252,6 +1330,11 @@ def decode_simd(w, pc):
         if not listed('ADDV', arr, 'across'):
             return None
         text = 'addv %s%d, %s' % ('bhsd'[size], rd, vreg(rn, arr))
+        if arr == '8B':  # (051) the bytes added in pairs, then the four sums in the product's top 16 bits; modulo 256
+            pairs = cst(1, 0x00ff00ff00ff00ff)
+            return Insn('ADDV', arr, 'across', text,
+                        ['uint64_t r0 = (%s[0] & %s) + ((%s[0] >> 8) & %s);' % (n, pairs, n, pairs),
+                         '%s[0] = (r0 * UINT64_C(0x0001000100010001) >> 48) & 0xff;' % d, '%s[1] = 0;' % d])
         return Insn('ADDV', arr, 'across', text, ['rt_v_addv_%s(%s, %s);' % (arr.lower(), d, n)])
 
     # Vector x indexed element
@@ -1401,7 +1484,11 @@ LIB_COMMON = ['printf', 'fprintf', 'snprintf', 'sprintf', 'puts', 'putchar', 'fp
 # Then newlib's files (ticket 041), whose FILE is newlib's (translator/runtime/files.c).
 LIB_NEWLIB = ['rand', 'sin', 'sinf', 'cosf',
               'fopen', 'fclose', 'fread', 'fgets', 'fgetc', 'getc', 'putc', 'fseek', 'ftell', 'rewind', 'remove',
-              '__getreent']
+              '__getreent',
+              '__errno', '__assert_func', 'strcspn', 'srand']  # ticket 051
+# (051) newlib links these into programs that never call them, so they get no stub for indirect calls: a stub would change
+# the C of every program made before.
+LIB_NO_STUB = frozenset(['__errno', '__assert_func', 'strcspn', 'srand'])
 # The names that belong to one C library: the stream objects whose addresses are the guest's stdout and stderr, and
 # the function that returns errno's address. Ticket 024 adds newlib's here.
 LIBC = {'glibc': {'stdout': '_IO_2_1_stdout_', 'stderr': '_IO_2_1_stderr_', 'errno': '__errno_location'}}
@@ -1426,6 +1513,7 @@ LIB_THREADS_SET = frozenset(LIB_THREADS)
 # isdigit and the others of <ctype.h> read it inline, from the program's own code.
 LIB_DROP = ('.rodata', '.eh_frame', '.gcc_except_table')
 LIB_KEEP = ('.rodata.cst', '.rodata.str', '.rodata._ctype_')
+LIBM = '/libm.a('  # (051) in the map's file name of a member of newlib's maths library
 CRT_OBJECTS = ('crt1.o', 'crti.o', 'crtn.o')
 DATA_GAP = 8  # zero bytes inside one run of data before a new run starts
 
@@ -1572,6 +1660,7 @@ class LibProgram:
             lo, _hi, off = sec[0]
             code.append((a, bytes(data[off + a - lo:off + a - lo + n])))
             self.code_files.append((a, a + n, f.rsplit('/', 1)[-1]))
+        self.libm = self.reach_libm(code, entries, exe, data, det) if nx else []
         code.sort()
         if not code:
             fail('the map gives no executable input section of the program\'s own objects')
@@ -1601,11 +1690,12 @@ class LibProgram:
         self.stdout = objs.get(names['stdout'], 0)
         self.stderr = objs.get(names['stderr'], 0)
         # Data: library code and library read-only data are left out (zero); the program's own sections and the
-        # merged constant sections stay.
+        # merged constant sections stay, and with translated libm functions all of libm's (their tables; 12 kB at most).
         drop = [(lo, hi) for lo, hi, _off in exe]
         keep = list(self.ranges)
         for name, a, n, f in entries:
-            if is_program_file(f) or name.startswith(LIB_KEEP):
+            if is_program_file(f) or name.startswith(LIB_KEEP) or (
+                    self.libm and LIBM in f and not name.startswith('.eh_frame')):
                 keep.append((a, a + n))
             elif name.startswith(LIB_DROP):
                 drop.append((a, a + n))
@@ -1622,6 +1712,55 @@ class LibProgram:
                 if lo2 < hi2:
                     b[lo2 - vaddr:hi2 - vaddr] = fbytes[lo2 - vaddr:hi2 - vaddr]
             self.data.append((vaddr, bytes(b)))
+
+        self.notes = self.pointer_notes(img, entries, det) if nx else []
+
+    def reach_libm(self, code, entries, exe, data, det):
+        """(051) Adds to code the sections of newlib's libm.a that the program's own code branches to, and those that
+        they branch to, but not where a wrapper has the function's name. Returns their address ranges."""
+        names = {}
+        for nm, v, t in det.symbols:
+            if t == STT_FUNC:
+                names.setdefault(v, set()).add(nm)
+        members = []
+        for _name, a, n, f in entries:
+            if LIBM in f and n:
+                members += [(a, a + n, off + a - lo, f) for lo, hi, off in exe if lo <= a and a + n <= hi]
+        found, todo = [], list(code)
+        while todo:
+            at, body = todo.pop()
+            for i in range(0, len(body) - 3, 4):
+                ins = decode(int.from_bytes(body[i:i + 4], 'little'), at + i)
+                if ins is None or ins.target is None or names.get(ins.target, set()) & self.lib_set:
+                    continue
+                for lo, hi, off, f in members:
+                    if lo <= ins.target < hi and (lo, hi) not in found:
+                        found.append((lo, hi))
+                        self.code_files.append((lo, hi, f.rsplit('/', 1)[-1]))
+                        todo.append((lo, bytes(data[off:off + hi - lo])))
+                        code.append(todo[-1])
+        return found
+
+    def pointer_notes(self, img, entries, det):
+        """(051) One line for each function that would stop the program when it is called through a pointer, although a
+        direct call to it works: those of libm.a that no branch reaches, and those of LIB_NO_STUB. Their addresses are
+        looked for in the program's relocated data and in its ADRP and ADD pairs."""
+        libm = [(a, a + n) for _name, a, n, f in entries if LIBM in f and n]
+        library = [(a, a + n) for name, a, n, f in entries if n and not is_program_file(f) and not name.startswith('.got')]
+        names = {}
+        for v, all_names in self.by_addr.items():
+            if not self.in_code(v) and (all_names & LIB_NO_STUB or (
+                    not all_names & self.lib_set and any(lo <= v < hi for lo, hi in libm))):
+                names[v] = display_name(all_names)
+        found = set(v for at, v in img.relocs if v in names and not any(lo <= at < hi for lo, hi in library))
+        pages = {}
+        for a, w in words_of(self.prog):
+            if w & 0x9f000000 == 0x90000000:
+                pages[w & 0x1f] = (a & ~0xfff) + (sext((((w >> 5) & 0x7ffff) << 2) | ((w >> 29) & 3), 21) << 12)
+            elif w & 0xffc00000 == 0x91000000 and pages.get((w >> 5) & 0x1f, 0) + ((w >> 10) & 0xfff) in names:
+                found.add(pages[(w >> 5) & 0x1f] + ((w >> 10) & 0xfff))
+        return ['the program takes the address of %s, which works only when it is called by name: a call through a pointer '
+                'to it stops' % n for n in sorted(names[v] for v in found)]
 
     def in_code(self, a):
         return any(lo <= a < hi for lo, hi in self.ranges)
@@ -1665,7 +1804,7 @@ class LibProgram:
         """{address: wrapper name}: the replaced functions' addresses and their .plt stubs, for indirect calls."""
         out = {}
         for v, names in self.by_addr.items():
-            hits = [n for n in names if n in self.lib_set]
+            hits = [n for n in names if n in self.lib_set - LIB_NO_STUB]
             if hits and not self.in_code(v):
                 out[v] = display_name(hits)
         for lo, hi in self.plt:
@@ -1763,8 +1902,16 @@ def generate_lib_body(lp, calls, counting):
     out.append('};')
     out.append('')
 
+    # (051) A BL to a translated libm function calls its chunk at once. If PC is then not the return address (the function
+    # went on in another chunk, or stops there), this chunk returns too, and rt_run goes on from PC.
+    direct = [s for s, _e in chunks if any(lo <= s < hi for lo, hi in lp.libm)]
+    out += ['static void chunk_%x(guest_cpu *cpu);' % s for s in direct] + ([''] if direct else [])
+
     def outside(ins, a):
         name = calls.get(a)
+        if name is None and ins.link is not None and ins.target in direct:
+            return 'cpu->pc = %s; chunk_%x(cpu); if (cpu->pc != %s) return;' % (
+                cst(1, ins.target), ins.target, cst(1, ins.link))
         if name is None:
             return None
         call = '%s(cpu, %s);' % (wrapper_c(name), cst(1, a))
@@ -2557,7 +2704,10 @@ def run(argv):
         write_atomic(args[3], generate(raw_program(read_file(args[1]), base)))
     elif len(args) == 2 and not args[0].startswith('--'):
         if mapfile is not None:
-            write_atomic(args[1], generate_lib(lib_program(args[0], mapfile, nx), counting))
+            lp = lib_program(args[0], mapfile, nx)
+            write_atomic(args[1], generate_lib(lp, counting))
+            for note in lp.notes:
+                print('recomp: note: %s' % note, file=sys.stderr)
         else:
             write_atomic(args[1], generate(read_elf(read_file(args[0]))))
     else:

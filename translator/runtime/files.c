@@ -278,6 +278,8 @@ static c_file *c_file_open(uint64_t file, const char *mode, const char *name, ui
       got = rt_host_save_load(path, &data, &size);
   }
   if ((fresh && got) || (how == 'r' && !got)) {
+    if (!got)
+      c_set_errno(GUEST_ENOENT); /* (051) */
     if (got > 0)
       free(data);
     free(path);

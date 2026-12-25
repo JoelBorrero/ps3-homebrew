@@ -326,6 +326,14 @@ Findings deferred at ticket close, and questions for later tickets. Add the tick
 - If `main.c` drew HAYFIELD while the race runs on COPPER QUARRY, no lane would see it.
 - Things beside the road (trees, signs, a skyline): the picture is flat layers without depth, so they need meshes and depth.
 
+## From 051
+- **Before a package with translated maths code is shared with others:** newlib's notices (`COPYING.NEWLIB`) must go with it. The text is not on this machine.
+- A program built with `-flto` translates and prints empty lines, without a message. It did so before 051 too.
+- `sscanf`, `vsnprintf`, `time`, `setvbuf` and other small C calls: each with the port that needs it. `cos`, `tan`, `sincos` and `ldexp` need 5 more vector forms.
+- The first port that calls `tanhf` or `expf` for each sound sample must measure its sound code.
+- `fopen` with `x` on a file that exists sets no `errno`.
+- A real PS3's bits with subnormal numbers are assumed, not measured. `maths_frames` as a package would show them.
+
 ## Decided
 - 001 (decided at 003's close): the owner gives check results in the chat; the main session writes them into the
   ticket's report on its branch (the pull request stays open, so the ticket stays In review), and the close copies
