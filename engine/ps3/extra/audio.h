@@ -1,7 +1,7 @@
 /* The PS3 audio back end (PS3 only; engine/ps3/extra is compiled only by apps that list it, and this file needs
  * -laudio, which apps/input and apps/kart link): one 2-channel port of 16 blocks of 256 frames at 48,000 Hz, kept 14
  * blocks ahead of the hardware by engine/src/mixer.c's audio_ring and filled by its mixer. Errors print
- * "input: error audio <call> <code>" (the code in 8 hex digits), as Input and Sound's TTY.
+ * "audio: error <call> <code>" (the code in 8 hex digits), whatever the program.
  * Byte order: the port reads big-endian floats, the PPU's own order, so mixer_render writes them unchanged. */
 #ifndef ENGINE_PS3_EXTRA_AUDIO_H
 #define ENGINE_PS3_EXTRA_AUDIO_H

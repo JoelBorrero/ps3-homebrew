@@ -67,7 +67,7 @@ the frame number, has:
   destroyed.
 
 Some arguments reach SDL in registers whose upper bits are not clean. It is built with `-fno-tree-vectorize`: GCC's
-vectoriser scales a rect's two sides with `ADD` and `SHL` (vector, `2S`), which the translator does not support. The same app
+vectoriser scales a rect's two sides with `ADD` and `SHL` (vector, `2S`), which the translator did not support before 051. The same app
 builds it, as "SDL2 surface test" (`HSDL00036`), with `SDLRENDER_PROGRAM=sdlsurface`.
 
 ## The input test program

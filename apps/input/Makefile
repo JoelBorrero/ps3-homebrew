@@ -4,8 +4,8 @@
 #   make clean
 # Another Makefile can include this one (tests/ps3-emulator/input_frames does): sources are found from this
 # file's own folder, and the target is named after the folder make runs in. Builds source/, the portable engine
-# (engine/src), the shared PS3 video module (engine/ps3) and the PS3 pad and audio back ends (engine/ps3/extra, which
-# only this app compiles; it links -laudio).
+# (engine/src), the shared PS3 video module (engine/ps3) and the PS3 pad and audio back ends (engine/ps3/extra; links
+# -laudio).
 # Built with -std=c11, never gnu11, so the mixer's floats are never contracted into fused multiply-adds; -fasm
 # keeps the asm keyword that PSL1GHT's headers use (ISO modes turn it off).
 # INPUT_TEST_FRAMES=<n> (environment or make argument) builds a program that stops after n frames, prints no pad,

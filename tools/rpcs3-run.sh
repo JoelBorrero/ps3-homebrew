@@ -5,7 +5,8 @@
 # the run's folder and prints its path. Each run gets a fresh config and cache folder, so nothing carries over.
 # Ends with one line: rpcs3: ok | rpcs3: timeout (exit 124) | rpcs3: firmware missing (exit 3) |
 # rpcs3: failed (exit <n>) (exit <n>). Missing RPCS3 or program: exit 2. The guest's own exit status is not passed
-# on by RPCS3, so a test must show its result in its TTY output. See docs/rpcs3.md.
+# on by RPCS3, so a test must show its result in its TTY output. HUP, INT and TERM end RPCS3 too, with exit 129, 130
+# and 143. See docs/rpcs3.md.
 set -u
 
 die() { echo "rpcs3-run: $*" >&2; exit 2; }
@@ -121,8 +122,22 @@ mkdir -p "$dir/config/rpcs3" "$dir/cache"
 } > "$dir/config/rpcs3/config.yml"
 
 rc=0
+ended=
+# On a signal, end RPCS3 too: timeout passes TERM on, and 5 seconds later KILL. $! is set together with the start. Again
+# until it is gone, since a TERM that comes before the new process has become timeout can be lost. Then KILL to timeout's
+# process group: a TERM that comes when timeout has just started RPCS3 ends timeout alone.
+stop() { # <exit code>
+  trap '' HUP INT TERM
+  if [ -z "$ended" ] && [ -n "${!-}" ]; then while kill -TERM "$!"; do sleep 0.2; done; wait "$!"; kill -KILL -- "-$!"; fi 2> /dev/null
+  exit "$1"
+}
+trap 'stop 129' HUP
+trap 'stop 130' INT
+trap 'stop 143' TERM
 env XDG_CONFIG_HOME="$dir/config" XDG_CACHE_HOME="$dir/cache" QT_QPA_PLATFORM=offscreen LC_ALL=C.UTF-8 \
-  timeout -k 5 "$secs" "$rpcs3" --headless "$prog" < /dev/null > "$dir/rpcs3.out" 2>&1 || rc=$?
+  timeout -k 5 "$secs" "$rpcs3" --headless "$prog" < /dev/null > "$dir/rpcs3.out" 2>&1 &
+wait "$!" || rc=$?
+ended=1
 
 echo "--- TTY ---"
 # The end marker must be on its own line: add a newline when the guest's last line has none. A guest line equal to

@@ -28,7 +28,8 @@ rectangle but fills them over the whole screen, so they spill into the neighbour
 Samples: on a grid every 16 pixels starting at (8, 8), a point is a sample when the 7x7 square around it lies
 inside one player's rectangle, does not touch the counter's box in the top-left corner (the counter changes, so
 it is never checked; the box holds 'FRAME 99.9 MS' at scale 2 with a margin), and every pixel of the square shows
-the same face, or all show the background. The dividers and the empty quadrant are therefore never sampled.
+the same face, or all show the background. A point of the grid is a grey sample when the 3x3 square around it is all
+divider or empty quadrant; for the dividers, which are narrow, so is every such point on the grid's lines.
 
 check renders the reference at the screenshot's size (the frame at 1:1) with N viewports and compares R, G and B
 within TOLERANCE at every sample (alpha ignored). It prints FAIL lines for at most the first 20 failures, then
@@ -161,20 +162,40 @@ def render(w, h, n, mode='ok'):
     return rects, colours, face_at
 
 
+def on_counter(x, y, r):
+    x0, y0, x1, y1 = COUNTER_BOX
+    return x - r < x1 and x + r >= x0 and y - r < y1 and y + r >= y0
+
+
 def samples(w, h, rects, face_at):
-    """(x, y, face index) of every sample point."""
+    """(x, y, face index) of every sample point in the players' rectangles."""
     r = SAMPLE_RADIUS
-    cx0, cy0, cx1, cy1 = COUNTER_BOX
     out = []
     for y in range(GRID_START, h - r, GRID):
         for x in range(GRID_START, w - r, GRID):
-            if x - r < cx1 and x + r >= cx0 and y - r < cy1 and y + r >= cy0:
+            if on_counter(x, y, r):
                 continue
             if not any(rx <= x - r and x + r < rx + rw and ry <= y - r and y + r < ry + rh for rx, ry, rw, rh in rects):
                 continue
             f = face_at[y * w + x]
             if all(face_at[(y + dy) * w + x + dx] == f for dy in range(-r, r + 1) for dx in range(-r, r + 1)):
                 out.append((x, y, f))
+    return out
+
+
+def grey_samples(w, h, face_at):
+    """(x, y, -2) of every sample point on the dividers and in the empty quadrant."""
+    def grey(x, y, r):
+        return all(face_at[j * w + i] == -2 for j in range(max(0, y - r), min(h, y + r + 1))
+                   for i in range(max(0, x - r), min(w, x + r + 1)))
+    out = []
+    for y in range(h):
+        row = y % GRID == GRID_START
+        for x in range(0 if row else GRID_START, w, 1 if row else GRID):
+            if face_at[y * w + x] != -2 or on_counter(x, y, 1) or not grey(x, y, 1):
+                continue
+            if (row and x % GRID == GRID_START) or not grey(x, y, SAMPLE_RADIUS):  # off the grid: next to a player only
+                out.append((x, y, -2))
     return out
 
 
@@ -210,7 +231,7 @@ def check(path, n):
         print(f'split-reference: {e}')
         return 2
     passed = failed = 0
-    for x, y, f in samples(w, h, rects, face_at):
+    for x, y, f in samples(w, h, rects, face_at) + grey_samples(w, h, face_at):
         got = tuple(rows[y][x * bpp:x * bpp + 3])
         want = colour_of(colours, f)
         if all(abs(got[i] - want[i]) <= TOLERANCE for i in range(3)):

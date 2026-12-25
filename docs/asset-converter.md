@@ -28,11 +28,13 @@ data into `rsxMemalign` memory before the RSX reads it. The reader's pointers po
 PNG input: 8-bit depth; colour types 0 (grey), 2 (RGB), 3 (palette, with `tRNS` alpha when present), 4 (grey and alpha)
 and 6 (RGBA); not interlaced; all five filter types; any number of `IDAT` chunks. Bytes are copied: there is no colour
 or gamma conversion. Grey and RGB give alpha 255. A `tRNS` chunk on a palette image may have fewer entries than the
-palette (the rest are opaque). Ancillary chunks other than `tRNS` are ignored.
+palette (the rest are opaque). Ancillary chunks other than `tRNS` are ignored; an unknown critical chunk is an error.
 
 Errors: 16-bit or lower bit depths, interlace, a bad CRC, a missing `IHDR`, `IDAT` or `IEND`, size 0 or above 4096,
 `tRNS` on a colour type other than 3, a palette index past the `PLTE` entries, a palette image without `PLTE`, a filter
-byte above 4, and image data longer or shorter than the image needs (decompression is bounded by that length).
+byte above 4, and image data longer or shorter than the image needs (decompression is bounded by that length). Bytes
+after `IEND` are an error too: some programs leave the rest of the old file there when they save a cropped picture over
+a larger one. Open the picture and save it again as a new file.
 
 ## Mesh files
 
@@ -59,11 +61,12 @@ absent). Indices are optional (0, 1, 2, ... when absent) and may be unsigned byt
 vertex count. `byteStride` on a buffer view and `byteOffset` on both accessor and view are honoured, and every read is
 checked against the view's and the buffer's length. Values are copied, not rescaled.
 
-Errors: an accessor without `bufferView`, `sparse`, normalized or non-float attributes, NaN or infinite values, any
-`extensionsRequired`, a `uint32` index above 65535, and a buffer URI that is not `data:...;base64,` or a plain relative
-file name beside the input (no scheme, no `..`, not absolute, no percent-escapes). A GLB must have a little-endian
-header (`glTF`, version 2, total length equal to the file size), a `JSON` chunk and an optional `BIN` chunk, each padded
-to 4 bytes; anything else is an error.
+Errors: an `asset.version` other than `"2.0"`, or a `minVersion` other than that, an accessor without `bufferView`,
+`sparse`, normalized or non-float attributes, NaN or infinite values, any `extensionsRequired`, a `uint32` index above
+65535, and a buffer URI that is not `data:...;base64,` or a plain relative file name beside the input (no scheme, no
+`..`, not absolute, no percent-escapes, not a link to a file outside the input's folder). A GLB must have a
+little-endian header (`glTF`, version 2, total length equal to the file size), a `JSON` chunk and an optional `BIN`
+chunk, each padded to 4 bytes; anything else is an error.
 
 Ignored: node transforms, materials, skins, animations, cameras, other meshes and other attributes (colours, tangents,
 more UV sets).

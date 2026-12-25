@@ -10,7 +10,7 @@ weights of its centre are all >= 0; its colour is the weights times the corner c
 
 check reads 8-bit RGB or RGBA non-interlaced PNGs of any size and compares R, G and B (alpha is ignored) with the
 expected colour; a sample passes when each channel is within TOLERANCE. It exits 0 when all samples pass, 1 when
-any fails, and 2 when the file cannot be read. Standard library only. PNG integers are big-endian (struct '>').
+any fails, and 2 when the file cannot be read or is too small. Standard library only. PNG integers are big-endian (struct '>').
 """
 import struct
 import sys
@@ -83,7 +83,8 @@ def assert_samples(w, h):
     for name, frac in SAMPLES:
         px, py = sample_pixel(w, h, frac)
         d = edge_distance(p, px + 0.5, py + 0.5)
-        assert d >= MIN_EDGE_DISTANCE * h, f'sample {name} is {d:.1f} px from an edge at {w}x{h}'
+        if d < MIN_EDGE_DISTANCE * h:
+            raise PngError(f'sample {name} is {d:.1f} px from an edge at {w}x{h}: the image is too small')
 
 
 def chunk(kind, data):
@@ -184,10 +185,10 @@ def read_png(path):
 def check(path):
     try:
         w, h, bpp, rows = read_png(path)
+        assert_samples(w, h)
     except PngError as e:
         print(f'triangle-reference: {e}')
         return 2
-    assert_samples(w, h)
     p = corner_pixels(w, h)
     passed = failed = 0
     for name, frac in SAMPLES:
@@ -220,7 +221,11 @@ def main(argv):
                 return usage()
             if w < 1 or h < 1:
                 return usage()
-        make(argv[1], w, h)
+        try:
+            make(argv[1], w, h)
+        except PngError as e:
+            print(f'triangle-reference: {e}', file=sys.stderr)
+            return 2
         return 0
     if len(argv) == 2 and argv[0] == 'check':
         return check(argv[1])
