@@ -4,7 +4,7 @@ round: 1
 ---
 # Implementation report
 
-Nothing is committed. No complete run was made: it follows the code review.
+The complete run passed after the code review: see "Lanes run".
 
 ## Done (map to acceptance criteria)
 - [x] **Old checksums.** `mixer_test` and `mixer_bytes` keep every old check and checksum. `input_frames` prints its committed output in RPCS3.
@@ -61,6 +61,22 @@ One at a time, on copies.
 4. **The native loop is not in the repo.** It is in `/private/tmp/claude-501/ps3-052/nat/`, as 047's and 049's were kept out.
 
 ## Lanes run
+### The complete run
+`PRIVATE_WORDS=<word list> caffeinate -is bash tools/lanes-container.sh --whole 'bash tools/checks.sh 052-kart-sound'`, once, on 2026-12-25 at commit `cf16777` with base `480e8e7` (main with 051): exit 0 after 15 min 49 s, 6 jobs at once.
+
+```
+slowest: tests-tools 925 s, ps3-emulator/kart_frames 247 s, ps3-emulator/kart_rivals_frames 245 s
+host: 67 passed (66 + 1), 18 by exit code only
+big-endian: 46 passed (45 + 1), 7 by exit code only
+ps3-emulator: 5 passed (14 + 1); left out by PS3_TESTS: basics3d_frames heap_budget hello_frames lane_selftest saves_disk split_frames sprites_frames triangle_frames xlat_cthreads xlat_cthreads_lse
+switch-ps3-emulator: NOT RUN, the plan's lanes: line does not name it (13 tests)
+switch-host: NOT RUN, the plan's lanes: line does not name it (15 tests)
+ALL CHECKS PASSED
+```
+
+The seconds include each test's build; the limit of 300 s is for the emulator's part alone. `kart_sound_test` took 10 s with its build, `kart_sound` on big-endian 16 s, `ticker_thread` 51 s.
+
+### Before the review
 In the lanes container, only the tests that this ticket touches.
 - host: `bash tools/host-lane.sh tests/host/mixer_test.c tests/host/kart_*_test.c` - 14 passed, 0 failed
 - big-endian: `bash tools/big-endian-lane.sh tests/big-endian/mixer_bytes.c tests/big-endian/kart_*.c` - 6 passed, 0 failed
@@ -105,7 +121,7 @@ From the fix plan in `04-triage.md`. No sample and no hash changed. The only exp
 | `mixer_play` in `main.c` | `ticket_before` |
 
 Run in one container with 3 processors, on the merged branch: `kart_sound_test` (host), `kart_sound` (big-endian), `kart_frames`, `kart_rivals_frames`, `kart_packs_frames`, `input_frames` and `ticker_thread` (ps3-emulator) passed, 0 failed.
-`ticket_before` found nothing against the new base. After that only two comments, in `audio.h` and `pad.h`, were wrapped again. The complete run is open.
+`ticket_before` found nothing against the new base. After that only two comments, in `audio.h` and `pad.h`, were wrapped again. The complete run came after it: see "Lanes run".
 
 ## Owner's checklist and results
 RPCS3 with the keyboard is enough for 1 to 5.
