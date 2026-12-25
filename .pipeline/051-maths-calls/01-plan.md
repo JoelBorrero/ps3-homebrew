@@ -1,11 +1,25 @@
 ---
-status: draft
+status: approved
 ticket: 051
 base_sha: 25157edb8435df9b0175a3c6c8675346c099cd4d
 lanes: host, big-endian, switch-host, switch-ps3-emulator
 round: 1
 ---
 # 051: Maths calls and instruction forms
+
+## After the review
+Every finding of [00-plan-review.md](00-plan-review.md) is accepted. What changed:
+- **M1, m3:** new `tests/host/nx_libc_test.c` calls the four new wrappers directly, stops in a child process. `xlat_maths` calls `strcspn` and
+  `srand` too. A failed `fopen` must leave 2 (`ENOENT`) in the word `__errno` gives. Today `fopen` sets no `errno` (041), so
+  `translator/runtime/files.c` sets it, and is in scope.
+- **M2, m7:** `simd4` and `fpgen` run each form also with the result in its first and in its second source. The upper half is planted in `.8B` too.
+- **m1:** taking the address of a libm function that is not translated, or of a new name, gives a note on `stderr` that names it.
+- **m2:** `__assert_func` flushes `stdout` first, and the exit code is 3.
+- **m4:** newlib's row in `docs/third-party.md` names `COPYING.NEWLIB`, whose text must go with a package before one is shared.
+- **m5:** one function, not inlined, for each maths function of the program. The report gives the build time.
+- **m6:** the checks translate one ELF twice, with both translators, for all 14 programs. The common checks run `regenerate.sh` in a copy.
+- **m8, nits:** sentences in `docs/translator.md`: direct calls in `--count`, `libc.a`'s own `frexp` and others. `-flto` is for the backlog.
+- **No package** for the owner. If step 3 brings a fault without an explanation, stop: it is the first thing to drop.
 
 ## Goal
 A translated libnx program can call newlib's maths functions and gets the bits a Switch gives, on x86-64, big-endian PowerPC and the
@@ -90,12 +104,14 @@ the repo, unless marked *estimate*.
       Breakout, sdlsave and Starfall. So speed and hashes cannot change. No expected file of the base changes.
 - [ ] A direct call costs less than a plain one: `sqrtf` at most 350 and `tanhf` at most 1,300 PowerPC instructions, counted as above.
 - [ ] `__assert_func` writes `assertion "<text>" failed: file "<file>", line <n>, function: <name>` and stops; without a function name the last
-      part is missing. `strcspn` equals QEMU's on empty strings, no match, and a match at the first and the last character.
+      part is missing. `stdout` comes first, and the exit code is 3. `strcspn` equals QEMU's on empty strings, no match, and a match at the first and the last character.
 - [ ] `srand(n)` then `rand()` gives newlib's numbers, for 0, 1, 0x80000000 and 0xffffffff.
 
 ## Files in scope
 - `translator/recomp.py` - the reach into `libm.a`, direct calls, the four new names, the forms
 - `translator/runtime/libc.c`, `guest.h` - `rt_c_errno`, `rt_c_assert_func`, `rt_c_strcspn`, `rt_c_srand`; `runtime.c` only if a form needs a helper
+- `translator/runtime/files.c` - `fopen` sets `errno` when it finds no file
+- `tests/host/nx_libc_test.c` and its expected file
 - `tests/translator/src/simd4.S`, `fpgen.py`, `regenerate.sh`, and what it writes for `simd4` (`generated`, `expected`, `xlat_simd4`)
 - `tests/switch/maths/` - the program, its Makefile, and a small start file for QEMU; written for this project
 - `tests/switch-host/xlat_maths`, `tests/switch-ps3-emulator/maths_frames`, with the same expected file
@@ -149,7 +165,7 @@ the repo, unless marked *estimate*.
 ## Faults to plant
 Fused multiply-add done in two steps (the prototype's test caught it in `hypotf`, `atan2f`, `atanf`); libm's tables left out (caught
 in 7 of 11); the PC check of step 3 removed; `__errno` returning 0; `USHR #32` as a shift by 0; `FABD` without clearing the sign; upper half not
-cleared in a `.2S` form; `BIT` and `BIF` swapped; `UQSUB` that wraps; `UMOV` with the index halved; `UMAXP` signed; the wrapper's priority removed (Starfall's C must change); `srand` sign-extending.
+cleared in a `.2S` and in a `.8B` form; `UMAXP` written lane by lane; `BIT` and `BIF` swapped; `UQSUB` that wraps; `UMOV` with the index halved; `UMAXP` signed; the wrapper's priority removed (Starfall's C must change); `srand` sign-extending.
 
 ## Risks
 - **Cost in sound code**, above. A real PS3 was never measured. The port ticket must measure it with the game's own sound.
@@ -157,7 +173,7 @@ cleared in a `.2S` form; `BIT` and `BIF` swapped; `UQSUB` that wraps; `UMOV` wit
 - Other compiler flags or a new game can bring forms that no probed game has. `--stats` shows them before the port starts.
 
 ## Lanes and checks
-- host: `bash tools/host-lane.sh`, 0 failed; new: `xlat_simd4`.
+- host: `bash tools/host-lane.sh`, 0 failed; new: `xlat_simd4`, `nx_libc_test`.
 - big-endian: `bash tools/big-endian-lane.sh`, 0 failed; new: `xlat_simd4`.
 - switch-host: `HOST_TESTS_DIR=tests/switch-host bash tools/host-lane.sh`, 0 failed; new: `xlat_maths`, about 1 s to run (2,000 inputs a kind).
 - switch-ps3-emulator: `PS3_TESTS_DIR=tests/switch-ps3-emulator bash tools/ps3-emulator-lane.sh`, 0 failed; new: `maths_frames`.
