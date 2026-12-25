@@ -31,7 +31,8 @@ void picture_quad(sprite_vertex out[SPRITE_QUAD_VERTICES], int32_t x, int32_t y,
 
 /* Copies height rows of row bytes: from rgba, stride bytes apart, to out, pitch bytes apart. With equal strides it is one
  * copy, so the bytes between two rows go too; otherwise out's are not written. The PS3's memcpy is quick only when both
- * addresses, and the strides if they differ, are multiples of 8. */
+ * addresses, and the strides if they differ, are multiples of 8. The stride of a window of an odd width is not (048): its
+ * frame is right, but every second row is copied byte by byte. */
 void picture_copy(uint8_t *out, uint32_t pitch, const uint8_t *rgba, uint32_t stride, uint32_t row, uint32_t height);
 
 /* The largest window the runtime makes is 1920x1080 (048): the bytes of a texture that holds any window's frame. */

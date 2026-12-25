@@ -8,13 +8,13 @@
  * list (recomp.py --sdl-list) calls rt_sdl_<name> here, with its arguments and result as AAPCS64 passes them. The
  * wrappers draw with a small software renderer of this project's own (decision D24) into one RGBA buffer of the
  * window's size in host memory (or, 035, into a target texture). SDL_RenderPresent hands that buffer to 026's
- * framebuffer hook, rt_nx_host_framebuffer, in the same byte order as framebufferEnd (R, G, B, A for each pixel). The rules are written
- * in docs/translator.md; the pixels are the same on every host. Pads, time, sound and files use four more groups of
+ * framebuffer hook, rt_nx_host_framebuffer, in the same byte order as framebufferEnd (R, G, B, A for each pixel). The
+ * rules are written in docs/translator.md; the pixels are the same on every host. Pads, time, sound and files use four more groups of
  * host hooks (guest.h): rt_sdl_host_pad, rt_sdl_host_ns with rt_sdl_host_delay (037), the four rt_sdl_host_audio_*
  * (038) and rt_sdl_host_file (039). A program that defines RT_SDL_HOST_PICTURE takes simple frames through one more hook,
- * rt_sdl_host_picture (042), and one that defines RT_SDL_HOST_WINDOW may open windows
- * that are not 1280x720, whose frames go to rt_sdl_host_window (048). Unless RT_SDL_HOST_PAD, RT_SDL_HOST_CLOCK, RT_SDL_HOST_AUDIO and RT_SDL_HOST_FILES
- * are defined they are defined here: no pads, a virtual clock, a simulated sound device and no files, so every lane sees
+ * rt_sdl_host_picture (042), and one that defines RT_SDL_HOST_WINDOW may open windows that are not 1280x720, whose
+ * frames go to rt_sdl_host_window (048). Unless RT_SDL_HOST_PAD, RT_SDL_HOST_CLOCK, RT_SDL_HOST_AUDIO and
+ * RT_SDL_HOST_FILES are defined they are defined here: no pads, a virtual clock, a simulated sound device and no files, so every lane sees
  * the same times and makes the same samples.
  *
  * The audio callback runs on the program's own thread, inside some SDL calls (decision D25; sdl_serve).
@@ -3496,8 +3496,8 @@ void rt_sdl_SDL_RenderCopyEx(guest_cpu *cpu, uint64_t at)
 
 /* void SDL_RenderPresent(SDL_Renderer *renderer): the framebuffer hook (026) with the screen's bytes, R, G, B, A for
  * each pixel, stride 5120; or, for a window of another size, the window hook (048); or the picture hook (042) with the
- * noted picture, which stays noted, for the next present may come without a clear. The screen keeps its pixels. A target texture still set stops. The virtual clock moves on by
- * a frame. Then the sound is served (038). */
+ * noted picture, which stays noted, for the next present may come without a clear. The screen keeps its pixels. A target
+ * texture still set stops. The virtual clock moves on by a frame. Then the sound is served (038). */
 void rt_sdl_SDL_RenderPresent(guest_cpu *cpu, uint64_t at)
 {
   sdl_renderer *r = sdl_get(cpu->x[0], SDL_K_RENDERER, "SDL_RenderPresent", at);

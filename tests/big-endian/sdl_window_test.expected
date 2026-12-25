@@ -9,6 +9,7 @@ ok   1x1 goes to the window hook, rows of w * 4 bytes, the last pixel in its pla
 ok   1280x721 goes to the window hook, rows of w * 4 bytes, the last pixel in its place
 ok   1279x720 goes to the window hook, rows of w * 4 bytes, the last pixel in its place
 ok   a clear and a scaled copy in a 1279x720 window are not a picture
+ok   nor in a 1280x400 one, whose screen has fewer rows than a picture's
 ok   in a 1280x720 window they are
 ok   a resize drops the noted picture; the new frame starts all zero
 ok   any other 1280x720 frame goes to the framebuffer hook
@@ -21,6 +22,8 @@ ok   a new window sends none here
 ok   a resize sends one, with the window's id
 ok   the same size sends none
 ok   of two resizes before a poll the last one's stays
+ok   another event that waits stays where it is
+ok   before the resize's
 ok   a fullscreen mode of another size sends both
 ok   two such changes before a poll send three, all with the last size
 ok   leaving fullscreen sends one
@@ -34,6 +37,7 @@ ok   also a smaller one
 ok   desktop fullscreen is 1920x1080
 ok   whatever size is asked for
 ok   but that size picks the next mode, not the present one
+ok   a larger one a larger mode
 ok   a window that leaves fullscreen keeps its size
 ok   the desktop bit alone is only a flag
 ok   a window can be made in fullscreen
@@ -44,6 +48,7 @@ ok   a hidden one has the size but not the mode
 ok   a hidden window does not go to fullscreen
 ok   and sends nothing
 ok   the flags that SDL keeps from SDL_CreateWindow
+ok   maximized is not one of them
 the view after a resize:
 ok   a viewport
 ok   becomes the whole window
@@ -52,6 +57,8 @@ ok   a logical size of 16:9 in 640x480
 ok   is fitted again in 1920x1080
 ok   and in 1280x600, with its scale
 ok   until it is taken away
+ok   also when a texture is the target during the resize
+ok   a scale stays
 ok   a target texture stays the target
 ok   its viewport is whole again
 ok   and so is the window's

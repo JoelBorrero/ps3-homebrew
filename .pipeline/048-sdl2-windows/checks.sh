@@ -7,7 +7,7 @@ SCOPE=(translator/recomp.py translator/runtime/guest.h translator/runtime/sdl.c
   apps/breakout/source/frame.c apps/breakout/source/frame.h
   'tests/switch/sdlwindow/*' 'tests/switch-host/xlat_sdlwindow*' 'tests/switch-ps3-emulator/sdlwindow_frames*'
   'tests/host/sdl_window_test*' 'tests/big-endian/sdl_window_test*'
-  docs/translator.md docs/sdlrender.md)
+  docs/translator.md docs/sdlrender.md apps/versions.txt)
 REMOVED_TESTS=()
 NO_EXPECTED=()
 CHANGED_EXPECTED=()

@@ -138,6 +138,16 @@ static void fill(guest_cpu *cpu, int32_t x, int32_t y, int32_t w, int32_t h)
 
 static void target(guest_cpu *cpu, uint64_t texture) { call(cpu, rt_sdl_SDL_SetRenderTarget, ren, texture, 0, 0, 0, 0); }
 
+static void scale(guest_cpu *cpu, float x, float y)
+{
+  uint32_t bits[2];
+  memcpy(&bits[0], &x, 4);
+  memcpy(&bits[1], &y, 4);
+  cpu->v[0][0] = bits[0];
+  cpu->v[1][0] = bits[1];
+  call(cpu, rt_sdl_SDL_RenderSetScale, ren, 0, 0, 0, 0, 0);
+}
+
 static char present(guest_cpu *cpu)
 {
   hook = 0;
@@ -251,6 +261,10 @@ static void sizes_and_hooks(guest_cpu *cpu)
   clear(cpu);
   call(cpu, rt_sdl_SDL_RenderCopy, ren, tex, 0, rect(0, 0, 32, 32), 0, 0);
   expect(present(cpu) == 'w', "a clear and a scaled copy in a 1279x720 window are not a picture");
+  size(cpu, 1280, 400);
+  clear(cpu);
+  call(cpu, rt_sdl_SDL_RenderCopy, ren, tex, 0, rect(0, 0, 32, 32), 0, 0);
+  expect(present(cpu) == 'w' && fb_h == 400, "nor in a 1280x400 one, whose screen has fewer rows than a picture's");
   size(cpu, 1280, 720);
   clear(cpu);
   call(cpu, rt_sdl_SDL_RenderCopy, ren, tex, 0, rect(0, 0, 32, 32), 0, 0);
@@ -289,6 +303,13 @@ static void size_events(guest_cpu *cpu)
   size(cpu, 320, 240);
   size(cpu, 400, 300);
   same(events(cpu), "6:3:400x300", "of two resizes before a poll the last one's stays");
+  g_st32(EVENT, 0x8000, 0); /* an SDL_USEREVENT */
+  call(cpu, rt_sdl_SDL_PushEvent, EVENT, 0, 0, 0, 0, 0);
+  size(cpu, 320, 240);
+  size(cpu, 400, 300);
+  expect(call(cpu, rt_sdl_SDL_PollEvent, EVENT, 0, 0, 0, 0, 0) == 1 && g_ld32(EVENT, 0) == 0x8000,
+         "another event that waits stays where it is");
+  same(events(cpu), "6:3:400x300", "before the resize's");
   fullscreen(cpu, FULLSCREEN);
   same(events(cpu), "6:3:1280x720 5:3:1280x720", "a fullscreen mode of another size sends both");
   fullscreen(cpu, DESKTOP);
@@ -301,6 +322,7 @@ static void size_events(guest_cpu *cpu)
   same(events(cpu), "", "the flags it has, or the desktop bit alone, send none");
   call(cpu, rt_sdl_SDL_EventState, 0x200, arg(0), 0, 0, 0, 0);
   size(cpu, 640, 480);
+  fullscreen(cpu, FULLSCREEN);
   same(events(cpu), "", "nor does anything when window events are disabled");
   call(cpu, rt_sdl_SDL_EventState, 0x200, arg(1), 0, 0, 0, 0);
   close_window(cpu);
@@ -322,6 +344,10 @@ static void fullscreens(guest_cpu *cpu)
   same(state(cpu), "1920x1080 out 1920x1080 flags 1627 mode 1920x1080", "whatever size is asked for");
   fullscreen(cpu, FULLSCREEN);
   same(state(cpu), "1280x720 out 1280x720 flags 627 mode 1280x720", "but that size picks the next mode, not the present one");
+  fullscreen(cpu, DESKTOP);
+  size(cpu, 1000, 800);
+  fullscreen(cpu, FULLSCREEN);
+  same(state(cpu), "1920x1080 out 1920x1080 flags 627 mode 1920x1080", "a larger one a larger mode");
   fullscreen(cpu, DESKTOP);
   fullscreen(cpu, 0);
   same(state(cpu), "1920x1080 out 1920x1080 flags 626 mode 1920x1080", "a window that leaves fullscreen keeps its size");
@@ -352,8 +378,11 @@ static void fullscreens(guest_cpu *cpu)
   same(state(cpu), "640x480 out 640x480 flags 160b mode 1920x1080", "a hidden window does not go to fullscreen");
   same(events(cpu), "", "and sends nothing");
   close_window(cpu);
-  open_window(cpu, 640, 480, 0xffffeff6);
-  same(state(cpu), "640x480 out 640x480 flags 1fa736 mode 1920x1080", "the flags that SDL keeps from SDL_CreateWindow");
+  open_window(cpu, 640, 480, 0x13a130);
+  same(state(cpu), "640x480 out 640x480 flags 13a736 mode 1920x1080", "the flags that SDL keeps from SDL_CreateWindow");
+  close_window(cpu);
+  open_window(cpu, 640, 480, 0x80);
+  same(state(cpu), "640x480 out 640x480 flags 606 mode 1920x1080", "maximized is not one of them");
   close_window(cpu);
 }
 
@@ -382,6 +411,20 @@ static void views(guest_cpu *cpu)
   call(cpu, rt_sdl_SDL_RenderSetLogicalSize, ren, 0, 0, 0, 0, 0);
   size(cpu, 640, 480);
   same(whole_fill(cpu), "0 0 640 480", "until it is taken away");
+  call(cpu, rt_sdl_SDL_RenderSetLogicalSize, ren, 160, 90, 0, 0, 0);
+  target(cpu, tgt);
+  size(cpu, 800, 600);
+  target(cpu, 0);
+  same(whole_fill(cpu), "0 75 800 450", "also when a texture is the target during the resize");
+  call(cpu, rt_sdl_SDL_RenderSetLogicalSize, ren, 0, 0, 0, 0, 0);
+  scale(cpu, 2.0f, 3.0f);
+  size(cpu, 640, 480);
+  clear(cpu);
+  colour(cpu, 9, 9, 9);
+  fill(cpu, 0, 0, 10, 10);
+  present(cpu);
+  same(drawn(), "0 0 20 30", "a scale stays");
+  scale(cpu, 1.0f, 1.0f);
   target(cpu, tgt);
   call(cpu, rt_sdl_SDL_RenderSetViewport, ren, rect(1, 1, 2, 2), 0, 0, 0, 0);
   size(cpu, 800, 600);
@@ -479,7 +522,7 @@ static void ids(guest_cpu *cpu)
   close_window(cpu);
   open_window(cpu, 640, 480, 0);
   size(cpu, 320, 240);
-  same(events(cpu), "6:12:800x600 6:13:320x240", "each window has its own; an old one's event stays");
+  same(events(cpu), "6:13:800x600 6:14:320x240", "each window has its own; an old one's event stays");
   call(cpu, rt_sdl_SDL_Quit, 0, 0, 0, 0, 0, 0);
   call(cpu, rt_sdl_SDL_Init, 0x20, 0, 0, 0, 0, 0);
   open_window(cpu, 640, 480, 0);

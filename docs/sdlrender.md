@@ -183,7 +183,7 @@ side in 1, 2 and 6.
   drawn over the whole screen;
 - **a picture** (`frame_picture`): the small picture is copied, at most 0.9 MB (77 KB for a 160x120 one), the screen is cleared with the
   background colour and one quad is drawn over the picture's box, with nearest sampling. The RSX does the scaling;
-- **a window's frame** (`frame_window`): the frame of a window that is not 1280x720 is copied, at most 7.9 MB, and drawn where
+- **a window's frame** (`frame_window`): the frame of a window that is not 1280x720 is copied, at most 8.3 MB, and drawn where
   `picture_window` says.
 
 **A window of another size fills the screen.** A 4:3 window is stretched to 16:9. That is a reading of libnx's source, whose windows have the

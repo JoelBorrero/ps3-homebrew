@@ -2564,10 +2564,15 @@ size stops the program, as before 048. How the PS3 shows such a frame is in [sdl
 **Deviations and limits:**
 - More than 1920x1080 stops. SDL allows up to 16384 a side, but the PS3 has neither the memory nor the time.
 - A second window stops; SDL gives NULL.
+- `SDL_CreateWindow` with two or more of the utility, tooltip and popup menu flags makes a window; SDL gives NULL.
+- In `SDL_WINDOW_FULLSCREEN`, a `SDL_SetWindowSize` over 1920x1080, which no mode holds, makes the window 1920x1080, with both events. SDL
+  leaves the window's size as it is and sends `SIZE_CHANGED` alone.
 - No events when a window is made, and no mouse motion after a change of fullscreen, which SDL sends.
 - After it leaves fullscreen a Switch's window may show only a part of the picture, for its buffer keeps the old size; here the whole
   frame is always shown.
 - `SDL_RenderSetLogicalSize` works its box out in integers (035), SDL in floats: a side can differ by one pixel.
+  SDL also takes a shape very near the window's as equal to it, so the scale can differ in the third decimal: 0.880 there and 0.879 here
+  for 2183x1228 in 1920x1080.
 
 **Speed.** The software renderer writes every pixel, and 1920x1080 has 2.25 times as many as 1280x720. A game that takes desktop
 fullscreen for granted may be too slow: its port can ask for 1280x720.

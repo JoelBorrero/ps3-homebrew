@@ -100,3 +100,23 @@ In RPCS3 on the Mac, no extra hardware:
 5. `starfall`: looks as before.
    Result:
    Log or screenshot:
+
+## Round 1 fixes
+The fix plan of `04-triage.md`. No line of code changed outside the test: `sdl.c` and `picture.h` have new comments only.
+- **Six checks** in `sdl_window_test`, one for each fault that passed. Each fault was planted again in a copy and is caught by name:
+
+| Fault | Caught by the check |
+|---|---|
+| A note when only the width is 1280 | "nor in a 1280x400 one, whose screen has fewer rows than a picture's" |
+| Other waiting events lost at a resize | "another event that waits stays where it is" |
+| The logical size lost when a texture is the target | "also when a texture is the target during the resize" |
+| The scale back to 1 at a resize | "a scale stays" |
+| A size asked for in desktop fullscreen forgotten | "a larger one a larger mode" |
+| `RESIZED` queued while window events are disabled | "nor does anything when window events are disabled" |
+
+- **The flags test** asks for 0x13a130, with one of the three flags that SDL refuses together. A second window checks that a flag SDL does not keep (maximized) is dropped, which the old value covered.
+- **Two deviations** in `docs/translator.md`: the refused flags, and a size over the limit in fullscreen.
+- **Nits:** the logical size's scale, 8.3 MB, `picture_copy` and odd widths, three wrapped lines. The comment in Starfall's patch is deferred.
+- `apps/versions.txt` is in `SCOPE`.
+- **Tests run again**, in one container with 3 processors: host 11 PASS, big-endian 9 PASS, switch-host 13 PASS (the same tests as in "Lanes run"), `sdlwindow_frames` in RPCS3 PASS, and
+  `ticket_before` clean. No expected file of the base changed. Not run: the other emulator tests and the complete run.
