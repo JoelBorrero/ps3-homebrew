@@ -101,5 +101,10 @@ tmp=$(mktemp -d "$prefix/.rpcs3-setup.XXXXXX")
 root=$(realpath "$tmp/squashfs-root")
 [ -d "$root" ] && [ ! -L "$root" ] && [ -x "$root/AppRun" ] || die "the AppImage has no AppRun"
 printf '%s\n' "$SHA256" > "$root/.stamp"
-mv "$root" "$dest"
+# -T: when another setup has finished meanwhile, the move fails instead of putting this install inside that one.
+if ! mv -T "$root" "$dest" 2> "$dl/mv.log"; then
+  if [ "$(cat "$dest/.stamp" 2> /dev/null)" = "$SHA256" ]; then echo "rpcs3: already installed"; exit 0; fi
+  cat "$dl/mv.log" >&2
+  die "cannot move the install to $dest"
+fi
 echo "rpcs3: installed $VERSION in $((SECONDS - t0)) s"

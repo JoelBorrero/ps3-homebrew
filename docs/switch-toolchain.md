@@ -91,8 +91,10 @@ The script copies the pinned image's `/opt/devkitpro` into the volume `devkitpro
 the digest beside it in `.devkitpro-source`. It runs the image with `--pull=never`; a missing image exits 2 with the
 pull command above. When the volume already holds a recorded copy it changes nothing; a copy with no record (made
 by hand before the script existed) is compared with the image file by file (`diff -r`) and recorded if it matches;
-anything else is copied again into `devkitpro.new` and moved in place only when the copy is complete. The volume
-takes about 1.2 GB.
+anything else is copied again into `devkitpro.new` and moved in place only when the copy is complete. Meanwhile the old
+copy is `devkitpro.old`; it is deleted after the move, and put back when the move fails or the next run finds it alone. Do
+not copy while a container uses the volume: it would lose the files it reads. The volume takes about 1.2 GB, and twice that
+during a copy.
 
 The lanes container then mounts the volume's `devkitpro/` folder at `/opt/devkitpro`, the same path as in the
 image, so `DEVKITPRO=/opt/devkitpro` and `switch.specs` work unchanged. `volume-subpath` needs Docker 26 or later.

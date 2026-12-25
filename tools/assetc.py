@@ -51,6 +51,8 @@ def png_chunks(data):
             fail('bad CRC in chunk %r' % kind)
         yield kind, body
         if kind == b'IEND':
+            if end + 4 != len(data):
+                fail('data after the IEND chunk (save the image again)')
             return
         pos = end + 4
 
@@ -115,6 +117,8 @@ def convert_png(data):
             trns = body
         elif kind == b'IDAT':
             idat.append(body)
+        elif kind != b'IEND' and not kind[0] & 0x20:  # a capital first letter: the image cannot be read without it
+            fail('unknown critical chunk %r' % kind)
     w, h, depth, ctype, comp, filt, interlace = ihdr
     if depth != 8:
         fail('only 8-bit images are supported (bit depth %d)' % depth)
@@ -229,6 +233,11 @@ def parse_glb(data):
     return chunks[0][1], (chunks[1][1] if len(chunks) == 2 else None)
 
 
+def below(path, folder):
+    """Whether path, with every link followed, lies in folder or deeper."""
+    return os.path.realpath(path).startswith(os.path.join(os.path.realpath(folder), ''))
+
+
 SAFE_URI = re.compile(r'^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$')
 
 
@@ -239,8 +248,10 @@ class Gltf:
         self.glb_bin = glb_bin
         self.buffers = {}
         asset = want_dict(doc.get('asset'), 'asset')
-        if not str(asset.get('version', '')).startswith('2'):
-            fail('not glTF 2.x')
+        if asset.get('version') != '2.0':
+            fail('asset.version is %r, not "2.0"' % (asset.get('version'),))
+        if asset.get('minVersion', '2.0') != '2.0':
+            fail('asset.minVersion is %r, not "2.0"' % (asset['minVersion'],))
         req = doc.get('extensionsRequired')
         if req is not None and (not isinstance(req, list) or req):
             fail('extensionsRequired is not supported')
@@ -272,6 +283,8 @@ class Gltf:
                 fail('buffer uri %r is not a plain relative file name' % uri)
             if self.basedir is None:
                 fail('buffer file uri in a GLB')
+            if not below(os.path.join(self.basedir, uri), self.basedir):
+                fail('buffer uri %r is a link out of the folder' % uri)
             with open(os.path.join(self.basedir, uri), 'rb') as f:
                 data = f.read()
         if len(data) < length:

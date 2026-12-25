@@ -151,20 +151,21 @@ screenshot's size with the given number of viewports.
 
 **Samples:** on a grid every 16 pixels starting at (8, 8), a point is a sample when its 7x7 square lies inside one
 player's rectangle, does not touch the counter's box (the top-left 224x32 pixels, room for `FRAME 99.9 MS` with a
-margin) and shows one face or only background. The dividers, the empty quadrant and the counter are never sampled, so `check --viewports 3` passes on a
-4-viewport picture too (the three players' views are the same): with 3 viewports, the grey empty quadrant is checked
-by eye (checklist item 2).
-2942 samples at 1280x720 with 4 viewports, 3172 with 2, 3523 at 960x1080. A sample passes when R, G and B are each
+margin) and shows one face or only background. Grey is sampled too (since 055): a point of the grid when its 3x3 square is all
+divider or empty quadrant and, since a divider is only 4 pixels wide, also the points between those of the grid on its rows and columns. So the
+number of viewports must be right: `check --viewports 3` on a 4-viewport picture fails 857 samples, all in the empty quadrant.
+The counter is never sampled.
+4390 samples at 1280x720 with 4 viewports, 4524 with 3, 4532 with 2, 3777 at 960x1080. A sample passes when R, G and B are each
 within 24 of the expected colour. `check` prints `FAIL x y ...` for at most the first 20 failures, then
 `split-reference: N passed, M failed`, and exits 0 only when M is 0; 2 (with a `split-reference:` line saying why)
 for a file it cannot read (anything but an 8-bit RGB or RGBA, non-interlaced PNG) or one smaller than 320x240.
 
 `make [--viewports N] [--swap-cameras | --no-scissor] <out.png> [<w> <h>]` writes the reference (default 1280x720,
 4 viewports); the options may come anywhere on the line. `make` asserts that the base colours differ by more than
-the tolerance and that there are at least 100 samples. Test-only images that must fail `check`:
-`--swap-cameras` (players 1 and 2 exchange cameras; 731 of 2942 samples fail) and `--no-scissor` (each player's
+the tolerance and that there are at least 100 samples in the players' rectangles. Test-only images that must fail `check`:
+`--swap-cameras` (players 1 and 2 exchange cameras; 731 of 4390 samples fail) and `--no-scissor` (each player's
 objects mapped to its rectangle but filled over the whole screen, players 1 to 4 in order, so they spill into the
-neighbours; 611 fail).
+neighbours; 1877 fail).
 
 ## Checklist
 
