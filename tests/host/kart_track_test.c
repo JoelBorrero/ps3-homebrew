@@ -1,8 +1,9 @@
 /* Host test for the kart race's track and kart (game/kart/src/track.c, kart.c): the integer square root is exact
- * (squares, their neighbours, the largest values); the track's segments that share no point are farther apart than
- * TRACK_WIDTH + TRACK_MARGIN; the derived lengths add up; kart-to-kart contact (apart, close, the same point); and
- * 10 minutes of full throttle off the track, and on it with the grass ignored, stay inside the world rectangle with
- * no overflow. Integers only. Prints one line per failure and a summary; exits 0 only when every check passes. */
+ * (squares, their neighbours, the largest values); a track's segments that share no point are farther apart than
+ * TRACK_WIDTH + TRACK_MARGIN; no corner is so sharp that it is drawn far past the asphalt; the derived lengths add up;
+ * kart-to-kart contact (apart, close, the same point); and 10 minutes of full throttle off the track, and on it with
+ * the grass ignored, stay inside the world rectangle with no overflow, on every track. Only the tracks there are can be
+ * asked for. Integers only. Prints one line per failure and a summary; exits 0 only when every check passes. */
 #include <stdint.h>
 #include <stdio.h>
 
@@ -52,6 +53,18 @@ static void track_checks(const struct track *t) {
       }
     }
   expect(close == 0, "non-adjacent segments farther apart than width + margin");
+  /* scene.c draws the asphalt to 6 / cos(half the turn) units from the centre line at a corner, but it ends at 6. Up to
+   * 62 degrees that is 1 unit: the two directions' dot product stays above cos 62 = 0.469. */
+  int sharp = 0;
+  for (int i = 0; i < TRACK_POINTS; i++) {
+    const int p = (i + TRACK_POINTS - 1) % TRACK_POINTS;
+    const int64_t dot = (int64_t)t->dirx[p] * t->dirx[i] + (int64_t)t->dirz[p] * t->dirz[i];
+    if (dot < (int64_t)KART_ONE * KART_ONE / 1000 * 469) {
+      sharp++;
+      printf("     the corner at point %d is too sharp\n", i);
+    }
+  }
+  expect(sharp == 0, "no corner turns more than 62 degrees");
   int32_t sum = 0;
   for (int i = 0; i < TRACK_POINTS; i++) sum += t->len[i];
   expect(sum == t->length, "segment lengths add up to the lap");
@@ -93,7 +106,7 @@ static void ten_minutes(const struct track *t, int8_t steer, int force_on_track,
   race_init(&r, t, 1);
   struct kart *k = &r.karts[0];
   k->x = KART_Q(60);
-  k->z = KART_Q(-60); /* the infield */
+  k->z = (t->min_z + t->max_z) / 2; /* the infield */
   k->heading = 40000;
   const struct kart_input in = {1, 0, steer};
   int out = 0, edge = 0;
@@ -118,13 +131,18 @@ static void ten_minutes(const struct track *t, int8_t steer, int force_on_track,
 int main(void) {
   static struct track t;
   isqrt_checks();
-  expect(track_init(&t) == 0, "track_init");
-  track_checks(&t);
-  contact_checks(&t);
-  ten_minutes(&t, 0, 0, "straight, grass");
-  ten_minutes(&t, 0, 1, "straight, top speed");
-  ten_minutes(&t, 127, 1, "full right, top speed");
-  ten_minutes(&t, -128, 0, "full left, grass");
+  expect(track_init(&t, -1) == -1 && track_init(&t, TRACKS) == -1, "a track out of range is refused");
+  for (int i = 0; i < TRACKS; i++) {
+    const int before = failures;
+    expect(track_init(&t, i) == 0, "track_init");
+    track_checks(&t);
+    contact_checks(&t);
+    ten_minutes(&t, 0, 0, "straight, grass");
+    ten_minutes(&t, 0, 1, "straight, top speed");
+    ten_minutes(&t, 127, 1, "full right, top speed");
+    ten_minutes(&t, -128, 0, "full left, grass");
+    if (failures != before) printf("     on %s\n", track_names[i]);
+  }
   printf("kart_track: %d checks, %d failed\n", checks, failures);
   return failures == 0 ? 0 : 1;
 }

@@ -1,8 +1,8 @@
 # Kart Racer
 
-Written by ticket 017. Kart Racer v0.1 (`HBKR00017`) is the project's own kart race: one original track, 3 laps, a
+Written by ticket 017. Kart Racer v0.1 (`HBKR00017`) is the project's own kart race: two original tracks, 3 laps, a
 countdown, a race timer and positions, for 1 to 4 players in split-screen. Every race has 4 karts: since 047 the computer
-drives those without a player ([Rivals](#rivals)). The track, the colours and the sounds were
+drives those without a player ([Rivals](#rivals)). Since 049 the players choose one of two tracks ([Tracks](#tracks)). The tracks, the colours and the sounds were
 all made for this project, in code. Since 018 the drivers and karts come from packs
 ([packs.md](packs.md)): a default pack built into the game, and any packs installed on the PS3; each player picks a
 driver before the race.
@@ -21,7 +21,7 @@ make -C apps/kart clean    # removes build/ and every output
 
 Build outputs land in `apps/kart/` and `apps/kart/build/` and are not committed. The build compiles
 `apps/kart/source` (`main.c`: pads, the driver select, the fixed step, sounds, drawing, HUD; `scene.c`: the
-track's geometry, the karts' model matrix, the camera; `packs.c`: the packs), the race in `game/kart/src`, the portable engine (`engine/src`), the PS3 video module
+tracks' geometry and colours, the small map, the karts' model matrix, the camera; `packs.c`: the packs), the race in `game/kart/src`, the portable engine (`engine/src`), the PS3 video module
 (`engine/ps3`) and the pad and audio back ends (`engine/ps3/extra`, `-laudio`), with
 `-std=c11 -fasm -O2 -Wall -Wextra -Werror`. It uses Split-Screen's shaders in place (`apps/split/shaders`: `lit`
 for the track, `sprite` for the text and portraits) and its own `apps/kart/shaders/kartlit` (textured and lit, for
@@ -43,24 +43,28 @@ building with another value.
 ## Driver select
 
 Before each race every player picks a driver, from all packs (the built-in default pack first, then the installed
-ones by folder name), and the players choose the rivals' level together. Each player has a panel in its own view: the driver's portrait, `< name >` in the driver's
-colour, the pack's name, `DRIVER n/N`, `CROSS: READY` or `READY  CIRCLE: CHANGE`, and with 1 to 3 players `UP DOWN: RIVALS NORMAL`.
+ones by folder name), and the players choose the track and the rivals' level together. Each player has a panel in its own view: the driver's portrait, `< name >` in the driver's
+colour, the pack's name, `DRIVER n/N`, `CROSS: READY` or `READY  CIRCLE: CHANGE`, `TRIANGLE: HAYFIELD`, and with 1 to 3 players `UP DOWN: RIVALS NORMAL`. Beside the portrait is a small map
+of the track, 72 dots with the finish line in yellow.
 
 | Button | Does |
 |---|---|
 | Left and right (D-pad or left stick) | previous or next driver, across all packs (wraps round) |
 | Up and down (D-pad or left stick) | the rivals' level: easy, normal or hard, one for all players, kept between races |
+| Triangle | the next track, one for all players, also with 4 players; HAYFIELD at first, kept between races |
 | Cross | confirm |
 | Circle | un-confirm |
 
 Of the stick only the larger axis counts, and a push counts only from the centre, so a diagonal push changes one thing. A player who has confirmed changes neither
-the driver nor the level. The countdown starts when every player has confirmed. Two players may pick the same driver. At the first select
+the driver, the track nor the level. The track cannot change during a race. The countdown starts when every player has confirmed. Two players may pick the same driver. At the first select
 player n starts on driver n (the default pack's four drivers, Bolt, Dulce, Vera Post and Basalt; see
 [drivers.md](drivers.md)); after a race, START comes back to the
 select with each player on its last choice, nobody confirmed. A pad that connects during the select joins as the
 next player with the first driver; one that connects during the countdown joins too (see Players below). Rivals get the
 first drivers that no player and no other rival has. With 3 or 4 views the select and the results need 720p: at 720x480 a
-quadrant is too narrow for them. The
+quadrant is too narrow for them. In a view under 340 pixels high (720x480 or 720x576 with 2 to 4 views) the
+select has no map and the track's name takes the pack's line. At 720x480 the lines below it do not fit; at 720x576 the
+driver's number still fits, and the lines from Cross on do not. The
 driver changes only the kart's mesh and texture, the HUD portrait and the name: every kart drives the same.
 
 ## Controls
@@ -107,6 +111,31 @@ The HUD in each view shows the driver's 64x64 portrait, then `P<n>` and the driv
 are big in the middle of each view; when every player has finished, or the race is over, each view lists the 4 places with
 driver and time (`-:--.--` for a kart that has not finished); the bottom-right corner of the screen shows the frame time (`FRAME 16.7 MS`).
 
+## Tracks
+
+| | HAYFIELD | COPPER QUARRY |
+|---|---|---|
+| Colours | grass, grey asphalt, red and white kerbs, a blue sky | sand at dusk, violet-grey asphalt, teal and cream kerbs, a violet sky |
+| Way round | left | right |
+| Shape | a long straight, a sweeping left, an S-bend, a hairpin, a second S, a long sweep back | a straight, one long fast right, a tight right-left, a fast sweep, a tight right-left-right, a fast way home |
+| Lap | 626.8 units | 739.8 units |
+| Closest parts, centre to centre | 21.5 units | 17.5 units |
+| Tightest radius (circle through 3 neighbouring points) | 22.7 units | 19.3 units |
+| Lap of a scripted driver without mistakes | 18.7 s | 22.6 s |
+| Vertices of the picture (room for 8,192) | 4,026 | 4,734 |
+
+No bend forces a player to brake: at top speed a kart turns with a radius of 14.3 units.
+
+**A third track** is one more number and name, a row of points in `track.c` and a row of colours in `scene.c`. The rules, which the tests check, except for the straight:
+
+- exactly 24 points in whole units, point 0 on the finish line, with a straight before it for the grid;
+- parts that share no point are more than 16 units apart, so a piece between two bends is longer than that too;
+- no corner turns more than 62 degrees. At a sharp corner the asphalt is drawn a little past where the grass starts, up to 1 unit at 62 degrees;
+- a lap of 500 to 800 units, and no cut across the grass that beats the road;
+- a name of 13 characters or fewer.
+
+Every track is built into its own vertex buffer (192 KiB) when the program starts.
+
 ## Rivals
 
 `bot.c` drives the karts without a player. It writes the same input as a pad, so rivals have the same speed, grass and
@@ -121,8 +150,10 @@ contacts as players. They never slow down or speed up because of where a player 
   the race, and the TTY prints it. The same seed, level and inputs give the same race.
 
 The level table is at the top of `bot.c`, and it is the only place to tune. After a change, record the expected outputs of
-`kart_bot_test`, `kart_levels_test`, `kart_bot` and `kart_rivals_frames` again, and print this table with
-`gcc -std=c11 -O2 tests/kart/levels.c -o /tmp/levels && /tmp/levels`. Times in seconds, 60 races for each number:
+`kart_bot_test`, `kart_levels_test`, `kart_bot`, the same three with `_track2` and `kart_rivals_frames` again, and print these tables with
+`gcc -std=c11 -O2 tests/kart/levels.c -o /tmp/levels && /tmp/levels`. One table serves both tracks. Times in seconds, 60 races for each number.
+
+HAYFIELD:
 
 | Level | 1st, 2nd, 3rd rival, mean | Fastest to slowest | Flying laps |
 |---|---|---|---|
@@ -139,11 +170,30 @@ The level table is at the top of `bot.c`, and it is the only place to tune. Afte
 | Beginner, slips of 0.5 s every 8 s | 86.5 | 0, 4, 43, 13 | 0, 0, 0, 60 | 0, 0, 0, 60 |
 | Beginner, slips of 0.75 s every 5 s | 110.7 | 0, 0, 0, 60 | 0, 0, 0, 60 | 0, 0, 0, 60 |
 
+COPPER QUARRY:
+
+| Level | 1st, 2nd, 3rd rival, mean | Fastest to slowest | Flying laps |
+|---|---|---|---|
+| Easy | 86.9, 94.2, 107.2 | 80.8 to 117.4 | 25.2 to 41.6 |
+| Normal | 74.3, 77.5, 81.9 | 71.4 to 87.7 | 23.1 to 30.3 |
+| Hard | 71.0, 72.0, 73.4 | 69.7 to 76.5 | 22.8 to 26.2 |
+
+| Model of a player | Its race on easy | Places 1 to 4 on easy | on normal | on hard |
+|---|---|---|---|---|
+| Expert | 69.6 | 60, 0, 0, 0 | 60, 0, 0, 0 | 60, 0, 0, 0 |
+| Good | 71.5 | 60, 0, 0, 0 | 60, 0, 0, 0 | 25, 26, 8, 1 |
+| Casual | 76.4 | 60, 0, 0, 0 | 6, 39, 14, 1 | 0, 0, 3, 57 |
+| Beginner | 90.6 | 8, 44, 8, 0 | 0, 0, 0, 60 | 0, 0, 0, 60 |
+| Beginner, slips of 0.5 s every 8 s | 102.9 | 0, 3, 44, 13 | 0, 0, 0, 60 | 0, 0, 0, 60 |
+| Beginner, slips of 0.75 s every 5 s | 130.9 | 0, 0, 0, 60 | 0, 0, 0, 60 | 0, 0, 0, 60 |
+
+A slow player is cut off more often on COPPER QUARRY: its race is 18 % longer, and the 60 s after the first finisher are the same. Races of 60 that the
+last model did not finish: 1 on easy, 20 on normal and 29 on hard; on HAYFIELD 1, 6 and 12.
+
 The models are scripts that imitate a person (`tests/kart/models.h`). Trust their order, not their seconds: nobody has
 measured a real beginner. Slips are moments in which the model holds its last input. A model's time is the mean of
-the races it finished: the last one was cut off, 60 s after the first finisher, in 1 of 60 races on easy, 6 on normal and
-12 on hard. The fastest race that a search found
-is 56.9 s.
+the races it finished. The fastest race that a search found
+on HAYFIELD is 56.9 s.
 
 ## The race logic
 
@@ -155,18 +205,19 @@ PowerPC and the PS3 give the same bits.
 
 | File | What |
 |---|---|
-| `track.c` | the 24 control points (a long straight with the line, a sweeping left, an S-bend, a hairpin, a second S, a long sweep back; about 627 units a lap, 12 wide); per segment direction, length and cumulative distance; the world rectangle (the points' bounds plus 40 units); `track_locate`, which looks for a kart's segment only among its last segment and 2 either side; `kart_isqrt` |
+| `track.c` | each track's name and 24 control points, 12 units wide ([Tracks](#tracks)); per segment direction, length and cumulative distance; the world rectangle (the points' bounds plus 40 units); `track_locate`, which looks for a kart's segment only among its last segment and 2 either side; `kart_isqrt` |
 | `kart.c` | one kart's tick: throttle, brake and reverse, drag, top speed 30 units/s, a hard slow-down to 8 units/s off the asphalt, steering scaled by speed, position clamped to the world rectangle; kart-to-kart contact (closer than 2 units: pushed apart along the line between them, along +x when at the same point, pairs in index order) |
 | `race.c` | countdown, racing, finishing, race over; laps, checkpoints, progress, places; events for the sounds |
 | `replay.c` | replay playback and `race_hash`, a 64-bit FNV-1a over every field, each written as 4 little-endian bytes by shifts |
 | `bot.c` | the rivals (above); `struct bots` is apart from `struct race`, so `race_hash` does not see it |
-| `lineup.c` | who drives which kart: players, pads, drivers, a pad that joins; apart from the program so that the host can test it |
+| `lineup.c` | who drives which kart: players, pads, drivers, a pad that joins, who may change the track; apart from the program so that the host can test it |
 | `trig_table.c` | the sine table, written by `tools/kart-trig.py` (do not edit) |
 
 Off the track's asphalt (on no segment's, the whole track checked) a kart is on the grass. When a kart cuts across
 the grass and comes back onto the asphalt away from the segments its lap tracker was watching, the tracker moves
 there without marking a checkpoint or counting a lap: the cut earns nothing, and the kart drives at full speed
-again on the road.
+again on the road. A cut so short that the tracker follows it counts as driven: on COPPER QUARRY from point 9 to 14, over the first tight part. It costs
+time. `kart_cuts_test` tries about 3,000 straight cuts, and none beats the road.
 
 `track_init` refuses a track whose segments that share no point are within 16 units (width 12 plus a margin of 4),
 so a kart can never be found on the other side of the infield.
@@ -182,7 +233,7 @@ sounds are panned to the side of the screen the player's view is on. Rivals make
 `kart: start`, `kart: pack <folder> skipped: <rule>` for each pack folder that fails, `kart: packs <n>` and `kart: pack
 <i> <folder>: <name>: <drivers>` per pack, `kart: audio port open` (or the audio back end's `input: error audio ...`
 line), `kart: players <n>` and `kart: player <p> drives <driver> (<pack>)` at each race start, `kart: rivals <n> <level>
-seed <s>` when there are any, the first two again when a pad joins in the countdown, `kart: go`, `kart: player <p> lap <n>` when lap n starts (from lap 2), `kart: player <p> finished
+seed <s>` when there are any, all after `kart: track <name>`, the first two again when a pad joins in the countdown, `kart: go`, `kart: player <p> lap <n>` when lap n starts (from lap 2), `kart: player <p> finished
 <place> <m:ss.cc>`, `kart: rival <kart> finished <place> <m:ss.cc>`, `kart: race over`, `kart: frame <n>` every 60 frames, `kart: frame time avg <us> us over 120
 frames, dropped <d>` every 120 frames (ticks dropped by the fixed step after stalls), and at exit `kart: dropped <d>`
 and `kart: done after <n> frames`. The replay build prints no timing lines; it ends with `kart: hash <16 hex>`,
@@ -194,15 +245,18 @@ finished, there is no `kart: race over`.
 | Lane | Test | Checks |
 |---|---|---|
 | host | `tests/host/kart_replay_test.c` | plays the committed replay; the race ends at `KART_REPLAY1_TICKS` with `KART_REPLAY1_HASH`, all 4 karts finished 3 laps, karts touched |
-| host | `tests/host/kart_laps_test.c` | the lap rule (grid start, full lap, back and forth, a lap backwards, a skipped segment at the line, reversing from the grid, the finish), cuts across the grass (points 9 to 14 at the hairpin, 1 to 15) and positions |
-| host | `tests/host/kart_track_test.c` | integer square root, segment separation, contact, 10 minutes of full throttle staying in the world rectangle |
+| host | `tests/host/kart_laps_test.c` | the lap rule (grid start, full lap, back and forth, a lap backwards, a skipped segment at the line, reversing from the grid, the finish), two cuts across the grass and positions, on both tracks |
+| host | `tests/host/kart_track_test.c` | integer square root, contact; for both tracks segment separation, corners, 10 minutes of full throttle staying in the world rectangle |
+| host | `tests/host/kart_cuts_test.c` | no cut across the grass or sand beats the road, on both tracks |
+| host | `tests/host/kart_scene_test.c` | both tracks' pictures: vertices, colours that can be told apart, the small map |
 | host | `tests/host/kart_trig_test.c` | the table against `sin`, within 1 unit |
 | big-endian | `tests/big-endian/kart_replay.c` | the replay test built for big-endian PowerPC: the same hash |
 | ps3-emulator | `tests/ps3-emulator/kart_frames` | the replay build in RPCS3: 4 views drawn every frame, the same hash, about 530 frames |
 | host, big-endian | `tests/host/kart_bot_test.c`, `tests/big-endian/kart_bot.c` | whole races with 1 to 3 scripted players and their hashes; rivals finish against players who stand still, reverse, drive the wrong way, block or hunt them, from any place, and pushed |
 | host | `tests/host/kart_levels_test.c` | easy, normal and hard are apart, no rival is too fast, rivals pass each other, few contacts |
-| host | `tests/host/kart_lineup_test.c` | pads, players and drivers in the select and the countdown, for every case; the seconds left; the stick |
-| ps3-emulator | `tests/ps3-emulator/kart_rivals_frames` | the races of `kart_bot` in RPCS3 with 1, 2 and 3 views, one player joining in the countdown: the same hashes, 304 frames |
+| host, big-endian | `tests/host/kart_bot_track2_test.c`, `tests/host/kart_levels_track2_test.c`, `tests/big-endian/kart_bot_track2.c` | the same on COPPER QUARRY, shorter |
+| host | `tests/host/kart_lineup_test.c` | pads, players and drivers in the select and the countdown, for every case; the seconds left; who may change the track; the stick |
+| ps3-emulator | `tests/ps3-emulator/kart_rivals_frames` | the races of `kart_bot` in RPCS3 with 1, 2 and 3 views, one player joining in the countdown, and the second race again on COPPER QUARRY: the same hashes, 418 frames |
 | host, big-endian | `tests/host/kart_pack_test.c`, `tests/big-endian/kart_pack.c` | the pack reader ([packs.md](packs.md)) |
 | ps3-emulator | `tests/ps3-emulator/kart_packs_frames` | pack discovery under `/dev_hdd0/game`, skip lines, the select screen and karts drawn from packs |
 
@@ -239,3 +293,5 @@ For the owner (from the plan's "Checks for the owner"); the main session runs 1 
 3. Real PS3 (HEN): a 4-player race: did it hold 30 fps, did laps count right, did any kart get stuck.
 4. Rivals (047): the level in the select; a race on each level, with place and time; rivals get round a player who stands still or
    drives the wrong way; the results; START after your own finish; a second pad that connects in the countdown.
+5. Tracks (049): Triangle in the select, the name and the map; a race on COPPER QUARRY; its colours, also the dark tyres on the asphalt; back to
+   HAYFIELD; the frame time on both.

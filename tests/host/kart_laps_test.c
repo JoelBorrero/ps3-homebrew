@@ -4,10 +4,10 @@
  *   back and forth over the line (no lap), a whole lap backwards then forwards over the line (no lap), a step that
  *   skips the last segment at the line (the lap still counts), reversing from the grid, three laps to the finish,
  *   positions (ahead by progress; reversing over the line drops a kart behind, never ahead; finishers first), and
- *   cuts across the grass (point 9 to 14 at the hairpin, 1 to 15): nothing gained, the kart on the asphalt again
+ *   cuts across the grass or the sand, two on each track: nothing gained, the kart on the asphalt again
  *   afterwards (on_track, so not slowed), the next full lap counted once.
- * Integers only (no libm), so .pipeline/017-kart-racer/checks.sh can build it with UBSan alone. Prints one line per
- * failure and a summary; exits 0 only when every check passes. */
+ * Every case runs on every track. Integers only (no libm), so .pipeline/017-kart-racer/checks.sh can build it with
+ * UBSan alone. Prints one line per failure and a summary; exits 0 only when every check passes. */
 #include <stdint.h>
 #include <stdio.h>
 
@@ -119,9 +119,12 @@ static int32_t L(void) {
   return track.length;
 }
 
-int main(void) {
+/* Every case on one track, with two cuts between control points. */
+static void one_track(int which, const int cuts[2][2]) {
   static struct race r;
-  expect(track_init(&track) == 0, "track_init");
+  const int before = failures;
+  char name[32];
+  expect(track_init(&track, which) == 0, "track_init");
   const int32_t grid = L() - KART_Q(4); /* kart 0's distance on the grid, one lap back: -4 units */
 
   /* The grid: lap 0, every checkpoint passed, progress negative (behind the line). */
@@ -162,7 +165,7 @@ int main(void) {
   new_race(&r, 1);
   drive(&r, 0, grid - L(), KART_Q(10));
   drive(&r, 0, KART_Q(10), track.cum[TRACK_POINTS - 2] + KART_Q(2));
-  expect(r.karts[0].seg == TRACK_POINTS - 2, "skip: in segment 22");
+  expect(r.karts[0].seg == TRACK_POINTS - 2, "skip: in the last segment but one");
   r.events = 0;
   place(&r, 0, KART_Q(3));
   expect(r.karts[0].seg == 0, "skip: one step into segment 0");
@@ -185,9 +188,10 @@ int main(void) {
   drive(&r, 0, KART_Q(10), L() + KART_Q(10));
   expect(r.karts[0].lap == 4, "after the finish: no more laps");
 
-  /* Cuts across the grass: the hairpin (point 9 to 14) and from the straight to the second S (1 to 15). */
-  cut_case(9, 14, "hairpin cut 9 to 14");
-  cut_case(1, 15, "cut 1 to 15");
+  for (int i = 0; i < 2; i++) {
+    snprintf(name, sizeof name, "cut %d to %d", cuts[i][0], cuts[i][1]);
+    cut_case(cuts[i][0], cuts[i][1], name);
+  }
 
   /* Positions. Both on the grid: kart 0 (front) ahead of kart 2 (back row). */
   new_race(&r, 4);
@@ -222,6 +226,14 @@ int main(void) {
   for (int i = 0; i < 4; i++) seen |= 1 << (r.karts[i].place - 1);
   expect(seen == 15, "places 1 to 4, once each");
 
+  if (failures != before) printf("     on %s\n", track_names[which]);
+}
+
+int main(void) {
+  /* HAYFIELD: across the hairpin, and from the straight to the second S. COPPER QUARRY: from the straight and from the
+   * long right to beyond the first tight part. */
+  static const int cuts[TRACKS][2][2] = {{{9, 14}, {1, 15}}, {{1, 15}, {5, 15}}};
+  for (int i = 0; i < TRACKS; i++) one_track(i, cuts[i]);
   printf("kart_laps: %d checks, %d failed\n", checks, failures);
   return failures == 0 ? 0 : 1;
 }

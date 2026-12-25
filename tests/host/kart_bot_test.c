@@ -8,8 +8,8 @@
  *   every rival finishes against players who do not race (tests/kart/models.h), from any place, and pushed about.
  * The hashes change with the level table in bot.c, the rest holds for any sensible table (tests/host/kart_levels_test.c
  * checks the levels themselves). The big-endian lane builds this file with KART_BOT_SHORT (tests/big-endian/kart_bot.c), which leaves out
- * most races. About 65 races, for the lane's 10 seconds. Integers only; prints what it checks; exits 0 only when all
- * pass. */
+ * most races. KART_TEST_TRACK is the track, the first one by default (kart_bot_track2_test.c has the second). About 65
+ * races, for the lane's 10 seconds. Integers only; prints what it checks; exits 0 only when all pass. */
 #include <inttypes.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -23,6 +23,9 @@
 
 #include "../kart/models.h"
 
+#ifndef KART_TEST_TRACK
+#define KART_TEST_TRACK TRACK_HAYFIELD
+#endif
 #define KARTS RACE_MAX_KARTS
 #define PLAYERS_SEED 1000u /* as in apps/kart/source/main.c, KART_RIVALS_TEST */
 #define TOO_LONG 12000     /* ticks: far more than any race here takes */
@@ -224,7 +227,7 @@ static void always_finish(void) {
 }
 
 int main(void) {
-  check(track_init(&track) == 0, "track_init");
+  check(track_init(&track, KART_TEST_TRACK) == 0, "track_init");
   whole_races();
   short_way();
   only_from_first();

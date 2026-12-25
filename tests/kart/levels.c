@@ -1,5 +1,6 @@
-/* Prints the rivals' level table for docs/kart.md: each level's times, and how the models of models.h do against it.
- * Run it by hand after a change to the table in game/kart/src/bot.c; no lane runs it (about 1,300 races).
+/* Prints the rivals' level tables for docs/kart.md, for every track: each level's times, and how the models of models.h
+ * do against it. Run it by hand after a change to the table in game/kart/src/bot.c; no lane runs it (about 2,500
+ * races).
  *   gcc -std=c11 -O2 tests/kart/levels.c -o /tmp/levels && /tmp/levels
  * Integers only, except the numbers it prints. */
 #include <stdio.h>
@@ -16,8 +17,7 @@
 static const char *const level_names[BOTS_LEVELS] = {"easy", "normal", "hard"};
 static struct track track;
 
-int main(void) {
-  if (track_init(&track) != 0) return 1;
+static void one_track(void) {
   for (int level = 0; level < BOTS_LEVELS; level++) {
     /* A parked player: the rivals' own times, in the order of their places. */
     double sum[3] = {0};
@@ -80,6 +80,14 @@ int main(void) {
              models[m].name, finished > 0 ? time / finished : 0.0, finished, SEEDS, places[0], places[1], places[2], places[3],
              ticks > 0 ? 100.0 * (double)near / (double)ticks : 0.0);
     }
+  }
+}
+
+int main(void) {
+  for (int i = 0; i < TRACKS; i++) {
+    if (track_init(&track, i) != 0) return 1;
+    printf("%s\n", track_names[i]);
+    one_track();
   }
   return 0;
 }

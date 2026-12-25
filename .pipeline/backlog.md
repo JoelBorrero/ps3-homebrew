@@ -310,13 +310,21 @@ Findings deferred at ticket close, and questions for later tickets. Add the tick
 - No lane compiles the select and the main loop of the normal build (`apps/kart/source/main.c`). The review ran them natively with simulated pads; a test of that kind could stay.
 - A sign turned round where the rivals' line is read (`line_at` in `bot.c`) fails only by the recorded output.
 - A stick that trembles exactly at the edge of the centre can still press more than once in the select.
-- Next for the kart racer: a second track, then engine sound and music.
+- Next for the kart racer: engine sound and music.
 
 ## From 048
 - The owner's checks are open (048's summary): the stretch, the filter and the black bars, which no lane sees.
 - Speed at 1920x1080 on a real PS3 is not known. How a Switch shows a 4:3 window was read in libnx's source, never seen.
 - `ports/starfall/starfall.patch`: a comment says that 1280x720 is the only size the runtime takes. Correct it when the patch is next edited.
-- Next: 050, pad buttons as keys, for games that read the keyboard.
+- 050, pad buttons as keys, is planned and parked: the plan and a working prototype are on the branch `JoelBorrero/050-pad-keys`. Of the five games in
+  the probe only Biniax-2 needs the table as it is. Take it up with the first port that does.
+
+## From 049
+- The owner's checks are open (049's summary): the pictures, the colours, the feel of COPPER QUARRY, the frame time.
+- The race ends 60 s after the first finisher. On the longer lap that cuts off a modelled beginner with many slips in 20 of 60 races on normal and 29 on hard
+  (HAYFIELD: 6 and 12). Decide after the owner's races.
+- If `main.c` drew HAYFIELD while the race runs on COPPER QUARRY, no lane would see it.
+- Things beside the road (trees, signs, a skyline): the picture is flat layers without depth, so they need meshes and depth.
 
 ## Decided
 - 001 (decided at 003's close): the owner gives check results in the chat; the main session writes them into the

@@ -1,7 +1,7 @@
 /* Host test for who drives which kart (game/kart/src/lineup.c): the players of a select and of a countdown for every set
  * of pads, the rivals' drivers for every number of players and choice, what a joining player drives, when all players
- * have finished, the seconds left, and the stick. Integers only; prints one line per failure and a summary; exits 0
- * only when every check passes. */
+ * have finished, the seconds left, who may change the track, and the stick. Integers only; prints one line per failure
+ * and a summary; exits 0 only when every check passes. */
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -139,6 +139,37 @@ static void questions(void) {
   expect(lineup_seconds_left(&r) == 0, "none when the race is over");
 }
 
+/* Triangle in the select, for every number of players, every set of ready and of pressing players, 1 to 3 tracks. */
+static void next_track(void) {
+  for (int tracks = 1; tracks <= 3; tracks++)
+    for (int players = 1; players <= KARTS; players++) {
+      int right = 1;
+      for (unsigned code = 0; code < 256; code++)
+        for (int track = 0; track < tracks; track++) {
+          int ready[KARTS], pressed[KARTS], steps = 0;
+          for (int p = 0; p < KARTS; p++) {
+            ready[p] = (int)(code >> p & 1);
+            pressed[p] = (int)(code >> (4 + p) & 1);
+            steps += p < players && pressed[p] && !ready[p];
+          }
+          right &= lineup_next_track(track, tracks, players, ready, pressed) == (track + steps) % tracks;
+        }
+      expect(right, "each player who presses and is not ready moves the track by one, round the end");
+    }
+  const int pressed[KARTS] = {1, 0, 0, 0}, both[KARTS] = {1, 1, 0, 0}, all[KARTS] = {1, 1, 1, 1};
+  int ready[KARTS] = {0, 0, 0, 0};
+  expect(lineup_next_track(0, 2, 1, ready, pressed) == 1, "one press is the next track");
+  expect(lineup_next_track(1, 2, 1, ready, pressed) == 0, "after the last track comes the first");
+  expect(lineup_next_track(0, 3, 2, ready, both) == 2, "two players in one frame move two steps");
+  expect(lineup_next_track(0, 3, 4, ready, both) == 2, "also with 4 players");
+  ready[0] = 1;
+  expect(lineup_next_track(0, 2, 1, ready, pressed) == 0, "a player who has confirmed changes nothing");
+  expect(lineup_next_track(0, 3, 4, ready, both) == 1, "but the others still can");
+  ready[0] = 0;
+  expect(lineup_next_track(0, 2, 1, ready, pressed) == 1, "a player who takes it back can again");
+  expect(lineup_next_track(0, 9, 2, ready, all) == 2, "who is no player changes nothing");
+}
+
 static void stick(void) {
   expect(lineup_stick(0, 0, 600) == LINEUP_CENTRE, "the stick at rest");
   expect(lineup_stick(600, 0, 600) == LINEUP_CENTRE && lineup_stick(601, 0, 600) == LINEUP_RIGHT, "past the edge only");
@@ -160,6 +191,7 @@ int main(void) {
   joining();
   drivers();
   questions();
+  next_track();
   stick();
   printf("kart_lineup: %d checks, %d failed\n", checks, failures);
   return failures == 0 ? 0 : 1;

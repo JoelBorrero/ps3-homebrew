@@ -15,7 +15,7 @@
 # the race's end (see source/main.c). Its title is "Kart Racer Replay", with the same APPID, so installing one
 # package replaces the other. Run make clean before building with another value.
 # KART_RIVALS_TEST=1 builds the emulator lane's rivals test (tests/ps3-emulator/kart_rivals_frames): three races with 1,
-# 2 and 3 scripted players against easy, normal and hard rivals, whose hashes it prints.
+# 2 and 3 scripted players against easy, normal and hard rivals, and one on the second track, whose hashes it prints.
 # KART_PACKS_TEST=1 builds the emulator lane's packs test (tests/ps3-emulator/kart_packs_frames): it makes its own
 # pack folders under /dev_hdd0/game, scans them, prints the packs, confirms the first driver for 4 players, draws a
 # few frames, removes its folders and exits.
