@@ -1,5 +1,5 @@
 ---
-status: ready-for-review
+status: awaiting-owner
 round: 2
 ---
 # Implementation report
@@ -42,8 +42,7 @@ On the final scripts, in the lanes container with 3 processors, while another ti
 - on the Mac, bash 3.2, with the real docker and the volumes read-only: `package.sh breakout BREAKOUT_PROFILE=1` on a copy gave 01.01, "Switch Breakout Profile", in
   1 min 50 s. `BREAKOUT_PROFILE=yes` then stopped after 2 s, and left no 01.02
 
-**The lanes were not run in round 2, and the complete run is open.** It comes after the merge of `main`, with `base_sha` set to that `main`. The merge had no
-conflict on the copy.
+The lanes were not run in round 2. The complete run came after the merge of `main`: see "Lanes run".
 
 ## After the review of round 2
 - **m7**: `package.sh` stops when no folder in git's list of worktrees is this repo, as in a container started from a worktree. The case is
@@ -54,12 +53,12 @@ conflict on the copy.
   each of the 13 programs.
 
 Tried with up to 3 processors, beside the complete run of 044:
-- `worktree_elsewhere` and `other_worktrees` pass. The other 30 cases were not run again after this change.
+- `worktree_elsewhere` and `other_worktrees` pass. All 32 cases passed later, in the complete run.
 - of `ticket_after`, 4 of the 17 jobs: the plain builds of `sdlfiles` (338 s), `xlat_cthreads` (416 s) and `hello` (68 s), and the hand-over of `sdlfiles` (312 s). All
   passed, and it reported that not all 17 jobs came to their end, as it must with 4
 - planted: the old `pkg` rule in `hello`, and `sdlfiles` without its romfs files. Both were reported
 
-**Not run: the six chains together, and the other 13 jobs in their new form.** They come with the complete run. Their time is not known.
+The six chains together, with all 17 jobs, passed in the complete run in 11 min 50 s.
 
 ## Done (map to acceptance criteria)
 `T` is `tests/tools/package_test.sh` (32 cases on small copies of the repo), `C` is this ticket's `checks.sh`.
@@ -123,11 +122,30 @@ in the paths, in 33 s.
 - **From round 2: the script also stops when files or the commit change during the build**, also when the change has nothing to do with the program.
 
 ## Lanes run
-This is round 1. What ran in round 2 is above.
+**The complete run passed** on 2026-12-24, at commit 5022850 with `base_sha` 0705835 (`main` with 043, 044 and 046), in 55 min 35 s:
+`PRIVATE_WORDS=<word list> bash tools/lanes-container.sh --whole 'bash tools/checks.sh 045-lanes-and-tools'`. Its last lines, without the long `scope:` line:
+```
+slowest: tests-tools 2337 s, switch-ps3-emulator/starfall_frames 899 s, switch-ps3-emulator/sdlfiles_frames 820 s
+host: 55 passed (55 + 0), 16 by exit code only
+big-endian: 40 passed (40 + 0), 7 by exit code only
+ps3-emulator: 13 passed (13 + 0)
+switch-ps3-emulator: 11 passed (11 + 0)
+switch-host: NOT RUN, the plan's lanes: line does not name it (13 tests)
+ALL CHECKS PASSED
+```
+- `tests-tools` holds `package_test.sh`: 32 passed, 0 failed.
+- `ticket_after` took 11 min 50 s, by the times of its logs. All 17 jobs passed. The slowest: `starfall` 663 s, `xlat_cthreads` 490 s, `sdlfiles` 448 s,
+  the hand-over of `sdlfiles` 430 s, `sdlrender` 367 s.
+- The Mac's load (1 minute) was 119 at most, in the first minutes, 38 in the middle of the list of measurements, and 9 at the end. Another project was running too.
 
-**The complete run is open: no whole `checks.sh` has ended `ALL CHECKS PASSED` yet.** By the coordinator's decision it is made once, after the
-review, with `main` (and 046's shared checks) merged in.
+**`switch-host` is not in `lanes:`** because the changed Makefiles cannot touch it. Its tests take sources from `apps/sdlrender/source`, run `generate.sh` and use
+their own Makefiles. None reads a changed Makefile, and no other file they use changed.
 
+**The run before it was stopped** after about an hour, by the coordinator's decision. Two tests had met their time limit, at a load of about 70, with other work on the Mac:
+`big-endian/sdl_surface_test.c` and `switch-ps3-emulator/sdlview_frames`. Then each passed alone with the same limit, in 35 s and in 4 min 45 s with its build.
+Both passed in the complete run too, in 46 s and 551 s with the build. No limit was changed.
+
+### Round 1
 One complete run was made on 2026-12-24, in the lanes container with 6 processors, under the lock, with `PS3_TIMEOUT=300`, in 50 minutes. It ended
 `CHECKS FAILED`, only because `saves_disk` met its 300 s limit:
 - host: `bash tools/host-lane.sh` - 53 passed, 0 failed
@@ -146,11 +164,10 @@ It mostly waits for disk syncs, as 043 found, and this ticket changes neither th
 checks give it a memory disk.
 
 ## Known gaps / doubts
-- **The complete run is open**, see "Lanes run".
 - **The number is only known to other clones once the row is pushed.** The script does not see a branch that was not fetched, nor a row that was
   stashed or reverted. The rule in `AGENTS.md` covers this: `git fetch` first, one at a time, commit and push at once.
 - **The test's time**: 3 min 9 s with 3 processors on a busy Mac, not about a minute. With `TEST_JOBS=1`, as in 046's queue, about 8 minutes of processor
-  time run one after another. The SDK's `sfo`, `pkg` and `package_finalize` are slow in the emulated container.
+  time run one after another; `tests-tools`, which holds it, took 39 minutes in the complete run and is its slowest job. The SDK's `sfo`, `pkg` and `package_finalize` are slow in the emulated container.
 - **In a container started from the main checkout** `package.sh` cannot see the other worktrees either, and does not notice it: git finds the main checkout where
   its list has it, and calls the other folders prunable. `docs/toolchain.md` says not to start it there.
 - `.gnpdrm.pkg`: only its content id is read. `package.txt` says so.
