@@ -382,6 +382,15 @@ void rt_sdl_SDL_FreeWAV(guest_cpu *cpu, uint64_t at);
  * images (039)"). */
 void rt_sdl_SDL_GetRenderDrawBlendMode(guest_cpu *cpu, uint64_t at);
 void rt_sdl_SDL_memset(guest_cpu *cpu, uint64_t at);
+/* Windows and display modes (ticket 048; docs/translator.md, "SDL2 windows (048)"). */
+void rt_sdl_SDL_GetWindowSize(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_SetWindowSize(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_SetWindowFullscreen(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_GetWindowFlags(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_GetNumDisplayModes(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_GetDisplayMode(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_GetCurrentDisplayMode(guest_cpu *cpu, uint64_t at);
+void rt_sdl_SDL_GetDesktopDisplayMode(guest_cpu *cpu, uint64_t at);
 
 /* The host hooks (ticket 025; docs/translator.md, "Host hooks (025)"): what the platform does for the libnx
  * wrappers. nx.c defines them as the lanes' behaviour (the scripted pad, always running, no output) unless
@@ -397,10 +406,10 @@ void rt_nx_host_exit(void);        /* consoleExit */
  * the four hooks above, still links. */
 void rt_nx_host_framebuffer(const uint8_t *rgba, uint32_t stride);
 
-/* The SDL2 wrappers' hooks (tickets 037 to 042), each group with its own define, so that the programs above still
+/* The SDL2 wrappers' hooks (tickets 037 to 048), each group with its own define, so that the programs above still
  * link. The defaults in sdl.c: no pads; a virtual clock from 0, which a read moves on by 1,000 ns after returning it, a
  * delay by its length and SDL_RenderPresent by 16,666,667 ns; a simulated sound device; and no files.
- * The picture hook has no default. */
+ * The picture hook and the window hook have no default. */
 typedef struct {
   /* Bits 0 to 15: A, B, X, Y, stick clicks left and right, L, R, ZL, ZR, +, -, left, up, right, down. */
   uint32_t buttons;
@@ -438,6 +447,11 @@ typedef struct {
 } rt_sdl_picture;
 /* *p and its pixels are good until the hook returns. */
 void rt_sdl_host_picture(const rt_sdl_picture *p);
+/* RT_SDL_HOST_WINDOW (048; docs/translator.md, "SDL2 windows (048)"): SDL_RenderPresent hands over here the frame of a window
+ * that is not 1280x720: h rows of stride bytes, w * 4, each pixel the bytes R, G, B, A, good until the hook returns. The host
+ * makes it fill its screen. w is 1 to 1920 and h 1 to 1080, and both may change from a frame to the next. Without the define a
+ * program that wants such a window stops. */
+void rt_sdl_host_window(const uint8_t *rgba, uint32_t stride, uint32_t w, uint32_t h);
 
 /* The files a program saves (ticket 041; docs/translator.md, "Files (041)"), for the C library's and SDL's calls alike.
  * path is like rt_sdl_host_file's; no part of it is over 248 bytes, or ends in .ps3new or .ps3old. files.c defines the three

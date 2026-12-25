@@ -1,0 +1,102 @@
+the guest program:
+a window's size and its frame:
+ok   a window has the size asked for
+ok   640x480 goes to the window hook, rows of w * 4 bytes, the last pixel in its place
+ok   800x600 goes to the window hook, rows of w * 4 bytes, the last pixel in its place
+ok   641x479 goes to the window hook, rows of w * 4 bytes, the last pixel in its place
+ok   1920x1080 goes to the window hook, rows of w * 4 bytes, the last pixel in its place
+ok   1x1 goes to the window hook, rows of w * 4 bytes, the last pixel in its place
+ok   1280x721 goes to the window hook, rows of w * 4 bytes, the last pixel in its place
+ok   1279x720 goes to the window hook, rows of w * 4 bytes, the last pixel in its place
+ok   a clear and a scaled copy in a 1279x720 window are not a picture
+ok   in a 1280x720 window they are
+ok   a resize drops the noted picture; the new frame starts all zero
+ok   any other 1280x720 frame goes to the framebuffer hook
+ok   SDL_SetWindowSize with a side below 1 changes nothing
+ok   and sends nothing
+ok   SDL_GetWindowSize takes NULL for either side
+ok   a window made with sides below 1 is 1x1
+events:
+ok   a new window sends none here
+ok   a resize sends one, with the window's id
+ok   the same size sends none
+ok   of two resizes before a poll the last one's stays
+ok   a fullscreen mode of another size sends both
+ok   two such changes before a poll send three, all with the last size
+ok   leaving fullscreen sends one
+ok   the flags it has, or the desktop bit alone, send none
+ok   nor does anything when window events are disabled
+fullscreen:
+ok   SDL_SetWindowFullscreen gives 0
+ok   from 640x480 it is 1280x720, the smallest mode that holds it
+ok   a size asked for in fullscreen picks the mode again
+ok   also a smaller one
+ok   desktop fullscreen is 1920x1080
+ok   whatever size is asked for
+ok   but that size picks the next mode, not the present one
+ok   a window that leaves fullscreen keeps its size
+ok   the desktop bit alone is only a flag
+ok   a window can be made in fullscreen
+ok   and then has the same mode every time
+ok   or in desktop fullscreen
+ok   whose mode stays too
+ok   a hidden one has the size but not the mode
+ok   a hidden window does not go to fullscreen
+ok   and sends nothing
+ok   the flags that SDL keeps from SDL_CreateWindow
+the view after a resize:
+ok   a viewport
+ok   becomes the whole window
+ok   the clip rect stays
+ok   a logical size of 16:9 in 640x480
+ok   is fitted again in 1920x1080
+ok   and in 1280x600, with its scale
+ok   until it is taken away
+ok   a target texture stays the target
+ok   its viewport is whole again
+ok   and so is the window's
+ok   with window events disabled the viewport stays, as SDL's does
+ok   a renderer made after a resize has the new size
+the display:
+ok   two modes
+ok   SDL_GetDisplayMode gives 0
+ok   SDL_GetDisplayMode gives 0
+ok   the first is 1920x1080 at 60 Hz, byte for byte
+ok   the second is 1280x720 at 60 Hz, byte for byte
+ok   the desktop's is 1920x1080
+ok   a NULL mode gives 0
+ok   a mode or a display that does not exist gives -1 and writes nothing
+what stops:
+ok   a window of 1921x1080
+ok   a window of 1920x1081
+ok   a resize to 1921x1080
+ok   a second window
+ok   a renderer for a window
+ok   a display call without SDL_INIT_VIDEO
+window ids:
+ok   each window has its own; an old one's event stays
+ok   they start again at 1 after SDL_Quit
+the box on the 1280x720 virtual screen:
+ok   the default is to stretch
+ok   640x480 on 1280x720, stretched
+ok   640x360 on 1280x720, stretched
+ok   640x360 on 1920x1080, stretched
+ok   1920x1080 on 1280x720, stretched
+ok   1920x1080 on 1920x1080, stretched
+ok   1280x720 on 1280x720, stretched
+ok   1x1 on 1280x720, stretched
+ok   1x1080 on 1280x720, stretched
+ok   1920x1 on 1280x720, stretched
+ok   320x240 on 1280x720, stretched
+ok   641x479 on 1280x720, stretched
+ok   640x480 on 1280x720, shape kept
+ok   320x240 on 1280x720, shape kept
+ok   641x479 on 1280x720, shape kept
+ok   1280x400 on 1280x720, shape kept
+ok   1280x720 on 1280x720, shape kept
+ok   1x1 on 1280x720, shape kept
+ok   1920x1080 on 1920x1080, shape kept
+ok   1x1080 on 1280x720, shape kept
+ok   1920x1 on 1280x720, shape kept
+ok   every window's box lies on the screen and touches two of its edges
+ok   every window fits in the texture

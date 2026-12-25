@@ -5,8 +5,8 @@
 # Another Makefile can include this one (tests/switch-ps3-emulator/sdlrender_frames does): sources are found from
 # this file's own folder, and the target is named after the folder make runs in.
 # SDLRENDER_PROGRAM=<name> (environment or make argument) picks the Switch program: sdlrender (034, the default),
-# sdlview (035), sdlsurface (036), sdlinput (037), sdlaudio (038), sdlfiles (039), sdlsave (041) or
-# sdlcolours (042). Each has its own title, APPID and CONTENTID, so all the packages can be installed. sdlfiles also has files,
+# sdlview (035), sdlsurface (036), sdlinput (037), sdlaudio (038), sdlfiles (039), sdlsave (041),
+# sdlcolours (042) or sdlwindow (048). Each has its own title, APPID and CONTENTID, so all the packages can be installed. sdlfiles also has files,
 # made by its assets.py: they go to romfs/ next to the .self and to USRDIR/romfs in the package. What a program saves
 # goes to save/ next to the .self (USRDIR/save once installed): the program makes it when it saves, and make clean leaves it. starfall (040) is a game,
 # third_party/starfall with ports/starfall's patch and Makefile, and has its own folder, apps/starfall, which includes this
@@ -21,9 +21,10 @@
 # mounted there, next to ps3dev-opt at /opt) and stops with a message naming the volume when it is missing.
 # SDLRENDER_TEST_FRAMES=<n> (environment or make argument; 120, the frames the program draws) builds the test
 # program: it prints the frame hashes, the sound hashes (sdlaudio) and the "frames <n>" line the switch-host test prints.
-# For starfall it is 780, what its script plays, and for sdlcolours 400. Those two also print an error line at exit when
+# For starfall it is 780, what its script plays, for sdlcolours 400 and for sdlwindow 90. Those three also print an error line at exit when
 # fewer frames than expected were scaled by the RSX (042).
-# Neither SDLRENDER_PROGRAM nor SDLRENDER_TEST_FRAMES is a dependency of the objects: run make clean before switching
+# SDLRENDER_KEEP_SHAPE=1 shows a window that is not 16:9 in its own shape with black bars, not stretched (048).
+# None of SDLRENDER_PROGRAM, SDLRENDER_TEST_FRAMES and SDLRENDER_KEEP_SHAPE is a dependency of the objects: run make clean before switching
 # the program, or between a normal and a test build, in the same folder.
 #---------------------------------------------------------------------------------
 # Clear the implicit built in rules
@@ -72,12 +73,16 @@ else ifeq ($(strip $(SDLRENDER_PROGRAM)),sdlcolours)
 TITLE		:=	SDL2 colour test
 APPID		:=	HSDL00042
 SCRIPTFLAGS	:=	-DSDLRENDER_COLOURS
+else ifeq ($(strip $(SDLRENDER_PROGRAM)),sdlwindow)
+TITLE		:=	SDL2 window test
+APPID		:=	HSDL00048
+SCRIPTFLAGS	:=	-DSDLRENDER_WINDOW
 else ifeq ($(strip $(SDLRENDER_PROGRAM)),starfall)
 TITLE		:=	Starfall
 APPID		:=	HSTF00040
 SCRIPTFLAGS	:=	-DSDLRENDER_STARFALL
 else
-$(error "SDLRENDER_PROGRAM must be sdlrender, sdlview, sdlsurface, sdlinput, sdlaudio, sdlfiles, sdlsave, sdlcolours or starfall, not '$(SDLRENDER_PROGRAM)'")
+$(error "SDLRENDER_PROGRAM must be sdlrender, sdlview, sdlsurface, sdlinput, sdlaudio, sdlfiles, sdlsave, sdlcolours, sdlwindow or starfall, not '$(SDLRENDER_PROGRAM)'")
 endif
 CONTENTID	:=	UP0001-$(APPID)_00-0000000000000000
 PROGRAM		:=	$(strip $(SDLRENDER_PROGRAM))
@@ -103,7 +108,7 @@ TARGET		:=	$(notdir $(CURDIR))
 BUILD		:=	build
 # GEN is where generate.sh writes $(PROGRAM).c (and its build of the Switch program): under the folder make runs in.
 # translator/runtime, GEN, apps/breakout/source (frame.h) and, for the test build, tests/switch-host's
-# xlat_sdlrender (frames.h), xlat_sdlinput (input.h), xlat_sdlaudio (audio.h), xlat_starfall and xlat_sdlcolours (by
+# xlat_sdlrender (frames.h), xlat_sdlinput (input.h), xlat_sdlaudio (audio.h), xlat_starfall, xlat_sdlcolours and xlat_sdlwindow (by
 # folder and name: xlat_starfall/script.h and so on) are on the include path only; they are never in SOURCES.
 GEN		:=	$(CURDIR)/$(BUILD)/gen
 SOURCES		:=	$(SDLRENDER_DIR)/source $(SDLRENDER_REPO)/engine/src $(SDLRENDER_REPO)/engine/ps3
@@ -116,6 +121,10 @@ INCLUDES	:=	$(SDLRENDER_DIR)/source $(SDLRENDER_REPO)/engine/include $(SDLRENDER
 SDLRENDER_TEST_FRAMES ?=
 ifneq ($(strip $(SDLRENDER_TEST_FRAMES)),)
 TESTFLAGS	:=	-DSDLRENDER_TEST_FRAMES=$(strip $(SDLRENDER_TEST_FRAMES))
+endif
+SDLRENDER_KEEP_SHAPE ?=
+ifneq ($(filter-out 0,$(strip $(SDLRENDER_KEEP_SHAPE))),)
+TESTFLAGS	+=	-DSDLRENDER_KEEP_SHAPE
 endif
 
 # The generated file guest.c includes, and the id main.c finds the package's files by.

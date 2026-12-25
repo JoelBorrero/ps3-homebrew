@@ -1,4 +1,4 @@
-/* sdl.c: SDL2 by symbol: video, render, surfaces, events, controllers, timers, audio and files (tickets 034 to 039;
+/* sdl.c: SDL2 by symbol: video, render, surfaces, events, controllers, timers, audio and files (tickets 034 to 048;
  * docs/translator.md, "SDL2 video and render (034)", "SDL2 render part 2 (035)", "SDL2 surfaces (036)", "SDL2
  * events, controllers and timers (037)", "SDL2 audio (038)" and "SDL2 files and images (039)").
  * Included at the end of runtime.c, after nx.c, so it shares their includes and static helpers (c_alloc, c_ptr,
@@ -6,13 +6,14 @@
  *
  * SDL2's own code is never translated. A libnx program translated with --nx-map that calls a function on the SDL
  * list (recomp.py --sdl-list) calls rt_sdl_<name> here, with its arguments and result as AAPCS64 passes them. The
- * wrappers draw with a small software renderer of this project's own (decision D24) into one 1280x720 RGBA buffer
- * in host memory (or, 035, into a target texture). SDL_RenderPresent hands that buffer to 026's framebuffer hook,
- * rt_nx_host_framebuffer, in the same byte order as framebufferEnd (R, G, B, A for each pixel). The rules are written
+ * wrappers draw with a small software renderer of this project's own (decision D24) into one RGBA buffer of the
+ * window's size in host memory (or, 035, into a target texture). SDL_RenderPresent hands that buffer to 026's
+ * framebuffer hook, rt_nx_host_framebuffer, in the same byte order as framebufferEnd (R, G, B, A for each pixel). The rules are written
  * in docs/translator.md; the pixels are the same on every host. Pads, time, sound and files use four more groups of
  * host hooks (guest.h): rt_sdl_host_pad, rt_sdl_host_ns with rt_sdl_host_delay (037), the four rt_sdl_host_audio_*
  * (038) and rt_sdl_host_file (039). A program that defines RT_SDL_HOST_PICTURE takes simple frames through one more hook,
- * rt_sdl_host_picture (042). Unless RT_SDL_HOST_PAD, RT_SDL_HOST_CLOCK, RT_SDL_HOST_AUDIO and RT_SDL_HOST_FILES
+ * rt_sdl_host_picture (042), and one that defines RT_SDL_HOST_WINDOW may open windows
+ * that are not 1280x720, whose frames go to rt_sdl_host_window (048). Unless RT_SDL_HOST_PAD, RT_SDL_HOST_CLOCK, RT_SDL_HOST_AUDIO and RT_SDL_HOST_FILES
  * are defined they are defined here: no pads, a virtual clock, a simulated sound device and no files, so every lane sees
  * the same times and makes the same samples.
  *
@@ -34,9 +35,12 @@
  * SDL returns an error code there instead; this is a documented deviation. The audio calls (038) and the file calls (039)
  * do return SDL's error where docs/translator.md says so: programs go on without sound, or without a file. */
 
+/* The window that goes to the framebuffer and picture hooks; any other size goes to the window hook (048). */
 #define SDL_W 1280
 #define SDL_H 720
 #define SDL_STRIDE (SDL_W * 4)
+#define SDL_DESKTOP_W 1920 /* the desktop's display mode, and the largest window accepted; the other mode is SDL_W x SDL_H */
+#define SDL_DESKTOP_H 1080
 #define SDL_INIT_TIMER_ 0x00000001u
 #define SDL_INIT_VIDEO_ 0x00000020u
 #define SDL_INIT_JOYSTICK_ 0x00000200u
@@ -49,11 +53,20 @@
 #define SDL_INIT_ALL_                                                                                                 \
   (SDL_INIT_TIMER_ | SDL_INIT_VIDEO_ | SDL_INIT_AUDIO_ | SDL_INIT_JOYSTICK_ | SDL_INIT_GAMECONTROLLER_ |              \
    SDL_INIT_HAPTIC_ | SDL_INIT_SENSOR_ | SDL_INIT_EVENTS_)
+#define SDL_WINDOW_FULLSCREEN_ 0x1u
+#define SDL_WINDOW_SHOWN_ 0x4u
+#define SDL_WINDOW_HIDDEN_ 0x8u
+#define SDL_WINDOW_DESKTOP_ 0x1001u /* SDL_WINDOW_FULLSCREEN_DESKTOP, which has SDL_WINDOW_FULLSCREEN's bit too */
+#define SDL_WINDOW_ALWAYS_ 0x602u   /* on every window: OPENGL, INPUT_FOCUS and MOUSE_FOCUS */
+/* Kept from SDL_CreateWindow: fullscreen, borderless, resizable, mouse grabbed, high DPI, always on top, skip taskbar,
+ * utility, tooltip, popup menu and keyboard grabbed. */
+#define SDL_WINDOW_KEPT_ 0x1fb131u
 #define SDL_RENDERER_FLAGS_ 0xfu /* SOFTWARE | ACCELERATED | PRESENTVSYNC | TARGETTEXTURE */
 #define SDL_FORMAT_ARGB8888 0x16362004u
 #define SDL_FORMAT_ABGR8888 0x16762004u
 #define SDL_FORMAT_XRGB8888 0x16161804u
 #define SDL_FORMAT_XBGR8888 0x16561804u
+#define SDL_FORMAT_RGBA8888 0x16462004u /* only a display mode's */
 #define SDL_FORMAT_BGR24 0x17401803u  /* these two (039) only in SDL_LoadBMP_RW's surfaces */
 #define SDL_FORMAT_INDEX8 0x13000801u
 #define SDL_ACCESS_STATIC 0
@@ -92,6 +105,9 @@
 #define SDL_FRAME_NS 16666667 /* and an SDL_RenderPresent */
 /* The event types the runtime makes or treats apart. */
 #define SDL_QUIT_ 0x100u
+#define SDL_WINDOWEVENT_ 0x200u
+#define SDL_WINDOWEVENT_RESIZED_ 5
+#define SDL_WINDOWEVENT_SIZE_CHANGED_ 6
 #define SDL_SYSWMEVENT_ 0x201u
 #define SDL_TEXTEDITING_ 0x302u
 #define SDL_TEXTINPUT_ 0x303u
@@ -156,7 +172,11 @@ typedef struct {
 } sdl_queue;
 
 typedef struct {
-  uint64_t renderer; /* its live renderer's handle, or 0 */
+  uint64_t renderer;   /* its live renderer's handle, or 0 */
+  uint32_t id, flags;  /* SDL's window id and SDL_WindowFlags */
+  int32_t w, h;
+  int32_t ww, wh;      /* the size that picks its fullscreen mode: the last one asked for */
+  int fixed;           /* created in fullscreen: SDL then keeps the first mode, so ww and wh stay */
 } sdl_window;
 
 /* The half-open pixel box [x0, x1) x [y0, y1), in 64 bits so that no subtraction overflows. */
@@ -170,6 +190,7 @@ typedef struct {
   float sx, sy;           /* the scale */
   int clipped;            /* whether the clip box applies */
   sdl_box clip;           /* in pixels, relative to the viewport */
+  int32_t lw, lh;         /* the logical size, or 0 and 0: a resize of the window fits it again (048) */
 } sdl_view;
 
 /* What the screen still has to get (042): nothing, a clear, or a clear and a picture. */
@@ -179,7 +200,8 @@ typedef struct {
   uint64_t window;
   uint8_t color[4]; /* the draw colour, R, G, B, A */
   int blend;        /* the draw blend mode */
-  uint8_t *fb;      /* the screen: SDL_W x SDL_H, R, G, B, A in memory order */
+  uint8_t *fb;      /* the screen: w x h, the window's size, R, G, B, A in memory order */
+  int32_t w, h;
   uint8_t *px;      /* the current target's pixels, tw x th in the same layout: fb, or a target texture's */
   int32_t tw, th;
   sdl_view view;    /* the current target's view */
@@ -366,8 +388,8 @@ static void sdl_target_screen(sdl_renderer *r)
     return;
   r->target = 0;
   r->px = r->fb;
-  r->tw = SDL_W;
-  r->th = SDL_H;
+  r->tw = r->w;
+  r->th = r->h;
   r->view = r->screen;
 }
 
@@ -478,7 +500,7 @@ static void sdl_put(uint8_t *d, unsigned r, unsigned g, unsigned b, unsigned a, 
 /* The view a target of w x h starts with: the whole target, scale 1, no clip. */
 static sdl_view sdl_whole_view(int32_t w, int32_t h)
 {
-  const sdl_view v = {0, 0, w, h, 1.0f, 1.0f, 0, {0, 0, 0, 0}};
+  const sdl_view v = {0, 0, w, h, 1.0f, 1.0f, 0, {0, 0, 0, 0}, 0, 0};
   return v;
 }
 
@@ -603,10 +625,11 @@ static void sdl_settle(sdl_renderer *r)
   r->noted = SDL_NOTED_NOTHING;
 }
 
-/* Notes a clear of the screen instead of drawing it; what was noted before would be covered. Whether it did. */
+/* Notes a clear of the screen instead of drawing it; what was noted before would be covered. Whether it did. Only a window
+ * of SDL_W x SDL_H has notes (048). */
 static int sdl_note_clear(sdl_renderer *r)
 {
-  if (!sdl_noting || r->target)
+  if (!sdl_noting || r->target || r->w != SDL_W || r->h != SDL_H)
     return 0;
   memcpy(r->picture.background, r->color, 4);
   r->noted = SDL_NOTED_CLEAR;
@@ -1049,6 +1072,7 @@ static uint32_t sdl_counts[SDL_SUBS];
 static void sdl_need(int sub, const char *name, uint64_t at)
 {
   static const char *const what[SDL_SUBS] = {
+      [SDL_SUB_VIDEO] = "a call without SDL_INIT_VIDEO",
       [SDL_SUB_EVENTS] = "a call without SDL_INIT_EVENTS",
       [SDL_SUB_JOYSTICK] = "a call without SDL_INIT_JOYSTICK",
       [SDL_SUB_GAMECONTROLLER] = "a call without SDL_INIT_GAMECONTROLLER"};
@@ -1064,7 +1088,7 @@ typedef struct {
 
 enum { /* SDL_Event's offsets: the fields of every event, then of the joystick's and controller's */
   SDL_E_TYPE = 0, SDL_E_TIMESTAMP = 4, SDL_E_WHICH = 8, SDL_E_BUTTON = 12, SDL_E_AXIS = 12, SDL_E_STATE = 13,
-  SDL_E_VALUE = 16
+  SDL_E_VALUE = 16, SDL_E_WINDOWEVENT = 12, SDL_E_DATA1 = 16, SDL_E_DATA2 = 20 /* and a window event's (048) */
 };
 
 static sdl_event *sdl_events; /* sdl_nevents events from sdl_first on, oldest first */
@@ -1078,9 +1102,14 @@ static void sdl_put32(sdl_event *e, int offset, uint32_t v)
     e->b[offset + i] = (uint8_t)(v >> (8 * i));
 }
 
+static uint32_t sdl_get32(const sdl_event *e, int offset)
+{
+  return e->b[offset] | (uint32_t)e->b[offset + 1] << 8 | (uint32_t)e->b[offset + 2] << 16 | (uint32_t)e->b[offset + 3] << 24;
+}
+
 static uint32_t sdl_event_type(const sdl_event *e)
 {
-  return (uint32_t)e->b[0] | (uint32_t)e->b[1] << 8 | (uint32_t)e->b[2] << 16 | (uint32_t)e->b[3] << 24;
+  return sdl_get32(e, SDL_E_TYPE);
 }
 
 /* An event of a type with its which field, every other byte 0. */
@@ -1816,6 +1845,8 @@ static void sdl_start(int sub, const char *name, uint64_t at)
       sdl_queue_event(sdl_new_event(SDL_CONTROLLERDEVICEADDED_, i), name, at);
 }
 
+static uint32_t sdl_window_id; /* the newest window's id; they start again with SDL_INIT_VIDEO */
+
 /* Destroys every live window (with its renderer and textures), renderer and texture. Surfaces stay, as in SDL. */
 static void sdl_end_video(uint64_t at)
 {
@@ -1825,6 +1856,7 @@ static void sdl_end_video(uint64_t at)
     for (size_t i = 0; i < sdl_nhandles; i++)
       if (!sdl_handles[i].dead && sdl_handles[i].kind == kind)
         kill[kind](&sdl_handles[i], at);
+  sdl_window_id = 0;
 }
 
 /* Takes 1 off a subsystem's count, or all of it, unless it is 0; at 0 the subsystem ends. */
@@ -2371,25 +2403,185 @@ void rt_sdl_SDL_MixAudio(guest_cpu *cpu, uint64_t at)
                   "SDL_MixAudio", at);
 }
 
-/* ---- Windows */
-
-/* SDL_Window *SDL_CreateWindow(const char *title, int x, int y, int w, int h, Uint32 flags): one window, 1280x720,
- * after SDL_Init(SDL_INIT_VIDEO). The title, position and flags are ignored. */
-void rt_sdl_SDL_CreateWindow(guest_cpu *cpu, uint64_t at)
+/* Stores a 32-bit little-endian value through a guest out pointer, or nothing for NULL. */
+static void sdl_out32(uint64_t addr, uint32_t v, uint64_t at)
 {
-  const int32_t w = (int32_t)(uint32_t)cpu->x[3], h = (int32_t)(uint32_t)cpu->x[4];
-  if (!sdl_counts[SDL_SUB_VIDEO])
-    sdl_unsupported("SDL_CreateWindow", "a window before SDL_Init(SDL_INIT_VIDEO)", at);
-  if (w != SDL_W || h != SDL_H) {
-    char what[64];
-    snprintf(what, sizeof what, "a window of %ldx%ld (1280x720 only)", (long)w, (long)h);
-    sdl_unsupported("SDL_CreateWindow", what, at);
-  }
+  if (addr)
+    g_st32(addr, v, at);
+}
+
+/* ---- Windows. A window has the size the program asks for, or a fullscreen mode's (048; docs/translator.md, "SDL2 windows
+ * (048)"). What SDL does with each change was measured on libSDL2.a. */
+
+/* The one live window, or NULL. */
+static sdl_window *sdl_live_window(void)
+{
   for (size_t i = 0; i < sdl_nhandles; i++)
     if (!sdl_handles[i].dead && sdl_handles[i].kind == SDL_K_WINDOW)
-      sdl_unsupported("SDL_CreateWindow", "a second window", at);
-  sdl_window *win = sdl_host_alloc(sizeof *win, "SDL_CreateWindow", at);
-  cpu->x[0] = sdl_new_handle(SDL_K_WINDOW, win, "SDL_CreateWindow", at);
+      return sdl_handles[i].obj;
+  return NULL;
+}
+
+static sdl_renderer *sdl_window_renderer(const sdl_window *win)
+{
+  return win->renderer ? sdl_find(win->renderer)->obj : NULL;
+}
+
+/* Whether a window is in fullscreen: SDL looks at both bits, and a hidden window never is. */
+static int sdl_fullscreen(const sdl_window *win)
+{
+  return (win->flags & SDL_WINDOW_FULLSCREEN_) && (win->flags & SDL_WINDOW_SHOWN_);
+}
+
+static int sdl_desktop(const sdl_window *win)
+{
+  return (win->flags & SDL_WINDOW_DESKTOP_) == SDL_WINDOW_DESKTOP_;
+}
+
+/* The smallest display mode that holds w x h; the desktop's when none does. */
+static void sdl_mode_for(int32_t w, int32_t h, int32_t *mw, int32_t *mh)
+{
+  const int small = w <= SDL_W && h <= SDL_H;
+  *mw = small ? SDL_W : SDL_DESKTOP_W;
+  *mh = small ? SDL_H : SDL_DESKTOP_H;
+}
+
+/* Stops on a size that the runtime or its host cannot show. */
+static void sdl_check_size(int32_t w, int32_t h, const char *name, uint64_t at)
+{
+  char what[64];
+  if (w <= SDL_DESKTOP_W && h <= SDL_DESKTOP_H) {
+#ifdef RT_SDL_HOST_WINDOW
+    return;
+#else
+    if (w == SDL_W && h == SDL_H)
+      return;
+    snprintf(what, sizeof what, "a window of %ldx%ld (1280x720 only)", (long)w, (long)h);
+#endif
+  } else {
+    snprintf(what, sizeof what, "a window of %ldx%ld (at most 1920x1080)", (long)w, (long)h);
+  }
+  sdl_unsupported(name, what, at);
+}
+
+/* Gives a renderer a screen of w x h, all zero bytes. The old one's memory goes first: a PS3 may not have room for both. */
+static void sdl_new_screen(sdl_renderer *r, int32_t w, int32_t h, const char *name, uint64_t at)
+{
+  free(r->fb);
+  r->fb = NULL;
+#ifdef RT_SDL_HOST_PICTURE
+  free(r->copy);
+  r->copy = NULL;
+  r->noted = SDL_NOTED_NOTHING;
+#endif
+  r->fb = sdl_host_alloc((size_t)w * 4 * (size_t)h, name, at);
+  r->w = w;
+  r->h = h;
+  if (!r->target) {
+    r->px = r->fb;
+    r->tw = w;
+    r->th = h;
+  }
+}
+
+/* The size of a window becomes w x h. */
+static void sdl_window_size(sdl_window *win, int32_t w, int32_t h, const char *name, uint64_t at)
+{
+  sdl_renderer *r = sdl_window_renderer(win);
+  if (win->w == w && win->h == h)
+    return;
+  sdl_check_size(w, h, name, at);
+  win->w = w;
+  win->h = h;
+  if (r)
+    sdl_new_screen(r, w, h, name, at);
+}
+
+/* The viewport and the scale for a target of w x h: its logical size's, or the whole target and the scale as it is. */
+static void sdl_fit(sdl_view *v, int32_t w, int32_t h);
+
+static void sdl_queue_window_event(const sdl_window *win, int event, const char *name, uint64_t at)
+{
+  sdl_event e = sdl_new_event(SDL_WINDOWEVENT_, (int)win->id);
+  e.b[SDL_E_WINDOWEVENT] = (uint8_t)event;
+  sdl_put32(&e, SDL_E_DATA1, (uint32_t)win->w);
+  sdl_put32(&e, SDL_E_DATA2, (uint32_t)win->h);
+  sdl_queue_event(e, name, at);
+}
+
+/* Queues SIZE_CHANGED, unless window events are disabled. It takes the place of the window's waiting SIZE_CHANGED and RESIZED;
+ * if there was a RESIZED, one with the new size goes first. SDL's renderer listens to it, so its views change here: the
+ * screen's keeps its clip rect, and a target's starts again. */
+static void sdl_size_changed(const sdl_window *win, const char *name, uint64_t at)
+{
+  sdl_renderer *r = sdl_window_renderer(win);
+  size_t kept = 0;
+  int resized = 0;
+  if (!sdl_enabled(SDL_WINDOWEVENT_))
+    return;
+  for (size_t i = 0; i < sdl_nevents; i++) {
+    const sdl_event e = sdl_events[sdl_first + i];
+    const int event = e.b[SDL_E_WINDOWEVENT];
+    if (sdl_event_type(&e) == SDL_WINDOWEVENT_ && sdl_get32(&e, SDL_E_WHICH) == win->id &&
+        (event == SDL_WINDOWEVENT_SIZE_CHANGED_ || event == SDL_WINDOWEVENT_RESIZED_))
+      resized |= event == SDL_WINDOWEVENT_RESIZED_;
+    else
+      sdl_events[sdl_first + kept++] = e;
+  }
+  sdl_nevents = kept;
+  if (resized)
+    sdl_queue_window_event(win, SDL_WINDOWEVENT_RESIZED_, name, at);
+  sdl_queue_window_event(win, SDL_WINDOWEVENT_SIZE_CHANGED_, name, at);
+  if (r) {
+    sdl_fit(r->target ? &r->screen : &r->view, r->w, r->h);
+    if (r->target)
+      r->view = sdl_whole_view(r->tw, r->th);
+  }
+}
+
+/* A window in fullscreen takes its mode's size. */
+static void sdl_enter_fullscreen(sdl_window *win, const char *name, uint64_t at)
+{
+  int32_t w = SDL_DESKTOP_W, h = SDL_DESKTOP_H;
+  if (!sdl_desktop(win))
+    sdl_mode_for(win->ww, win->wh, &w, &h);
+  const int resized = win->w != w || win->h != h;
+  sdl_window_size(win, w, h, name, at);
+  sdl_size_changed(win, name, at);
+  if (resized && sdl_enabled(SDL_WINDOWEVENT_))
+    sdl_queue_window_event(win, SDL_WINDOWEVENT_RESIZED_, name, at);
+}
+
+/* SDL_Window *SDL_CreateWindow(const char *title, int x, int y, int w, int h, Uint32 flags): one window, after
+ * SDL_Init(SDL_INIT_VIDEO). The title and position are ignored. */
+void rt_sdl_SDL_CreateWindow(guest_cpu *cpu, uint64_t at)
+{
+  static const char name[] = "SDL_CreateWindow";
+  int32_t w = (int32_t)(uint32_t)cpu->x[3], h = (int32_t)(uint32_t)cpu->x[4];
+  const uint32_t flags = (uint32_t)cpu->x[5];
+  if (!sdl_counts[SDL_SUB_VIDEO])
+    sdl_unsupported(name, "a window before SDL_Init(SDL_INIT_VIDEO)", at);
+  if (sdl_live_window())
+    sdl_unsupported(name, "a second window", at);
+  w = w < 1 ? 1 : w;
+  h = h < 1 ? 1 : h;
+  sdl_window *win = sdl_host_alloc(sizeof *win, name, at);
+  win->flags = SDL_WINDOW_ALWAYS_ | (flags & SDL_WINDOW_KEPT_) |
+               (flags & SDL_WINDOW_HIDDEN_ ? SDL_WINDOW_HIDDEN_ : SDL_WINDOW_SHOWN_);
+  if (!(flags & SDL_WINDOW_FULLSCREEN_))
+    win->flags &= ~SDL_WINDOW_DESKTOP_;
+  if (sdl_desktop(win)) {
+    w = SDL_DESKTOP_W;
+    h = SDL_DESKTOP_H;
+  } else if (win->flags & SDL_WINDOW_FULLSCREEN_) {
+    sdl_mode_for(w, h, &w, &h);
+  }
+  sdl_check_size(w, h, name, at);
+  win->w = win->ww = w;
+  win->h = win->wh = h;
+  win->fixed = (win->flags & SDL_WINDOW_FULLSCREEN_) != 0;
+  win->id = ++sdl_window_id;
+  cpu->x[0] = sdl_new_handle(SDL_K_WINDOW, win, name, at);
 }
 
 /* void SDL_DestroyWindow(SDL_Window *window): destroys its renderer too. */
@@ -2397,6 +2589,125 @@ void rt_sdl_SDL_DestroyWindow(guest_cpu *cpu, uint64_t at)
 {
   sdl_get(cpu->x[0], SDL_K_WINDOW, "SDL_DestroyWindow", at);
   sdl_kill_window(sdl_find(cpu->x[0]), at);
+}
+
+/* void SDL_GetWindowSize(SDL_Window *window, int *w, int *h): each out pointer may be NULL. */
+void rt_sdl_SDL_GetWindowSize(guest_cpu *cpu, uint64_t at)
+{
+  const sdl_window *win = sdl_get(cpu->x[0], SDL_K_WINDOW, "SDL_GetWindowSize", at);
+  sdl_out32(cpu->x[1], (uint32_t)win->w, at);
+  sdl_out32(cpu->x[2], (uint32_t)win->h, at);
+}
+
+/* void SDL_SetWindowSize(SDL_Window *window, int w, int h): a side below 1 changes nothing. In fullscreen it is the size that
+ * picks the mode. */
+void rt_sdl_SDL_SetWindowSize(guest_cpu *cpu, uint64_t at)
+{
+  static const char name[] = "SDL_SetWindowSize";
+  sdl_window *win = sdl_get(cpu->x[0], SDL_K_WINDOW, name, at);
+  const int32_t w = (int32_t)(uint32_t)cpu->x[1], h = (int32_t)(uint32_t)cpu->x[2];
+  if (w < 1 || h < 1)
+    return;
+  if (!win->fixed) {
+    win->ww = w;
+    win->wh = h;
+  }
+  if (win->flags & SDL_WINDOW_FULLSCREEN_) {
+    if (sdl_fullscreen(win) && !sdl_desktop(win))
+      sdl_enter_fullscreen(win, name, at);
+  } else if (win->w != w || win->h != h) {
+    sdl_window_size(win, w, h, name, at);
+    sdl_size_changed(win, name, at);
+  }
+}
+
+/* int SDL_SetWindowFullscreen(SDL_Window *window, Uint32 flags): only the two fullscreen bits count; the flags the window has
+ * already change nothing. A window that leaves fullscreen keeps its size. Returns 0. */
+void rt_sdl_SDL_SetWindowFullscreen(guest_cpu *cpu, uint64_t at)
+{
+  static const char name[] = "SDL_SetWindowFullscreen";
+  sdl_window *win = sdl_get(cpu->x[0], SDL_K_WINDOW, name, at);
+  const uint32_t flags = (uint32_t)cpu->x[1] & SDL_WINDOW_DESKTOP_;
+  const int was = sdl_fullscreen(win);
+  cpu->x[0] = 0;
+  if (flags == (win->flags & SDL_WINDOW_DESKTOP_))
+    return;
+  win->flags = (win->flags & ~SDL_WINDOW_DESKTOP_) | flags;
+  if (sdl_fullscreen(win))
+    sdl_enter_fullscreen(win, name, at);
+  else if (was)
+    sdl_size_changed(win, name, at);
+}
+
+/* Uint32 SDL_GetWindowFlags(SDL_Window *window) */
+void rt_sdl_SDL_GetWindowFlags(guest_cpu *cpu, uint64_t at)
+{
+  const sdl_window *win = sdl_get(cpu->x[0], SDL_K_WINDOW, "SDL_GetWindowFlags", at);
+  cpu->x[0] = win->flags;
+}
+
+/* ---- The display (048): one, with the two modes of SDL's Switch driver, the larger first */
+
+/* Whether x0 is the display's index, 0; if not, the call's result is -1. */
+static int sdl_display(guest_cpu *cpu, const char *name, uint64_t at)
+{
+  sdl_need(SDL_SUB_VIDEO, name, at);
+  if ((uint32_t)cpu->x[0] == 0)
+    return 1;
+  cpu->x[0] = UINT32_MAX;
+  return 0;
+}
+
+/* Writes an SDL_DisplayMode, 24 little-endian bytes: format, w, h, refresh rate and a pointer, which is NULL. A NULL mode is
+ * left alone. The result is 0. */
+static void sdl_put_mode(guest_cpu *cpu, uint64_t mode, int32_t w, int32_t h, uint64_t at)
+{
+  cpu->x[0] = 0;
+  if (!mode)
+    return;
+  g_st32(mode, SDL_FORMAT_RGBA8888, at);
+  g_st32(mode + 4, (uint32_t)w, at);
+  g_st32(mode + 8, (uint32_t)h, at);
+  g_st32(mode + 12, 60, at);
+  g_st64(mode + 16, 0, at);
+}
+
+/* int SDL_GetNumDisplayModes(int displayIndex) */
+void rt_sdl_SDL_GetNumDisplayModes(guest_cpu *cpu, uint64_t at)
+{
+  if (sdl_display(cpu, "SDL_GetNumDisplayModes", at))
+    cpu->x[0] = 2;
+}
+
+/* int SDL_GetDisplayMode(int displayIndex, int modeIndex, SDL_DisplayMode *mode) */
+void rt_sdl_SDL_GetDisplayMode(guest_cpu *cpu, uint64_t at)
+{
+  const uint32_t index = (uint32_t)cpu->x[1];
+  if (!sdl_display(cpu, "SDL_GetDisplayMode", at))
+    return;
+  if (index > 1)
+    cpu->x[0] = UINT32_MAX;
+  else
+    sdl_put_mode(cpu, cpu->x[2], index ? SDL_W : SDL_DESKTOP_W, index ? SDL_H : SDL_DESKTOP_H, at);
+}
+
+/* int SDL_GetDesktopDisplayMode(int displayIndex, SDL_DisplayMode *mode) */
+void rt_sdl_SDL_GetDesktopDisplayMode(guest_cpu *cpu, uint64_t at)
+{
+  if (sdl_display(cpu, "SDL_GetDesktopDisplayMode", at))
+    sdl_put_mode(cpu, cpu->x[1], SDL_DESKTOP_W, SDL_DESKTOP_H, at);
+}
+
+/* int SDL_GetCurrentDisplayMode(int displayIndex, SDL_DisplayMode *mode): the desktop's, or that of a window in fullscreen. */
+void rt_sdl_SDL_GetCurrentDisplayMode(guest_cpu *cpu, uint64_t at)
+{
+  const sdl_window *win = sdl_live_window();
+  if (!sdl_display(cpu, "SDL_GetCurrentDisplayMode", at))
+    return;
+  if (win && sdl_fullscreen(win))
+    sdl_put_mode(cpu, cpu->x[1], win->w, win->h, at);
+  else
+    sdl_put_mode(cpu, cpu->x[1], SDL_DESKTOP_W, SDL_DESKTOP_H, at);
 }
 
 /* ---- Renderers */
@@ -2426,11 +2737,8 @@ void rt_sdl_SDL_CreateRenderer(guest_cpu *cpu, uint64_t at)
   r->window = wh;
   r->color[3] = 255;
   r->blend = SDL_BLEND_NONE;
-  r->fb = sdl_host_alloc((size_t)SDL_STRIDE * SDL_H, "SDL_CreateRenderer", at);
-  r->px = r->fb;
-  r->tw = SDL_W;
-  r->th = SDL_H;
-  r->view = sdl_whole_view(SDL_W, SDL_H);
+  sdl_new_screen(r, win->w, win->h, "SDL_CreateRenderer", at);
+  r->view = sdl_whole_view(win->w, win->h);
   win->renderer = sdl_new_handle(SDL_K_RENDERER, r, "SDL_CreateRenderer", at);
   cpu->x[0] = win->renderer;
 }
@@ -2587,13 +2895,6 @@ void rt_sdl_SDL_SetTextureColorMod(guest_cpu *cpu, uint64_t at)
   cpu->x[0] = 0;
 }
 
-/* Stores a 32-bit little-endian value through a guest out pointer, or nothing for NULL. */
-static void sdl_out32(uint64_t addr, uint32_t v, uint64_t at)
-{
-  if (addr)
-    g_st32(addr, v, at);
-}
-
 /* int SDL_QueryTexture(SDL_Texture *texture, Uint32 *format, int *access, int *w, int *h): each out pointer may be
  * NULL. Returns 0. */
 void rt_sdl_SDL_QueryTexture(guest_cpu *cpu, uint64_t at)
@@ -2724,6 +3025,25 @@ void rt_sdl_SDL_RenderSetClipRect(guest_cpu *cpu, uint64_t at)
   cpu->x[0] = 0;
 }
 
+static void sdl_fit(sdl_view *v, int32_t tw, int32_t th)
+{
+  const int64_t w = v->lw, h = v->lh;
+  v->vw = tw;
+  v->vh = th;
+  if (w && h) {
+    if (w * th >= h * tw) {
+      v->vh = h * tw / w;
+      v->sx = (float)tw / (float)w;
+    } else {
+      v->vw = w * th / h;
+      v->sx = (float)th / (float)h;
+    }
+    v->sy = v->sx;
+  }
+  v->vx = (tw - v->vw) / 2;
+  v->vy = (th - v->vh) / 2;
+}
+
 /* int SDL_RenderSetLogicalSize(SDL_Renderer *renderer, int w, int h): the viewport becomes the largest centred box of
  * w:h that fits the target, worked out in integers, and both scales the fitting axis's. The clip rect is not changed
  * and the bars are not drawn. A side of 0 resets the viewport and the scale; otherwise a negative side
@@ -2731,24 +3051,14 @@ void rt_sdl_SDL_RenderSetClipRect(guest_cpu *cpu, uint64_t at)
 void rt_sdl_SDL_RenderSetLogicalSize(guest_cpu *cpu, uint64_t at)
 {
   sdl_renderer *r = sdl_get(cpu->x[0], SDL_K_RENDERER, "SDL_RenderSetLogicalSize", at);
-  const int64_t w = (int32_t)(uint32_t)cpu->x[1], h = (int32_t)(uint32_t)cpu->x[2], tw = r->tw, th = r->th;
+  const int32_t w = (int32_t)(uint32_t)cpu->x[1], h = (int32_t)(uint32_t)cpu->x[2];
   sdl_view *v = &r->view;
   if (w != 0 && h != 0 && (w < 0 || h < 0))
     sdl_unsupported("SDL_RenderSetLogicalSize", "a negative size", at);
-  v->vw = tw;
-  v->vh = th;
-  if (w == 0 || h == 0) {
-    v->sx = 1.0f;
-  } else if (w * th >= h * tw) {
-    v->vh = h * tw / w;
-    v->sx = (float)tw / (float)w;
-  } else {
-    v->vw = w * th / h;
-    v->sx = (float)th / (float)h;
-  }
-  v->sy = v->sx;
-  v->vx = (tw - v->vw) / 2;
-  v->vy = (th - v->vh) / 2;
+  v->lw = w && h ? w : 0;
+  v->lh = w && h ? h : 0;
+  v->sx = v->sy = 1.0f;
+  sdl_fit(v, r->tw, r->th);
   cpu->x[0] = 0;
 }
 
@@ -3185,8 +3495,8 @@ void rt_sdl_SDL_RenderCopyEx(guest_cpu *cpu, uint64_t at)
 }
 
 /* void SDL_RenderPresent(SDL_Renderer *renderer): the framebuffer hook (026) with the screen's bytes, R, G, B, A for
- * each pixel, stride 5120; or the picture hook (042) with the noted picture, which stays noted, for the next present may come
- * without a clear. The screen keeps its pixels. A target texture still set stops. The virtual clock moves on by
+ * each pixel, stride 5120; or, for a window of another size, the window hook (048); or the picture hook (042) with the
+ * noted picture, which stays noted, for the next present may come without a clear. The screen keeps its pixels. A target texture still set stops. The virtual clock moves on by
  * a frame. Then the sound is served (038). */
 void rt_sdl_SDL_RenderPresent(guest_cpu *cpu, uint64_t at)
 {
@@ -3200,7 +3510,12 @@ void rt_sdl_SDL_RenderPresent(guest_cpu *cpu, uint64_t at)
 #endif
   {
     sdl_settle(r);
-    rt_nx_host_framebuffer(r->fb, SDL_STRIDE);
+#ifdef RT_SDL_HOST_WINDOW
+    if (r->w != SDL_W || r->h != SDL_H)
+      rt_sdl_host_window(r->fb, (uint32_t)r->w * 4, (uint32_t)r->w, (uint32_t)r->h);
+    else
+#endif
+      rt_nx_host_framebuffer(r->fb, SDL_STRIDE);
   }
 #ifndef RT_SDL_HOST_CLOCK
   sdl_clock += SDL_FRAME_NS;

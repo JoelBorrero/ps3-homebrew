@@ -1892,7 +1892,9 @@ SDL_LIB = ['SDL_Init', 'SDL_Quit', 'SDL_GetError',
            'SDL_GetBasePath', 'SDL_GetPrefPath',
            'SDL_LoadBMP_RW', 'SDL_ConvertSurface', 'SDL_ConvertSurfaceFormat', 'SDL_GetRGB', 'SDL_GetRGBA',
            'SDL_LoadWAV_RW', 'SDL_FreeWAV',
-           'SDL_GetRenderDrawBlendMode', 'SDL_memset']
+           'SDL_GetRenderDrawBlendMode', 'SDL_memset',
+           'SDL_GetWindowSize', 'SDL_SetWindowSize', 'SDL_SetWindowFullscreen', 'SDL_GetWindowFlags',
+           'SDL_GetNumDisplayModes', 'SDL_GetDisplayMode', 'SDL_GetCurrentDisplayMode', 'SDL_GetDesktopDisplayMode']
 SDL_SET = frozenset(SDL_LIB)
 
 
