@@ -1,0 +1,14 @@
+# platform_push Sky stage. P1 stands on the row 23 wall right of the red
+level sky.lvl
+abilities 7
+tune fruit_min 0x0000ea60
+232 C / C
+3 LC / C
+7 LJC / C
+1 LC / C
+29 LJC / C
+6 C / C
+22 LC / C
+102 C / C
+hash 73048e68
+kos 0 0

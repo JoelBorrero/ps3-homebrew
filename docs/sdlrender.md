@@ -311,7 +311,8 @@ docker run --rm --pull=never --platform linux/amd64 -v ps3dev-opt:/opt \
 `make -C <folder> pkg SDLRENDER_PROGRAM=sdlview` builds the view test program instead, `=sdlsurface` the surface
 test program, `=sdlinput` the input test program, `=sdlaudio` the audio test program, `=sdlfiles` the files test
 program, `=sdlsave` the save test program, `=sdlcolours` the colour test program and `=sdlwindow` the window test program. `=starfall` builds a game, Starfall (040): use `apps/starfall/Makefile`, which includes this one, and see
-[starfall.md](starfall.md). The default is `sdlrender`, and any other name stops the build. The
+[starfall.md](starfall.md). `=capture` builds Capture the Flag (053) in the same way, with `apps/capture/Makefile`: see [capture.md](capture.md).
+The default is `sdlrender`, and any other name stops the build. The
 objects are not rebuilt when it changes: use another folder, or run `make clean` first. Each program has its own title,
 `APPID` and `CONTENTID`, so all the packages can be installed.
 
@@ -324,7 +325,7 @@ every output, but not `save/`. Without devkitA64 at `DEVKITPRO` the build stops 
 
 What the build does (`apps/sdlrender/Makefile`), with `sdlrender` as the program (the others have the same steps
 under their own names, `sdlfiles` also those of "Files"; Starfall is made from `third_party/starfall`, its patch and its
-port's Makefile instead of a folder of `tests/switch`):
+port's Makefile instead of a folder of `tests/switch`, and Capture the Flag from `third_party/capture` and `ports/capture`):
 1. Runs `tests/switch-host/xlat_sdlrender/generate.sh` into `$(CURDIR)/build/gen`: it copies `tests/switch/sdlrender`
    to `build/gen/src`, builds it with devkitA64, copies the ELF and map to `build/gen/sdlrender.elf` and
    `build/gen/sdlrender.map`, checks that `recomp.py --stats` reports `unsupported: 0` and translates it with
@@ -339,8 +340,8 @@ port's Makefile instead of a folder of `tests/switch`):
 `source/main.c` sets up video and the frame upload, then runs the program. Its three hooks draw each
 presented frame; `video_flip` waits for the previous flip, so the program
 shows one frame per display frame and quits after its 120 frames, printing
-`sdlrender: done after 120 frames` on the TTY. `sdlinput`, `sdlcolours`, `sdlwindow` and Starfall go on until the XMB asks them to quit. Starfall's
-build alone also prints how long its frames take ([starfall.md](starfall.md), "The time lines").
+`sdlrender: done after 120 frames` on the TTY. `sdlinput`, `sdlcolours`, `sdlwindow` and the games go on until the XMB asks them to quit. The games'
+builds also print how long their frames take ([starfall.md](starfall.md), "The time lines").
 
 The **test build** is the same source with `SDLRENDER_TEST_FRAMES=120`: it also prints `frame <n> hash <FNV-1a 64>`
 at `tests/switch-host/xlat_sdlrender/frames.h`'s checkpoints (frames 1, 2, 30, 60 and 120, over the picture's
@@ -353,8 +354,9 @@ against the same file as `tests/switch-host/xlat_sdlview.expected`, `sdlsurface_
 `tests/switch-host/xlat_starfall/script.h` in place of `input.h`'s and `frames.h`'s. `sdlcolours_frames` (400 frames) does it for
 `sdlcolours`, with `tests/switch-host/xlat_sdlcolours/script.h`. When a frame comes through the picture hook, the test build makes the
 1280x720 picture from it in plain C (`picture_compose`), at the checkpoints only, and hashes that. `sdlwindow_frames` (90 frames) does it for `sdlwindow`, with
-`tests/switch-host/xlat_sdlwindow/script.h`; a window's hash line also names its size, unless that is 1280x720. For Starfall, `sdlcolours`
-and `sdlwindow` it also counts the picture hook's frames: with fewer than 780, 220 and 15 it prints an error line at exit, and the test fails.
+`tests/switch-host/xlat_sdlwindow/script.h`; a window's hash line also names its size, unless that is 1280x720. `capture_frames` (889 frames) does it for
+Capture the Flag, with `tests/switch-host/xlat_capture/script.h`. For Starfall, `sdlcolours`, `sdlwindow` and Capture the Flag
+it also counts the picture hook's frames: with fewer than 780, 220, 15 and 889 it prints an error line at exit, and the test fails.
 
 ## Looking at it
 

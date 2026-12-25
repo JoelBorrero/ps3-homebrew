@@ -342,6 +342,15 @@ Findings deferred at ticket close, and questions for later tickets. Add the tick
 - `docs/kart.md`, "A third track": the vertices for the objects are about 90 % used, and the far plane limits the size of the world.
 - What only a picture shows has no test: colours, sizes, the direction of landmarks, the palette and the depth test in `main.c`.
 
+## From 053
+- The owner's checks are open (053's summary). They decide the strength of the computer players and the volume of the effects.
+- `tools/checks.sh` builds packages with `make pkg`, `tools/package.sh` with `make -j3 pkg`: a build that fails only under `-j` passes the complete run. Let both use the same command.
+- `xlat_capture` and `xlat_capture_match` translate and compile the same program: about 100 s of each complete run.
+- `ports/starfall`'s `generate.sh`: with an output folder inside a Git repo `git apply` changes nothing and says nothing; 053's stops with a message.
+- No test: another pad gets a pulled-out place first, a pad pulled out on the winner's screen, old textures not freed at a stage change, the attack downwards one row off.
+- The speed reserve in `translator/runtime/sdl.c` (rows copied whole, clear pixels skipped): its own ticket, after the owner's time lines from a PS3.
+- The Pillow stand-in was never compared with real Pillow.
+
 ## Decided
 - 001 (decided at 003's close): the owner gives check results in the chat; the main session writes them into the
   ticket's report on its branch (the pull request stays open, so the ticket stays In review), and the close copies

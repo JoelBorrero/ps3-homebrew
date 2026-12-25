@@ -170,8 +170,11 @@ ok   the update inside SDL_GameControllerOpen comes before the controller counts
 ok   a pump after it does not
 ok   SDL_GameControllerFromInstanceID: the open controller, or NULL
 ok   an unplugged pad: the stick at 0 and every release
-ok   it stays attached, and an unplugged one can be opened
+ok   neither it nor its joystick is attached
+ok   one that was never plugged in can be opened, and is not attached
+ok   plugged in again: not before the next update
 ok   plugged in again with both held
+ok   after it attached again, and only that one
 ok   event and joystick calls without their subsystem stop
 ok   controller calls with only JOYSTICK stop
 ok   SDL_IsGameController needs only JOYSTICK: 1 for 0 to 7, 0 for -1 and 8

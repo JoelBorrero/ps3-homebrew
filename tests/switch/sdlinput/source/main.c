@@ -98,6 +98,18 @@ static int handle(const SDL_Event *e)
   return 0;
 }
 
+/* Prints when the pad of an open controller was plugged in or pulled out (053). */
+static void print_attached(void)
+{
+  static int was[PLAYERS];
+  for (int i = 0; i < PLAYERS; i++) {
+    const int now = SDL_GameControllerGetAttached(pads[i]) ? 1 : 0;
+    if (now != was[i])
+      printf("event %d attached which %d %d\n", frame, i, now);
+    was[i] = now;
+  }
+}
+
 /* The calls that need no window, printed as facts that hold with a real clock and real pads too. */
 static void print_facts(void)
 {
@@ -216,6 +228,7 @@ int main(int argc, char **argv)
       quit |= handle(&e);
     if (quit)
       break;
+    print_attached();
     /* An event waited for in the middle of the loop. The end mark the wait leaves makes the next frame's drain end at
      * once, so that frame sees no pads: input.h's buttons keep clear of it. */
     if (frame > 0 && frame % 50 == 0) {
