@@ -1,0 +1,49 @@
+kart: start
+kart: audio simulated
+kart: players 1
+kart: rivals 3 EASY seed 1
+kart: go
+kart: player 1 lap 2
+kart: frame 60
+kart: player 1 lap 3
+kart: player 1 finished 1ST 1:09.56
+kart: rival 3 finished 2ND 1:14.21
+kart: rival 4 finished 3RD 1:20.41
+kart: rival 2 finished 4TH 1:30.55
+kart: race over
+kart: hash 7a3becfe23b20413
+kart: players 1
+kart: rivals 3 NORMAL seed 2
+kart: players 2
+kart: frame 120
+kart: go
+kart: player 1 lap 2
+kart: player 2 lap 2
+kart: player 1 lap 3
+kart: player 2 lap 3
+kart: frame 180
+kart: player 1 finished 1ST 0:59.46
+kart: rival 3 finished 2ND 1:05.36
+kart: player 2 finished 3RD 1:06.70
+kart: rival 4 finished 4TH 1:13.98
+kart: race over
+kart: hash ca11f7d19631ca81
+kart: players 3
+kart: rivals 1 HARD seed 3
+kart: go
+kart: frame 240
+kart: player 3 lap 2
+kart: player 1 lap 2
+kart: player 2 lap 2
+kart: player 3 lap 3
+kart: player 1 lap 3
+kart: player 2 lap 3
+kart: rival 4 finished 1ST 0:59.90
+kart: player 3 finished 2ND 1:00.13
+kart: player 1 finished 3RD 1:05.11
+kart: frame 300
+kart: player 2 finished 4TH 1:08.33
+kart: race over
+kart: hash 8173dcdb95b4bc66
+kart: sounds finished 30
+kart: done after 304 frames

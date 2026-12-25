@@ -22,6 +22,9 @@ docker run --rm --platform linux/amd64 -v ps3dev-opt:/opt \
     make -C /var/tmp/nxhello pkg    # nxhello.pkg and nxhello.gnpdrm.pkg ("Switch Hello", HBKR00025)'
 ```
 
+This package says version 01.00, "not handed over". One for the owner is made with `bash tools/package.sh nxhello`
+([toolchain.md](toolchain.md), "Packages for the owner").
+
 The package is named after the folder make runs in (`nxhello.pkg` here). `make` alone gives `nxhello.self`;
 `make clean` removes `build/` and every output. `DEVKITPRO` defaults to `/opt/devkitpro`; without devkitA64 there
 the build stops with `nxhello: no devkitA64 at <path>: mount the devkitpro-opt volume ...`. Running make in

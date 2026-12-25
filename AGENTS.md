@@ -62,6 +62,14 @@ image (the owner's Mac), then mount the volume in the lanes container with
 [docs/switch-toolchain.md](docs/switch-toolchain.md), "The lanes".
 Details, hosts and versions: [docs/toolchain.md](docs/toolchain.md), [docs/cross-toolchains.md](docs/cross-toolchains.md).
 
+## Packages for the owner
+- A package for the owner is made only with `bash tools/package.sh <program>`, never with `make pkg`. The coordinator (the main
+  session) makes it at the hand-over, one at a time, after `git fetch`. An implementer or a reviewer never does.
+- Commit and push its row in `apps/versions.txt` at once, before the next package. The report and the message to the owner name the
+  version.
+- When two rows conflict in a merge, the higher version wins.
+- How it works: [docs/toolchain.md](docs/toolchain.md), "Packages for the owner".
+
 ## Git
 - Lifecycle: plan, implement, test, review, fix at the root.
 - Run `git pull --ff-only` before starting.

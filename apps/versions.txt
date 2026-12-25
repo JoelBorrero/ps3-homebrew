@@ -1,0 +1,23 @@
+# The last version of each program that was handed over to the owner. One row per APPID:
+#   APPID, version, program, title
+# Only tools/package.sh writes a version here, when it makes a package. Commit and push the row at once. When two rows
+# conflict in a merge, the higher version wins. 01.00 is also what plain `make pkg` gives: "not handed over".
+HBKR00010  01.01  hello          Hello PS3
+HBKR00011  01.00  triangle       First Triangle
+HBKR00012  01.01  sprites        Sprites and Text
+HBKR00013  01.00  input          Input and Sound
+HBKR00015  01.00  basics3d       3D Basics
+HBKR00016  01.00  split          Split-Screen
+HBKR00017  01.02  kart           Kart Racer
+HBKR00025  01.00  nxhello        Switch Hello
+HBKR00026  01.00  breakout       Switch Breakout
+HBKR00033  01.00  xlat_cthreads  Translated cthreads (store buffering)
+HSDL00034  01.00  sdlrender      SDL2 render test
+HSDL00035  01.00  sdlview        SDL2 view test
+HSDL00036  01.00  sdlsurface     SDL2 surface test
+HSDL00037  01.00  sdlinput       SDL2 input test
+HSDL00038  01.00  sdlaudio       SDL2 audio test
+HSDL00039  01.00  sdlfiles       SDL2 files test
+HSDL00041  01.00  sdlsave        SDL2 save test
+HSDL00042  01.00  sdlcolours     SDL2 colour test
+HSTF00040  01.01  starfall       Starfall

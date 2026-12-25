@@ -171,6 +171,8 @@ neighbours; 611 fail).
 For the owner. The main session may run checks 1 to 4 in RPCS3 on the owner's Mac; 5 needs a PS3 with HEN. Results
 go into the ticket's report.
 
+The package is made with `bash tools/package.sh split` ([toolchain.md](toolchain.md), "Packages for the owner").
+
 1. **Picture and screenshot check:** install `split.pkg` and start Split-Screen. Expected: four views of the ring
    from four sides, grey dividers, the counter in the top-left showing a number that changes (no tool checks the
    counter). F12, then `python3 tools/split-reference.py check <screenshot.png>`: it must end `0 failed`.

@@ -288,6 +288,12 @@ Findings deferred at ticket close, and questions for later tickets. Add the tick
 - The limit of 512 waiting blocks: a game that frees and takes again more small blocks than that pays about 1,000 instructions a pair in place of 264.
 - `realloc` never grows into the free block before it.
 
+## From 045
+- The owner's check is open: Starfall 01.01 over 01.00 in RPCS3 (045's summary).
+- `tests/switch-host/xlat_breakout/generate.sh` copies all of `third_party/switch-breakout`, also an old `build/`. Remove it after the copy.
+- `tests/tools/package_test.sh` takes about 8 minutes of processor time, and the tools' tests are the slowest job of a complete run.
+- `tools/package.sh` started in a container from the main checkout does not notice that the other worktrees are missing.
+
 ## From 046
 - Done: the big-endian lane's difference, process number and `BE_CFLAGS` (from 004).
 - `tools/rpcs3-run.sh`: after TERM the emulator goes on. Run `timeout` in the background, pass TERM to it and wait (see "From 003").
@@ -297,6 +303,14 @@ Findings deferred at ticket close, and questions for later tickets. Add the tick
 - `tools/checks.sh` does not see a file that git ignores but a build needs, nor `git update-index --assume-unchanged`. It does not report a file in
   `tests/tools` that is neither `run.sh` nor `*_test.sh`. In `ticket_after`, a command that fails needs `|| bad`.
 - The cases of `tools/lanes-container.sh` are run by hand; "older than 90 minutes" was tried only with a stand-in for docker.
+
+## From 047
+- The owner's checks are open (047's summary). The place and time of the first race on easy decide the level table: a modelled beginner with many slips is
+  last on easy in all 60 races.
+- No lane compiles the select and the main loop of the normal build (`apps/kart/source/main.c`). The review ran them natively with simulated pads; a test of that kind could stay.
+- A sign turned round where the rivals' line is read (`line_at` in `bot.c`) fails only by the recorded output.
+- A stick that trembles exactly at the edge of the centre can still press more than once in the select.
+- Next for the kart racer: a second track, then engine sound and music.
 
 ## Decided
 - 001 (decided at 003's close): the owner gives check results in the chat; the main session writes them into the
