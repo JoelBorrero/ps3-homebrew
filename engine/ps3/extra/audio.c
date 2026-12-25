@@ -17,7 +17,7 @@ static struct audio_ring ring;
 static struct mixer *mixer;
 
 static void report(const char *call, s32 rc) {
-  printf("input: error audio %s %08x\n", call, (unsigned)rc);
+  printf("audio: error %s %08x\n", call, (unsigned)rc);
   fflush(stdout);
 }
 

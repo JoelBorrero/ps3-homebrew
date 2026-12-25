@@ -65,7 +65,7 @@ pixels per logic step and the left stick by up to 4 pixels per step, scaled by t
 the panel. The top-left corner of the screen shows `TICKS <n>   FRAME 16.7 MS`: logic steps since start, and the
 average of the last 30 frame times.
 
-TTY: `input: start`, `input: audio port open` (or `input: error audio <call> <code>`), `input: pads <n>` when the
+TTY: `input: start`, `input: audio port open` (or `audio: error <call> <code>`), `input: pads <n>` when the
 number of connected pads changes, `input: frame <n>` every 60 frames, `input: ticks <t> frames <f> dropped <d>`
 every 600 frames, `input: audio underruns <n>` every 600 frames when the port is open, `input: sound <player> <x|o>`
 per sound, `input: done after <n> frames`.
@@ -108,7 +108,7 @@ read. Frames up to about 70 ms long play without gaps. When the reader reaches a
 underrun), writing restarts just ahead of it and the count shown every 600 frames goes up.
 
 **RPCS3 without the firmware cannot open audio:** `audioInit` fails with `80010002` (`CELL_EINVAL`), so the app
-prints `input: error audio audioInit 80010002` and runs without sound. The emulator lane therefore simulates the
+prints `audio: error audioInit 80010002` and runs without sound. The emulator lane therefore simulates the
 port; the real port is checked by the owner in RPCS3 with the firmware installed (and on a PS3).
 
 ## Timing
