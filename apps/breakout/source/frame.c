@@ -21,7 +21,7 @@
 #include "picture.h" /* apps/sdlrender/source/picture.h */
 #include "video.h" /* engine/ps3/video.h */
 
-#define BACKGROUND 0xff000000u /* black, under nothing: the quad covers the screen */
+#define BACKGROUND 0xff000000u /* black, under nothing but a window that keeps its shape */
 #define PITCH (FRAME_W * 4)
 
 static rsxVertexProgram *vertex_program;
@@ -30,7 +30,7 @@ static void *vertex_ucode;
 static u32 fragment_offset;
 static rsxProgramConst *screen_param;
 static u8 texture_unit;
-static uint8_t *texels[FRAME_TEXTURES]; /* PITCH * FRAME_H bytes each */
+static uint8_t *texels[FRAME_TEXTURES]; /* PICTURE_WINDOW_BYTES each */
 static u32 texture_offset[FRAME_TEXTURES];
 static sprite_vertex *quad[FRAME_TEXTURES];
 static u32 position_offset[FRAME_TEXTURES], texcoord_offset[FRAME_TEXTURES], color_offset[FRAME_TEXTURES];
@@ -75,12 +75,12 @@ static int programs_load(void) {
 int frame_init(void) {
   if (programs_load() != 0) return -1;
   for (int i = 0; i < FRAME_TEXTURES; i++) {
-    texels[i] = (uint8_t *)rsxMemalign(128, PITCH * FRAME_H);
+    texels[i] = (uint8_t *)rsxMemalign(128, PICTURE_WINDOW_BYTES);
     if (texels[i] == NULL || rsxAddressToOffset(texels[i], &texture_offset[i]) != 0) {
       printf("breakout: error no RSX memory for the frame textures\n");
       return -1;
     }
-    memset(texels[i], 0, PITCH * FRAME_H);
+    memset(texels[i], 0, PICTURE_WINDOW_BYTES);
     quad[i] = (sprite_vertex *)rsxMemalign(128, SPRITE_QUAD_VERTICES * sizeof(sprite_vertex));
     if (quad[i] == NULL) {
       printf("breakout: error out of RSX memory for the vertex buffers\n");
@@ -97,9 +97,9 @@ int frame_init(void) {
 }
 
 /* Binds texture i to the sampler's unit, as width x height texels in rows of pitch bytes: A8R8G8B8 linear (the sizes are
- * no powers of two), the remap for bytes R, G, B, A, rsxtest's control, nearest sampling (a pixel is a whole block of the
- * screen's), clamped to the edge. */
-static void set_texture(gcmContextData *context, int i, uint32_t width, uint32_t height, uint32_t pitch) {
+ * no powers of two), the remap for bytes R, G, B, A, rsxtest's control, sampled by filter (nearest where a pixel is a
+ * whole block of the screen's), clamped to the edge. */
+static void set_texture(gcmContextData *context, int i, uint32_t width, uint32_t height, uint32_t pitch, u32 filter) {
   gcmTexture tex;
   memset(&tex, 0, sizeof tex);
   tex.format = GCM_TEXTURE_FORMAT_A8R8G8B8 | GCM_TEXTURE_FORMAT_LIN;
@@ -115,7 +115,7 @@ static void set_texture(gcmContextData *context, int i, uint32_t width, uint32_t
   tex.offset = texture_offset[i];
   rsxLoadTexture(context, texture_unit, &tex);
   rsxTextureControl(context, texture_unit, GCM_TRUE, 0 << 8, 12 << 8, GCM_TEXTURE_MAX_ANISO_1);
-  rsxTextureFilter(context, texture_unit, 0, GCM_TEXTURE_NEAREST, GCM_TEXTURE_NEAREST, GCM_TEXTURE_CONVOLUTION_QUINCUNX);
+  rsxTextureFilter(context, texture_unit, 0, filter, filter, GCM_TEXTURE_CONVOLUTION_QUINCUNX);
   rsxTextureWrapMode(context, texture_unit, GCM_TEXTURE_CLAMP_TO_EDGE, GCM_TEXTURE_CLAMP_TO_EDGE,
                      GCM_TEXTURE_CLAMP_TO_EDGE, GCM_TEXTURE_UNSIGNED_REMAP_NORMAL, GCM_TEXTURE_ZFUNC_NEVER, 0);
 }
@@ -125,7 +125,7 @@ void frame_upload(const uint8_t *rgba, uint32_t stride, int texture) {
 }
 
 /* Queues one frame: the background, and vertex buffer i's quad with texture i. */
-static void draw(int i, uint32_t width, uint32_t height, uint32_t pitch, uint32_t background) {
+static void draw(int i, uint32_t width, uint32_t height, uint32_t pitch, u32 filter, uint32_t background) {
   gcmContextData *context = video_context();
 
   video_begin_frame();
@@ -141,7 +141,7 @@ static void draw(int i, uint32_t width, uint32_t height, uint32_t pitch, uint32_
   rsxLoadVertexProgram(context, vertex_program, vertex_ucode);
   rsxSetVertexProgramParameter(context, vertex_program, screen_param, screen_uniform);
   rsxLoadFragmentProgramLocation(context, fragment_program, fragment_offset, GCM_LOCATION_RSX);
-  set_texture(context, i, width, height, pitch);
+  set_texture(context, i, width, height, pitch, filter);
   rsxInvalidateTextureCache(context, GCM_INVALIDATE_TEXTURE); /* the PPU rewrote this texture's texels */
   rsxInvalidateVertexCache(context); /* and this buffer's vertices */
   rsxDrawVertexArray(context, GCM_TYPE_TRIANGLES, 0, SPRITE_QUAD_VERTICES);
@@ -149,7 +149,7 @@ static void draw(int i, uint32_t width, uint32_t height, uint32_t pitch, uint32_
 
 void frame_draw(int texture) {
   picture_quad(quad[texture], 0, 0, FRAME_W, FRAME_H);
-  draw(texture, FRAME_W, FRAME_H, PITCH, BACKGROUND);
+  draw(texture, FRAME_W, FRAME_H, PITCH, GCM_TEXTURE_NEAREST, BACKGROUND);
 }
 
 /* The largest picture is 640x360 (guest.h), so it fits in the texture's memory. */
@@ -157,5 +157,12 @@ void frame_picture(const rt_sdl_picture *p, int texture) {
   const uint32_t pitch = picture_pitch(p->width);
   picture_copy(texels[texture], pitch, p->pixels, p->stride, p->width * 4, p->height);
   picture_quad(quad[texture], p->x, p->y, p->w, p->h);
-  draw(texture, p->width, p->height, pitch, picture_background(p->background));
+  draw(texture, p->width, p->height, pitch, GCM_TEXTURE_NEAREST, picture_background(p->background));
+}
+
+void frame_window(const uint8_t *rgba, uint32_t stride, uint32_t width, uint32_t height, int texture) {
+  const picture_view v = picture_window(width, height, video_width(), video_height(), PICTURE_KEEP_SHAPE);
+  picture_copy(texels[texture], v.pitch, rgba, stride, v.width * 4, v.height);
+  picture_quad(quad[texture], v.x, v.y, v.w, v.h);
+  draw(texture, v.width, v.height, v.pitch, v.linear ? GCM_TEXTURE_LINEAR : GCM_TEXTURE_NEAREST, BACKGROUND);
 }

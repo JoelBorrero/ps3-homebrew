@@ -1,0 +1,37 @@
+display mode 0 of 2: 1920x1080, 60 Hz, format 16462004
+display mode 1 of 2: 1280x720, 60 Hz, format 16462004
+desktop: 1920x1080
+part 1: window 640x480, output 640x480, flags 626, mode 1920x1080
+frame 1 640x480 hash 0642a54f17779745
+frame 2 640x480 hash 1a818991515b8425
+frame 15 640x480 hash 48ee73d32aceea25
+part 2: window 800x600, output 800x600, flags 626, mode 1920x1080
+  window 1: size changed 800x600
+frame 16 800x600 hash c105cbb9e21dd28d
+frame 17 800x600 hash 0962fe1b2d68c54d
+frame 30 800x600 hash 6af8a0842307363d
+part 3: window 1280x720, output 1280x720, flags 626, mode 1920x1080
+  window 1: size changed 1280x720
+frame 31 hash d09bf667db7ab29d
+frame 32 hash 1e72ac57cf8e94fd
+frame 45 hash 342c7ef87c57e71d
+part 4: window 1280x720, output 1280x720, flags 627, mode 1280x720
+  window 1: size changed 1280x720
+  window 1: resized 1280x720
+frame 46 hash 6f508c89cdb72045
+frame 47 hash 980697bc3062cac5
+frame 60 hash a6e855cbc1f9ae65
+part 5: window 1920x1080, output 1920x1080, flags 1627, mode 1920x1080
+  window 1: size changed 1920x1080
+  window 1: resized 1920x1080
+frame 61 1920x1080 hash 9e1ab56a15ac028d
+frame 62 1920x1080 hash cb2ebf5733f87eed
+frame 75 1920x1080 hash 208b7cf0594fc0dd
+part 6: window 320x240, output 320x240, flags 626, mode 1920x1080
+  window 1: size changed 320x240
+frame 76 320x240 hash e47262d94b9abac5
+frame 77 320x240 hash 39e34c43df592145
+frame 90 320x240 hash 22a389b1032ef245
+part 1: window 640x480, output 640x480, flags 626, mode 1920x1080
+  window 1: size changed 640x480
+frames 90

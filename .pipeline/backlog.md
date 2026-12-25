@@ -312,6 +312,12 @@ Findings deferred at ticket close, and questions for later tickets. Add the tick
 - A stick that trembles exactly at the edge of the centre can still press more than once in the select.
 - Next for the kart racer: a second track, then engine sound and music.
 
+## From 048
+- The owner's checks are open (048's summary): the stretch, the filter and the black bars, which no lane sees.
+- Speed at 1920x1080 on a real PS3 is not known. How a Switch shows a 4:3 window was read in libnx's source, never seen.
+- `ports/starfall/starfall.patch`: a comment says that 1280x720 is the only size the runtime takes. Correct it when the patch is next edited.
+- Next: 050, pad buttons as keys, for games that read the keyboard.
+
 ## Decided
 - 001 (decided at 003's close): the owner gives check results in the chat; the main session writes them into the
   ticket's report on its branch (the pull request stays open, so the ticket stays In review), and the close copies
