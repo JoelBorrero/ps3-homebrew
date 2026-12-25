@@ -1,0 +1,21 @@
+the guest program:
+ok   fopen of a file that is not there gives NULL
+ok   __errno: ENOENT then
+ok   __errno: a program's own value stays after an fopen that works
+ok   __assert_func: newlib's message with the function, after stdout, and exit 3
+ok   __assert_func: without a function
+ok   __assert_func: a bad file name stops
+ok   __assert_func: a bad function name stops
+ok   __assert_func: a bad text stops
+ok   strcspn: an empty string
+ok   strcspn: nothing to look for
+ok   strcspn: both empty
+ok   strcspn: no match
+ok   strcspn: the first character
+ok   strcspn: the last character
+ok   strcspn: the first of two matches
+ok   strcspn: a byte above 0x7f
+ok   srand(0x0): the first four of rand
+ok   srand(0x1): the first four of rand
+ok   srand(0x80000000): the first four of rand
+ok   srand(0xffffffff): the first four of rand

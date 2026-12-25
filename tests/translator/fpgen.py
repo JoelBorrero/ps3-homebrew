@@ -99,7 +99,7 @@ class Gen:
 
     def loop(self, tag, rows, body, prints):
         """One loop over len(rows) cases: q0..q3 (and x14 from q1's low 64 bits) are loaded, then body runs, then
-        each print in prints: ('q', 'label') prints v0 as two lines; ('x', 'label') prints x13; ('f', 'label')
+        each print in prints: ('q', 'label') prints v0 as two lines, 'q1' and 'q2' v1 and v2; ('x', 'label') prints x13; ('f', 'label')
         prints NZCV (it must come straight after the body)."""
         t = self.table(rows)
         self.n += 1
@@ -116,8 +116,9 @@ class Gen:
             elif kind == 'x':
                 c.append('        CHECK   "%s", x13' % label)
             else:
-                c += ['        fmov    x13, d0', '        CHECK   "%s", x13' % label,
-                      '        fmov    x13, v0.d[1]', '        CHECK   "%s+", x13' % label]
+                v = kind[1:] or '0'
+                c += ['        fmov    x13, d%s' % v, '        CHECK   "%s", x13' % label,
+                      '        fmov    x13, v%s.d[1]' % v, '        CHECK   "%s+", x13' % label]
         c += ['        add     x19, x19, #64', '        subs    x20, x20, #1', '        b.ne    .Ll%d' % self.n]
 
     def rows(self, make):
@@ -242,6 +243,58 @@ class Gen:
                           '        fmov    x13, d0',
                           '        CHECK   "movi.1d.%d", x13' % mask, '        fmov    x13, v0.d[1]',
                           '        CHECK   "movi.1d+", x13']
+        self.vector_kinds_051()
+
+    def vector_kinds_051(self):
+        """The forms of ticket 051, each also with its result in each source register."""
+        r = self.rng
+
+        def places(tag, make, op, d, s, last='', two=True):
+            """op with its result in register 0, 1 and (two) 2; d and s are formats of a register's number."""
+            rows = self.rows(make)
+            for i in range(3 if two else 2):
+                args = [d % i, s % 1] + ([s % 2] if two else []) + ([last] if last else [])
+                self.loop('%s %d' % (tag, i), rows, ['%s %s' % (op, ', '.join(args))], [('q%d' % i, '%s.%d' % (tag, i))])
+
+        def ints():
+            return [r.getrandbits(128), self.vec(32), self.vec(32)]
+        for op in ['add', 'sub']:
+            places(op + ' 2s', ints, op, 'v%d.2s', 'v%d.2s')
+            places(op + ' d', ints, op, 'd%d', 'd%d')
+        places('umaxp 4s', ints, 'umaxp', 'v%d.4s', 'v%d.4s')
+        places('uqsub h', ints, 'uqsub', 'h%d', 'h%d')
+        for op in ['and', 'bic', 'orr', 'orn', 'eor', 'bsl', 'bit', 'bif']:
+            places(op + ' 8b', ints, op, 'v%d.8b', 'v%d.8b')
+        for sz in 'sd':
+            places('fabd ' + sz, lambda: [r.getrandbits(128), self.scalar(sz), self.scalar(sz)], 'fabd', sz + '%d', sz + '%d')
+        places('fcmlt s', lambda: [r.getrandbits(128), self.scalar('s')], 'fcmlt', 's%d', 's%d', '#0.0', two=False)
+        places('neg 2s', ints, 'neg', 'v%d.2s', 'v%d.2s', two=False)
+        places('cnt 8b', ints, 'cnt', 'v%d.8b', 'v%d.8b', two=False)
+        places('addv 8b', ints, 'addv', 'b%d', 'v%d.8b', two=False)
+        for op, first, end in [('shl', 0, 0), ('ushr', 1, 1)]:
+            for d, bits in [('v%d.2s', 32), ('d%d', 64)]:
+                for sh in sorted({first, bits - 1 + end, r.randrange(first + 1, bits - 1)}):
+                    places('%s %d %d' % (op, bits, sh), ints, op, d, d, '#%d' % sh, two=False)
+        for size, bits in [('b', 8), ('h', 16), ('s', 32)]:
+            for i in range(128 // bits):
+                self.loop('umov %s %d' % (size, i), self.rows(ints)[:4], ['mvn x13, xzr', 'umov w13, v1.%s[%d]' % (size, i)],
+                          [('x', 'umov.%s.%d' % (size, i))])
+        for form in ['', ', lsl #8', ', lsl #16', ', lsl #24', ', msl #8', ', msl #16']:
+            for arr in ['4s', '2s']:
+                self.immediate('mvni', arr, '#%d%s' % (r.randrange(256), form))
+        for _ in range(6):
+            mask = r.getrandbits(8)
+            self.immediate('movi', '2d', '#0x%x' % sum(0xff << (8 * b) for b in range(8) if (mask >> b) & 1))
+
+    def vec(self, esize):
+        self.fplanes = False
+        return self.lanes(esize)
+
+    def immediate(self, op, arr, imm):
+        label = '%s.%s.%s' % (op, arr, imm.replace('#', '').replace(', ', '.').replace(' ', ''))
+        self.code += ['        mvn     x13, xzr', '        fmov    v0.d[1], x13', '        %s    v0.%s, %s' % (op, arr, imm),
+                      '        fmov    x13, d0', '        CHECK   "%s", x13' % label,
+                      '        fmov    x13, v0.d[1]', '        CHECK   "%s+", x13' % label]
 
     def program(self):
         self.fplanes = False

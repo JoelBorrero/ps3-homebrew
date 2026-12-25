@@ -15,8 +15,9 @@ SIMD forms; ticket 031 added threads, atomics and thread-local storage for C lib
 Ticket 034 added SDL2 programs' video and render calls, by symbol (see "SDL2 video and render (034)"), ticket 035 the
 rest of the ordinary 2D renderer calls (see "SDL2 render part 2 (035)"), ticket 036 surfaces (see "SDL2 surfaces
 (036)"), ticket 037 events, controllers and time (see "SDL2 events, controllers and timers (037)"), ticket 038
-audio (see "SDL2 audio (038)"), ticket 039 files, pictures and sounds (see "SDL2 files and images (039)"), and
-ticket 041 saved files and `fopen` (see "Files (041)").
+audio (see "SDL2 audio (038)"), ticket 039 files, pictures and sounds (see "SDL2 files and images (039)"),
+ticket 041 saved files and `fopen` (see "Files (041)"), and ticket 051 newlib's maths functions (see "Maths and C calls
+(051)").
 It handles
 only the `write` and `exit` system calls. N64Recomp and XenonRecomp are the models (decision D7 in `docs/plan.md`).
 The tool uses only Python 3's standard library, so nothing is vendored and `docs/third-party.md` has no row for it.
@@ -358,8 +359,8 @@ arrangement), `imm` (an immediate operand, as `MOVI` or a shift), `elem` (by ele
 supported only if its `--stats` line is on this list; any other word of an Advanced SIMD class stops as unsupported
 (a four-register `TBX` in `err_vec`, for example). The list lives in `recomp.py` as data and
 `python3 translator/recomp.py --vector-list` prints it; it must equal the lines below. It was measured from `cvec`
-(GCC 13.3, `-O3`) and `cfloat` (`MOVI 2S` and `MOVI 1D` load FP constants and zero), and it may hold at most 30
-entries in this ticket. Each entry works per element as the pseudocode says (`BIT`: d = d ^ ((d ^ n) & m); `BSL`:
+(GCC 13.3, `-O3`) and `cfloat` (`MOVI 2S` and `MOVI 1D` load FP constants and zero), and it could hold at most 30
+entries in ticket 022. The entries from `ADD 1D vec` on are 051's (see "SIMD forms (051)"). Each entry works per element as the pseudocode says (`BIT`: d = d ^ ((d ^ n) & m); `BSL`:
 d = m ^ ((m ^ n) & d); `CMGT` signed, all ones when true; `SSHR` by 32 fills with the sign; `ADDV` writes an S
 register; `FMUL` by element reaches registers 16 to 31 through the M bit, as `fmul v0.4s, v1.4s, v22.s[2]` in
 `simd`; `FADD` and `FMUL` per element with the scalar NaN rules; `MOVI` as `AdvSIMDExpandImm`, the 64-bit forms
@@ -392,6 +393,36 @@ SUB 4S vec
 UMAX 16B vec
 UMOV D to-x
 ZIP1 4S vec
+ADD 1D vec
+ADD 2S vec
+ADDV 8B across
+AND 8B vec
+BIC 8B vec
+BIF 8B vec
+BIT 8B vec
+BSL 8B vec
+CNT 8B vec
+EOR 8B vec
+FABD 1D vec
+FABD 1S vec
+FCMLT 1S zero
+MOVI 2D imm
+MVNI 2S imm
+MVNI 4S imm
+NEG 2S vec
+ORN 8B vec
+ORR 8B vec
+SHL 1D imm
+SHL 2S imm
+SUB 1D vec
+SUB 2S vec
+UMAXP 4S vec
+UMOV B to-w
+UMOV H to-w
+UMOV S to-w
+UQSUB 1H vec
+USHR 1D imm
+USHR 2S imm
 ```
 <!-- /vector-list -->
 
@@ -445,8 +476,28 @@ Starfall (see [starfall.md](starfall.md)), built without GCC's vectoriser, needs
   set, not on the vector list.
 - **`SSHR` by immediate, `.2S`**, next to 022's `.4S`: shifts 1 to 32, and the upper half is zeroed.
 
-Their neighbours stay unsupported: half precision, the vector conversions (`.2S`, `.4S`, `.2D`), `USHR`, the scalar
+Their neighbours stay unsupported: half precision, the vector conversions (`.2S`, `.4S`, `.2D`), the scalar
 `SSHR Dd`, and `SSHR` with other element sizes. The test is `simd3` (see "Tests").
+
+### SIMD forms (051)
+
+What four more games, newlib's maths functions and GCC's next choices need. Each clears the bits above its result. Each
+reads all its operands before it writes, so the result can be in a source register. All but `UMAXP` are inline.
+
+| Entries | Meaning |
+|---|---|
+| `UMOV B`, `H`, `S to-w` | an element, zero-extended, to `Wd` |
+| `UMAXP 4S vec` | the larger of each pair of neighbours, unsigned: Vn's two pairs, then Vm's |
+| `CNT 8B vec`, `ADDV 8B across` | the bits set in each byte; the sum of the 8 bytes modulo 256, in `Bd` |
+| `UQSUB 1H vec` | `Hd = Hn - Hm`, unsigned, 0 instead of a negative result |
+| `MVNI 4S`, `2S imm`, `MOVI 2D imm` | every shift, `MSL` too; every byte mask |
+| `ADD`, `SUB`, `NEG`, `SHL`, `USHR` `2S`, and all but `NEG` as `1D` (`Dd`) | integers that wrap; `USHR` by 32 or 64 gives 0 |
+| `AND BIC ORR ORN EOR BSL BIT BIF` `8B vec` | bitwise, 64 bits. `BIF`: d = d ^ ((d ^ n) & ~m) |
+| `FABD 1S`, `1D vec` | the subtraction with its NaN rules, then the sign cleared, a NaN's too |
+| `FCMLT 1S zero` | all ones below 0; 0 for -0 and for a NaN |
+
+`BIC`, `ORR` and `BIF` `.16B`, `USHR .4S`, `NEG .4S`, `FABD .2S` and `.4S` and the other element sizes stay unsupported. The test is
+`simd4` (see "Tests").
 
 ## C library
 
@@ -584,6 +635,10 @@ ftell
 rewind
 remove
 __getreent
+__errno
+__assert_func
+strcspn
+srand
 __errno_location
 pthread_create
 pthread_join
@@ -616,7 +671,7 @@ sched_yield
 <!-- /lib-list -->
 
 The names from `pthread_create` on are the thread wrappers (ticket 031): see "Threads (031)". `rand`, `sin`, `sinf` and
-`cosf` (040) and `fopen` to `__getreent` (041) are replaced in a libnx program only (`--nx-map`): the others here are glibc's,
+`cosf` (040), `fopen` to `__getreent` (041) and `__errno` to `srand` (051) are replaced in a libnx program only (`--nx-map`): the others here are glibc's,
 whose `rand` is another sequence. In a glibc program (`--map`) they stop the translation, as any other name does.
 
 **Arguments and results.** A wrapper follows AAPCS64: arguments in x0 to x7 (and v0 to v7 for FP), the rest on the
@@ -693,7 +748,41 @@ nested run of the dispatch loop from the guest's state with x0 and x1 the elemen
 
 **`rand` (040).** newlib's: a 64-bit state that starts at 1, `state = state * 6364136223846793005 + 1`, and the result is
 its bits 32 to 62. The constant, the shift and the start value were read in the disassembly of devkitPro's `libc.a`
-(`rand` and the initial `_impure_data`). There is no `srand`: no program here calls it.
+(`rand` and the initial `_impure_data`). `srand(n)` (051) makes `n`, its upper 32 bits 0, the state.
+
+### Maths and C calls (051)
+
+**newlib's maths functions are translated.** When a libnx program's own code branches to a function of newlib's `libm.a` that is
+not on the wrapper list, `recomp.py` translates that function too, from the program's own ELF, and whatever it branches to in
+`libm.a`. The linker map gives the sections. So there is no list of names: `sqrtf`, `powf`, `atan2` and the rest work, and give
+the bits a Switch gives, on every host. A wrapper wins over newlib's code: `sin`, `sinf` and `cosf` stay 040's. If anything
+was added, all of `libm.a`'s read-only data stays in the generated C (12 kB at most). glibc programs (`--map`) stop as before.
+
+**Direct calls.** A `BL` to such a function calls its chunk at once and does not go through `rt_run`. If PC is not the return
+address afterwards (the function went on in another chunk), the caller returns to `rt_run`, which goes on from PC. In PowerPC
+instructions a call, by the ticket's count, `sqrtf` costs 272, `tanhf` 1,157.
+
+**Limits.**
+- `cos`, `tan`, `tanf`, `sincos`, `ldexp` and `scalbn` hold vector forms that are not on the list: `--stats` counts them, and they stop
+  when they are reached.
+- `libc.a` has copies of `frexp`, `ldexp`, `modf`, `scalbn` and a few more. With `-lc` before `-lm` in the link, a program gets those, and
+  translation stops with `library function frexpf ... is not replaced`. Put `-lm` first.
+- A maths function that the program only calls through a pointer is not translated: the call stops with `no code at`. The same holds for
+  the four names below. The translator prints `recomp: note: the program takes the address of <name>, ...` for each it sees.
+
+**Four C calls**, for a libnx program only:
+- `__errno()`: the address of the `errno` word, as `__errno_location`. The translated maths functions set it, and `fopen` when it finds
+  no file.
+- `__assert_func(file, line, function, text)`: `stdout` is flushed, then newlib's message goes to `stderr`:
+  `assertion "<text>" failed: file "<file>", line <n>, function: <name>`. The last part is missing when `function` is NULL. The program
+  stops with exit code 3, as at the runtime's own errors, and saves no file.
+- `strcspn(s, reject)`: how many characters come before the first one that is in `reject`.
+- `srand(seed)`: see `rand` above.
+
+**Tests.** `tests/switch/maths` calls 43 maths functions on special values and seeded numbers, and prints one hash for each, of all results and
+`errno`s. `tests/switch-host/xlat_maths/generate.sh` also links it with a small start file against devkitA64's own `libm.a`, and
+`qemu-aarch64` runs that: its output is the expected file, for `xlat_maths` and for `tests/switch-ps3-emulator/maths_frames`.
+`tests/{host,big-endian}/nx_libc_test.c` checks the four C calls.
 
 ### Sine and cosine (040)
 
@@ -940,6 +1029,9 @@ program (`xlat_breakout_count.expected` is unchanged). `--count=words` (028) add
 and `rt_count_chunk[j]++` at each chunk's entry, with the tables `rt_count_word_addr`, `rt_count_nwords`,
 `rt_count_chunk_addr` and `rt_count_nchunks` and the macro `RT_COUNT_WORDS`, all defined in the generated C (not in
 `guest.h`); `tools/expansion.py` reads them.
+
+A direct call to a translated maths function (051) counts as a dispatch too, although `rt_run` has no part in it: for a program with
+much maths, a cost worked out from the dispatches is too high.
 
 The inline helpers of `guest.h` (`g_ld32m`, `g_adc64` and the others) are not counted: they are part of each
 instruction's C. Counting adds about one load, add and store per guest instruction, so time a build without
@@ -2426,7 +2518,7 @@ little-endian. SDL's streams have none.
 - `fclose`: 0, or -1 when the save failed; the file is closed all the same. `fclose(NULL)` gives 0.
 - `fflush`: 0, or -1 when a save failed; the next `fflush` or `fclose` tries again.
 - `remove`: 0, or -1 when there is no such file.
-- `errno` is not set.
+- `errno` is 2 (`ENOENT`) after an `fopen` to read finds no file (051). Nothing else here sets it.
 
 **A failed save is normal**: a full disk, a folder that cannot be written. The calls say so, the file is as it was, and the
 program goes on. At the program's end nobody hears of it but the TTY.
@@ -2654,6 +2746,8 @@ program, its own code included. How much the system takes on a real PS3 is not m
   - `simd3` (040): the forms of "SIMD forms (040)", each with a destination that was all ones: the conversions on zeros
     of both signs, infinities, NaNs, halves, values at and past each integer limit, and integers that round to even, up
     and down in both signs; every shift from 1 to 32, `.2S` and `.4S`, also in place.
+  - `simd4` (051): the forms of "SIMD forms (051)", each with its result in a register of its own, in its first source, in its
+    second, and with one register for all three. No byte of an old result is 0.
   - `err_syscall`, `err_insn`, `err_dispatch`, `err_addr`, `err_edge` and `err_vec`: a `read` system call; a
     half-precision `FADD`; a `BR` to a code address + 2; a load from 0x10; an 8-byte load at the stack top minus 4
     (SP at entry is the top of the arena); a four-register `TBX`, which is not on the vector list. Each must stop
@@ -2728,6 +2822,8 @@ program, its own code included. How much the system takes on a real PS3 is not m
     `tests/host/xlat_cfbench_count` includes; that test's `main.c` and expected file (the program's output, then the
     counts by object and by helper) are written by hand, since the counts are not QEMU's output.
 - `tests/{host,big-endian}/libm_test.c` (ticket 040): `rand`, `sin`, `sinf` and `cosf`; see "Sine and cosine (040)".
+- `tests/{host,big-endian}/nx_libc_test.c`, `tests/switch-host/xlat_maths` and `tests/switch-ps3-emulator/maths_frames` (ticket 051): see
+  "Maths and C calls (051)".
 - `tests/{host,big-endian}/files_test.c` and `tests/host/saves_test.c` (ticket 041): see "Files (041)".
 - `tests/{host,big-endian}/heap_test.c` (ticket 044): random `malloc`, `calloc`, `realloc` and `free` against a model, with walks over the whole
   heap that read the headers' bytes one by one; exact fits; how many headers a search reads; the lock, counted; and what stops.
@@ -2738,7 +2834,8 @@ program, its own code included. How much the system takes on a real PS3 is not m
   big-endian 64-bit CPU. Each generated file also compiles with `ppu-gcc`. Running on the PS3 starts at ticket 025.
 - `python3 tests/translator/fpgen.py <seed> <out.S>` writes a random differential test: for every scalar FP
   instruction kind in both sizes and every vector list entry, 20 cases whose operands come half from special values
-  and half from random bits (a quarter of the fused cases nearly cancel), loaded from a table into q0 to q3. It
+  and half from random bits (a quarter of the fused cases nearly cancel), loaded from a table into q0 to q3. 051's forms
+  also run with the result in each source register. It
   prints every result (both halves of a V register) and every NZCV, over 5,000 lines. The ticket's checks run seeds 1
   and 2 under `qemu-aarch64`, translated on the host and translated on the big-endian lane, and require the same
   output. Its generated C is not committed.
@@ -2768,7 +2865,8 @@ program, its own code included. How much the system takes on a real PS3 is not m
   host `gcc`, `powerpc64-linux-gnu-gcc` and `ppu-gcc`. 023's C library programs translate only their own code (about
   0.45 MB of C each, mostly data) and compile in about 1 s with host `gcc`, 2 s with `powerpc64-linux-gnu-gcc` and
   6 s with `ppu-gcc` (023's implementation report).
-- Every transfer out of a chunk (each call and return) costs a binary search and an indirect call.
+- Every transfer out of a chunk (each call and return) costs a binary search and an indirect call, but for direct calls to
+  maths functions (051).
 - The arena holds only what the segments say: bytes between segments, or after a segment's end in the same 4 KiB
   page, read as zeros. Linux maps whole pages from the file, so there a program reading past a segment's end sees
   the file's next bytes (or faults where nothing is mapped). Compiled code does not do this.
