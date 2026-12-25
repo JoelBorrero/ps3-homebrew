@@ -118,8 +118,6 @@ Findings deferred at ticket close, and questions for later tickets. Add the tick
 ## From 017
 - Owner's checks still open: a 4-player race with four controllers (also 013's four-pad check), and a 4-player race
   on a real PS3 (HEN): 30 fps, laps right, no kart stuck.
-- The audio error line from `engine/ps3/extra/audio.c` starts with `input:` in every app; take the prefix from the
-  caller.
 - `dropped` reached 230 in the first minute of a 1-view race (start-up and shader compiling), during the countdown;
   consider resetting the fixed step when the countdown starts.
 - Driving numbers were tuned for the autopilot; tune them with the owner's play. The hairpin is wide because segments
@@ -338,6 +336,11 @@ Findings deferred at ticket close, and questions for later tickets. Add the tick
 - No lane compiles the select, the pause and the lock of the normal build in `main.c`; the ticket's checks compared their text.
 - `apps/input/Makefile`: a comment still says that only Input and Sound uses `engine/ps3/extra`.
 - At 720x480 with 3 or 4 views, lines of the select lie over each other. It was so before; the docs ask for 720p.
+
+## From 054
+- The owner's checks are open (054's summary): the picture on an RSX, shimmer, and the frame time.
+- `docs/kart.md`, "A third track": the vertices for the objects are about 90 % used, and the far plane limits the size of the world.
+- What only a picture shows has no test: colours, sizes, the direction of landmarks, the palette and the depth test in `main.c`.
 
 ## Decided
 - 001 (decided at 003's close): the owner gives check results in the chat; the main session writes them into the

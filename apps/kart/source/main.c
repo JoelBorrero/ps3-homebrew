@@ -6,7 +6,8 @@
  * player (engine/src/viewport.c, 016's layout) with a chase camera, using Split-Screen's lit and sprite shaders
  * (apps/split/shaders, used in place) and 012's 8x8 text for the HUD. The karts are the drivers' meshes and textures
  * from packs (018, packs.c: the built-in default pack and the packs installed under /dev_hdd0/game/KPAK*), drawn
- * with Kart Racer's own textured lit shader (shaders/kartlit); the HUD shows each driver's portrait and name.
+ * with Kart Racer's own textured lit shader (shaders/kartlit), as are the things beside the road (props.c); the HUD
+ * shows each driver's portrait and name.
  * The sound: a thread (engine/ps3/extra/ticker.c) writes the audio port's blocks (engine/ps3/extra/audio.c), so it
  * goes on while a frame takes long. Every call of sound.c that uses the mixer is between ticker_lock and ticker_unlock.
  * Driver select (before each race): one panel per player; left and right change driver across all packs, Cross
@@ -30,8 +31,10 @@
  * at a fixed interpolation of 0, so it does not depend on the speed of the machine; it simulates the audio port as
  * Input and Sound's test build does, prints no timing lines (the frame time shows on screen only), and at the race's
  * end prints kart: hash <16 hex digits> (race_hash, the same as tests/kart/replay1_hash.h) and kart: sound hash <16 hex
- * digits> (all samples, the same as in tests/host/kart_sound_test.expected) and exits. It skips the
- * select, uses the default pack's drivers 1 to 4, and neither scans for packs nor prints pack lines.
+ * digits> (all samples, the same as in tests/host/kart_sound_test.expected) and exits. After kart: start it prints
+ * kart: things <n> vertices <n> places <8 hex digits> for each track (the same as in
+ * tests/host/kart_props_test.expected). It skips the select, uses the default pack's drivers 1 to 4, and neither scans
+ * for packs nor prints pack lines.
  * KART_RIVALS_TEST=1, together with KART_REPLAY=1 (the emulator lane's rivals test), runs four races in place of the
  * replay, with 1, 2 and 3 players against easy, normal and hard rivals, at 48 ticks a frame, and prints each race's
  * hash; the fourth is the second one again on the second track. The players' inputs are made as pads would make them,
@@ -43,6 +46,7 @@
  * Byte order: vertices, matrices, texels and audio floats are PPU values, big-endian, the order the RSX and the audio
  * port read; nothing is swapped. */
 #include <inttypes.h>
+#include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -80,6 +84,7 @@
 #include "kart/trig.h"
 #include "packs.h"
 #include "pad.h" /* engine/ps3/extra/pad.h */
+#include "props.h"
 #include "scene.h"
 #include "ticker.h" /* engine/ps3/extra/ticker.h */
 #include "video.h" /* engine/ps3/video.h */
@@ -173,6 +178,14 @@ static lit_buffer track_buffers[TRACKS]; /* every track, built once at the start
 static scene_range ranges[TRACKS][SCENE_LAYERS];
 static float light[4];
 
+/* What stands beside a track's road, built once at the start: vertices like a pack's mesh, coloured by a small texture. */
+static struct {
+  u32 vertex_offset;
+  texture_info palette;
+  struct prop list[PROPS_MAX];
+  int count;
+} props[TRACKS];
+
 static struct track tracks[TRACKS];
 static int track = TRACK_HAYFIELD; /* one for all players; kept between races, changed only in the select */
 static struct race race;
@@ -250,7 +263,32 @@ static int lit_alloc(lit_buffer *b, int count, const char *what) {
   return 0;
 }
 
-/* Programs, uniforms, the tracks, the font and the text buffers, all once. */
+/* Makes the things beside every track's road. */
+static int props_init(void) {
+  for (int i = 0; i < TRACKS; i++) {
+    prop_vertex *vertices = (prop_vertex *)rsxMemalign(128, PROPS_VERTICES * sizeof(prop_vertex));
+    uint32_t *texels = (uint32_t *)rsxMemalign(128, sizeof props_palette[i]);
+    if (vertices == NULL || texels == NULL || rsxAddressToOffset(vertices, &props[i].vertex_offset) != 0 ||
+        rsxAddressToOffset(texels, &props[i].palette.offset) != 0) {
+      printf("kart: error no RSX memory for the things beside the road\n");
+      return -1;
+    }
+    memcpy(texels, props_palette[i], sizeof props_palette[i]);
+    props[i].palette.width = PROPS_COLORS;
+    props[i].palette.height = 1;
+    const int n = props_build(&tracks[i], i, vertices, PROPS_VERTICES, props[i].list, PROPS_MAX, &props[i].count);
+    if (n < 0) {
+      printf("kart: error the things beside the road do not fit\n");
+      return -1;
+    }
+#if defined(KART_REPLAY) && !defined(KART_RIVALS_TEST)
+    printf("kart: things %d vertices %d places %08x\n", props[i].count, n, (unsigned)props_hash(props[i].list, props[i].count));
+#endif
+  }
+  return 0;
+}
+
+/* Programs, uniforms, the tracks and what is beside them, the font and the text buffers, all once. */
 static int screen_init(void) {
   if (programs_load(&lit, lit_vpo, lit_fpo, "lit") != 0 || programs_load(&sprite, sprite_vpo, sprite_fpo, "sprite") != 0 ||
       programs_load(&kartlit, kartlit_vpo, kartlit_fpo, "kartlit") != 0)
@@ -270,6 +308,7 @@ static int screen_init(void) {
       return -1;
     }
   }
+  if (props_init() != 0) return -1;
   scene_light(light);
 
   rsxProgramAttrib *kart_sampler = rsxFragmentProgramGetAttrib(kartlit.fragment, "texture");
@@ -529,18 +568,35 @@ static void draw_text(gcmContextData *context, const text_buffer *t) {
   rsxSetBlendEnable(context, GCM_FALSE);
 }
 
-/* One kart: its driver's mesh and texture from packs.c, with the kartlit programs (already loaded). One 32-byte
- * .pmsh vertex: position (attribute 0, offset 0), normal (attribute 2, offset 12), UV (attribute 8, offset 24); the
- * colour attribute the text pass uses is pointed at the same vertex (16 bytes, inside it). */
+/* Binds a mesh for the kartlit programs. One 32-byte .pmsh vertex: position (attribute 0, offset 0), normal (attribute 2,
+ * offset 12), UV (attribute 8, offset 24); the colour attribute the text pass uses is pointed at the same vertex (16
+ * bytes, inside it). */
+static void bind_mesh(gcmContextData *context, u32 vertex_offset) {
+  rsxBindVertexArrayAttrib(context, GCM_VERTEX_ATTRIB_POS, 0, vertex_offset, PACK_VERTEX_STRIDE, 3,
+                           GCM_VERTEX_DATA_TYPE_F32, GCM_LOCATION_RSX);
+  rsxBindVertexArrayAttrib(context, GCM_VERTEX_ATTRIB_NORMAL, 0, vertex_offset + 12, PACK_VERTEX_STRIDE, 3,
+                           GCM_VERTEX_DATA_TYPE_F32, GCM_LOCATION_RSX);
+  rsxBindVertexArrayAttrib(context, GCM_VERTEX_ATTRIB_TEX0, 0, vertex_offset + 24, PACK_VERTEX_STRIDE, 2,
+                           GCM_VERTEX_DATA_TYPE_F32, GCM_LOCATION_RSX);
+  rsxBindVertexArrayAttrib(context, GCM_VERTEX_ATTRIB_COLOR0, 0, vertex_offset, PACK_VERTEX_STRIDE, 4,
+                           GCM_VERTEX_DATA_TYPE_F32, GCM_LOCATION_RSX);
+}
+
+/* The things beside the chosen track's road, with the kartlit programs (already loaded), in one draw; one more for each
+ * object left out because it stands between this view's camera and its kart. */
+static void draw_props(gcmContextData *context, const mat4 *view_proj, const mat4 *identity, const kart_pose *kart) {
+  struct prop_run runs[PROPS_MAX];
+  const int n = props_runs(props[track].list, props[track].count, kart->x, kart->z, cosf(kart->heading), sinf(kart->heading), runs);
+  bind_mesh(context, props[track].vertex_offset);
+  set_texture(context, kart_texture_unit, props[track].palette.offset, props[track].palette.width, props[track].palette.height);
+  rsxSetVertexProgramParameter(context, kartlit.vertex, kart_mvp_param, view_proj->m);
+  rsxSetVertexProgramParameter(context, kartlit.vertex, kart_model_param, identity->m);
+  for (int i = 0; i < n; i++) rsxDrawVertexArray(context, GCM_TYPE_TRIANGLES, (u32)runs[i].first, (u32)runs[i].count);
+}
+
+/* One kart: its driver's mesh and texture from packs.c, with the kartlit programs (already loaded). */
 static void draw_kart(gcmContextData *context, const struct kart_driver *d, const mat4 *mvp, const mat4 *model) {
-  rsxBindVertexArrayAttrib(context, GCM_VERTEX_ATTRIB_POS, 0, d->vertex_offset, PACK_VERTEX_STRIDE, 3,
-                           GCM_VERTEX_DATA_TYPE_F32, GCM_LOCATION_RSX);
-  rsxBindVertexArrayAttrib(context, GCM_VERTEX_ATTRIB_NORMAL, 0, d->vertex_offset + 12, PACK_VERTEX_STRIDE, 3,
-                           GCM_VERTEX_DATA_TYPE_F32, GCM_LOCATION_RSX);
-  rsxBindVertexArrayAttrib(context, GCM_VERTEX_ATTRIB_TEX0, 0, d->vertex_offset + 24, PACK_VERTEX_STRIDE, 2,
-                           GCM_VERTEX_DATA_TYPE_F32, GCM_LOCATION_RSX);
-  rsxBindVertexArrayAttrib(context, GCM_VERTEX_ATTRIB_COLOR0, 0, d->vertex_offset, PACK_VERTEX_STRIDE, 4,
-                           GCM_VERTEX_DATA_TYPE_F32, GCM_LOCATION_RSX);
+  bind_mesh(context, d->vertex_offset);
   set_texture(context, kart_texture_unit, d->texture.offset, d->texture.width, d->texture.height);
   rsxSetVertexProgramParameter(context, kartlit.vertex, kart_mvp_param, mvp->m);
   rsxSetVertexProgramParameter(context, kartlit.vertex, kart_model_param, model->m);
@@ -548,9 +604,9 @@ static void draw_kart(gcmContextData *context, const struct kart_driver *d, cons
                     GCM_LOCATION_RSX);
 }
 
-/* One frame: clears; per player the flat layers (no depth test, in order) and the karts (depth test); the dividers;
- * the text. The text goes into the buffer of this frame's colour buffer, which the RSX finished reading two frames
- * ago (video_flip waits for the previous flip). */
+/* One frame: clears; per player the flat layers (no depth test, in order), the things beside the road and the karts
+ * (depth test); the dividers; the text. The text goes into the buffer of this frame's colour buffer, which the RSX
+ * finished reading two frames ago (video_flip waits for the previous flip). */
 static void draw_frame(const char *counter, int buffer, int alpha) {
   gcmContextData *context = video_context();
   text_buffer *t = &texts[buffer];
@@ -583,13 +639,14 @@ static void draw_frame(const char *counter, int buffer, int alpha) {
       rsxDrawVertexArray(context, GCM_TYPE_TRIANGLES, (u32)layer->first, (u32)layer->count);
     }
 
-    /* The karts, with depth: each driver's mesh and texture. */
+    /* What stands beside the road and the karts, with depth. */
     rsxSetDepthTestEnable(context, GCM_TRUE);
     rsxSetDepthFunc(context, GCM_LESS);
     rsxSetDepthWriteEnable(context, GCM_TRUE);
     rsxLoadVertexProgram(context, kartlit.vertex, kartlit.vertex_ucode);
     rsxLoadFragmentProgramLocation(context, kartlit.fragment, kartlit.fragment_offset, GCM_LOCATION_RSX);
     rsxSetVertexProgramParameter(context, kartlit.vertex, kart_light_param, light);
+    draw_props(context, &view_proj, &identity, &poses[p]);
     for (int i = 0; i < race.karts_count; i++) {
       const mat4 model = scene_kart_model(poses[i].x, poses[i].z, poses[i].heading);
       const mat4 mvp = mat4_mul(view_proj, model);
