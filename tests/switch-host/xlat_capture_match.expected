@@ -2,6 +2,7 @@ frame 120 hash cea9159e5df50a20
 frame 1600 hash e218e28b1cf0c61a
 frame 2200 hash 2d0367823742dcc4
 frame 4240 hash 5400c9921957a8d1
-frame 4280 hash 2ebbbf75f694f944
-audio 1 frames 3432192 loud 1103219 hash 5379ac61319c7689
-frames 4280
+frame 4500 hash bff04cdcd5e12e28
+audio 1 frames 3629056 loud 1529716 hash 8c871c6018ae673d
+gaps 0
+frames 4500

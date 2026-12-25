@@ -1,15 +1,17 @@
-# Capture the Flag port (ticket 053)
+# Capture the Flag port (tickets 053 and 056)
 
 Brings Capture the Flag (`third_party/capture/`, C, for the Nintendo 64 and PCs) to the PS3 through the translator.
 [docs/capture.md](../../docs/capture.md) explains the game and the port.
 
 | File | What it is |
 |---|---|
-| `main.c` | the SDL2 part, in place of upstream's programs: files, pictures, pads and sound around upstream's rules and scene |
+| `main.c` | the SDL2 part, in place of upstream's programs: files, pictures, pads, sound and music around upstream's rules and scene |
 | `capture.patch` | the changes to upstream's files; its header says what each does and why |
 | `tools/controls.py` | our own drawing of a PS3 controller, for the CONTROLS screen |
 | `PIL/` | a stand-in for Pillow, which the lanes container does not have: only what upstream's tools use |
-| `romfs.sha256` | the hashes of the sheets and sounds that the tools make (below) |
+| `adpcm.h` | the form of the tunes' files, and the code that reads it, shared by `main.c` and `music.c` |
+| `make-music.sh`, `music.c`, `compat/` | make the two tunes on the machine that builds, with libxm (below) |
+| `romfs.sha256` | the hashes of the sheets, sounds and tunes that the tools make (below) |
 | `levels/` | the seven levels and the computer players' routes, made by upstream's tools (below) |
 | `CREDITS.txt` | the credits and licences that go into the package |
 | `Makefile` | builds the game, or the replay test, with devkitA64 and devkitPro's SDL2 portlib |
@@ -25,7 +27,7 @@ The stand-in was never compared with Pillow itself. The pictures it makes were l
 lanes container.
 
 `tests/switch-host/xlat_capture/generate.sh` puts it all together in a build folder: it copies upstream's files, applies the patch,
-makes the sheets and sounds, builds and translates. It sets `PYTHONDONTWRITEBYTECODE`, so that Python leaves no `__pycache__` in
+makes the sheets, sounds and tunes, builds and translates. It sets `PYTHONDONTWRITEBYTECODE`, so that Python leaves no `__pycache__` in
 the repo; set it too when you run a tool by hand.
 
 ## Making the levels again
@@ -40,13 +42,23 @@ mkdir /var/tmp/levels && bash ports/capture/make-levels.sh /var/tmp/levels && di
 The ticket's checks do the same. Do it after any change to `core/`, `tools/ldtk_import.py` or `arena.ldtk`: the game stops with a
 message when a route file does not fit its level.
 
-## The hashes of the sheets and sounds
+## Making the tunes
 
-The tests do not show every stage and player, so the ticket's checks compare all sheets and sounds with `romfs.sha256`. After a change
-that is meant to alter them, look at the pictures and make the list again:
+`make-music.sh <empty folder>` plays the tune once with libxm and writes `menu.adp` and `match.adp`. It has the compiler's options in one
+place: they decide the bytes. `match_bpm` there is the speed of the match's tune, 122 beats a minute; the tune's own is 81. After another
+number make the hashes again (below), and the expected `audio` lines of `xlat_capture`, `xlat_capture_match` and `capture_frames`.
+
+`generate.sh` compares the tunes with `romfs.sha256` and stops when they differ. Another compiler or C library could do that: listen to
+them, then renew the lines. clang on the Mac and GCC 13 in the lanes container make the same bytes. On a Mac without C23's `stdbit.h` the
+compiler needs that header too.
+
+## The hashes of the sheets, sounds and tunes
+
+The tests do not show every stage and player, so the ticket's checks compare all of them with `romfs.sha256`. After a change
+that is meant to alter them, look at the pictures or listen, and make the list again:
 
 ```sh
-cd <out dir of generate.sh>/romfs && find sheets audio -type f | LC_ALL=C sort | xargs sha256sum > <repo>/ports/capture/romfs.sha256
+cd <out dir of generate.sh>/romfs && find audio music sheets -type f | LC_ALL=C sort | xargs sha256sum > <repo>/ports/capture/romfs.sha256
 ```
 
 ## Changing the patch

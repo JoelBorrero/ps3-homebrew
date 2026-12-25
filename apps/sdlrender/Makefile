@@ -102,7 +102,7 @@ CAPTURE_SRC	:=	$(SDLRENDER_REPO)/third_party/capture
 CAPTURE_PORT	:=	$(SDLRENDER_REPO)/ports/capture
 PROGRAM_SRC	:=	$(wildcard $(CAPTURE_SRC)/core/* $(CAPTURE_SRC)/platform/common/* $(CAPTURE_SRC)/tools/*) \
 			$(shell find $(CAPTURE_SRC)/new-assets -type f | sed 's/ /\\ /g') \
-			$(CAPTURE_PORT)/capture.patch $(CAPTURE_PORT)/main.c $(CAPTURE_PORT)/Makefile
+			$(CAPTURE_PORT)/capture.patch $(CAPTURE_PORT)/main.c $(CAPTURE_PORT)/adpcm.h $(CAPTURE_PORT)/Makefile
 else
 PROGRAM_SRC	:=	$(wildcard $(SDLRENDER_REPO)/tests/switch/$(PROGRAM)/source/*) \
 			$(SDLRENDER_REPO)/tests/switch/$(PROGRAM)/Makefile
@@ -145,7 +145,9 @@ PROGRAMFLAGS	:=	-DSDLRENDER_GUEST_C='"$(PROGRAM).c"' -DSDLRENDER_APPID='"$(APPID
 # USRDIR. BUILDDIR is this build folder in both of make's runs.
 ifeq ($(PROGRAM),capture)
 ASSETS		:=	$(CAPTURE_PORT)/CREDITS.txt $(SDLRENDER_REPO)/engine/src/font8x8.c \
-			$(wildcard $(CAPTURE_PORT)/PIL/*.py $(CAPTURE_PORT)/tools/*.py $(CAPTURE_PORT)/levels/*)
+			$(wildcard $(CAPTURE_PORT)/PIL/*.py $(CAPTURE_PORT)/tools/*.py $(CAPTURE_PORT)/levels/*) \
+			$(CAPTURE_PORT)/music.c $(CAPTURE_PORT)/make-music.sh $(CAPTURE_PORT)/compat/stdckdint.h $(CAPTURE_PORT)/romfs.sha256 \
+			$(wildcard $(CAPTURE_SRC)/platform/host/external/libxm/*)
 else
 ASSETS		:=	$(wildcard $(SDLRENDER_REPO)/tests/switch/$(PROGRAM)/assets.py)
 endif

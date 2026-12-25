@@ -1,0 +1,18 @@
+ok   7: 0 to 11, step 7 to 16
+ok   15: 11 to -19, step 16 to 34
+ok   0: -19 to -15, step 34 to 31
+ok   8: -15 to -18, step 31 to 28
+ok   code 7 again and again stops at 32767, step 32767
+ok   code 15 again and again stops at -32768
+ok   code 0 again and again stops at step 7
+the 89 steps: a28e0564
+ok   a file of 6 samples
+its samples: 11 -19 -15 -18 13 42
+ok   the low half of a byte comes first
+ok   after the end it starts again, three times the same
+ok   back to the start from the middle
+ok   a byte is missing: not a tune
+ok   a cut head: not a tune
+ok   no samples: not a tune
+ok   an odd number of samples: not a tune
+ok   another name: not a tune
