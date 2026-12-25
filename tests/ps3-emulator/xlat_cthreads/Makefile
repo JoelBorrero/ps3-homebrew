@@ -7,6 +7,7 @@
 #     tests/translator/libsrc/cthreads.c with -DCTHREADS_SB_REPORT and translates it into the copy's build/gen
 #     (tests/translator/sb-build.sh), and copies everything the program prints to /dev_hdd0/tmp/xlat_cthreads.txt.
 #     The lane never sets it. Never commit the package.
+#     The owner's is made by tools/package.sh, which gives it its version (docs/toolchain.md).
 #---------------------------------------------------------------------------------
 .SUFFIXES:
 #---------------------------------------------------------------------------------
@@ -80,7 +81,10 @@ clean:
 	@echo clean ...
 	@rm -fr $(BUILD) $(OUTPUT).elf $(OUTPUT).self $(OUTPUT).fake.self $(OUTPUT).pkg $(OUTPUT).gnpdrm.pkg
 
-pkg:	$(BUILD) $(OUTPUT).pkg
+# The package is made in the build folder, after the program: only that run of make knows what the program is made from
+# (with make -j, this one could start on the package before the program is there, or keep an old package).
+pkg:	$(BUILD)
+	@$(MAKE) --no-print-directory -C $(BUILD) -f $(CURDIR)/Makefile $(OUTPUT).pkg
 
 #---------------------------------------------------------------------------------
 else

@@ -158,6 +158,8 @@ pyramid) and `--cube-over` (depth cleared between the meshes) are test-only imag
 For the owner. The main session may run checks 1 to 4 on the owner's Mac (RPCS3 with firmware is installed there)
 and show the owner the screenshot. Results go into the ticket's report.
 
+The package is made with `bash tools/package.sh basics3d` ([toolchain.md](toolchain.md), "Packages for the owner").
+
 1. **Picture:** install `basics3d.pkg`, start "3D Basics" from the game list. Expected: the reference image above,
    an orange cube and a blue pyramid in front of its right side, lit from the upper right, on dark blue.
 2. **Screenshot check:** F12, then `python3 tools/basics3d-reference.py check <screenshot.png>`. Report: its last

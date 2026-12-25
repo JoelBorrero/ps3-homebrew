@@ -18,7 +18,8 @@
 # BREAKOUT_PROFILE=1 (ticket 027; exactly 1, any other value or none is the normal build) builds the profiling build:
 # the normal program plus a "breakout: profile ..." TTY line every 120 frames (time in the translated game, in the
 # upload, in draw and flip; docs/assessment.md). Not a dependency of the objects either: make clean
-# between a profiling and a normal build in the same folder. The test build ignores it.
+# between a profiling and a normal build in the same folder. The test build ignores it. Its title is "Switch Breakout
+# Profile", with the same APPID, so installing one package replaces the other.
 #---------------------------------------------------------------------------------
 # Clear the implicit built in rules
 #---------------------------------------------------------------------------------
@@ -69,6 +70,7 @@ endif
 BREAKOUT_PROFILE ?=
 ifeq ($(strip $(BREAKOUT_PROFILE)),1)
 PROFILEFLAGS	:=	-DBREAKOUT_PROFILE
+TITLE		:=	Switch Breakout Profile
 endif
 
 #---------------------------------------------------------------------------------
@@ -169,7 +171,10 @@ run:
 	ps3load $(OUTPUT).self
 
 #---------------------------------------------------------------------------------
-pkg:	$(BUILD) $(OUTPUT).pkg
+# The package is made in the build folder, after the program: only that run of make knows what the program is made from
+# (with make -j, this one could start on the package before the program is there, or keep an old package).
+pkg:	$(BUILD)
+	@$(MAKE) --no-print-directory -C $(BUILD) -f $(CURDIR)/Makefile $(OUTPUT).pkg
 
 #---------------------------------------------------------------------------------
 else

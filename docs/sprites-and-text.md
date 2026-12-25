@@ -159,6 +159,8 @@ cannot read (anything but an 8-bit RGB or RGBA, non-interlaced PNG) prints `spri
 For the owner. The main session may run checks 1 to 5 on the owner's Mac (RPCS3 with firmware is installed there)
 and show the owner the screenshot. Results go into the ticket's report.
 
+The package is made with `bash tools/package.sh sprites` ([toolchain.md](toolchain.md), "Packages for the owner").
+
 1. **Picture in RPCS3 on the Mac:** install `sprites.pkg` and start "Sprites and Text" from the game list.
    Expected: the reference image above: the title, four tiles (one large, one dimmed, one half see-through), every
    printable character in yellow and the digits in light blue, all sharp-edged, on dark blue. Report: matches or

@@ -51,6 +51,9 @@ docker run --rm --platform linux/amd64 -v ps3dev-opt:/opt \
     make -C /var/tmp/breakout pkg    # breakout.pkg and breakout.gnpdrm.pkg ("Switch Breakout", HBKR00026)'
 ```
 
+This package says version 01.00, "not handed over". One for the owner is made with `bash tools/package.sh breakout`
+([toolchain.md](toolchain.md), "Packages for the owner").
+
 The package is named after the folder make runs in. `make` alone gives the SELF; `make clean` removes `build/` and
 every output. Without devkitA64 at `DEVKITPRO` (default `/opt/devkitpro`) the build stops with
 `breakout: no devkitA64 at <path>: mount the devkitpro-opt volume ...`.
@@ -159,9 +162,10 @@ breakout: profile guest avg <us> us over <n> frames, convert avg <us> us and dra
 The line goes to the TTY and, because a real PS3 shows no TTY, is also appended to
 `/dev_usb000/breakout-profile.txt` when a USB stick in the first port takes it (FAT32; nothing happens without
 one). The flag is not a dependency of the objects: `make clean` between a profiling and a normal build in the same
-folder. The test build (`BREAKOUT_TEST_FRAMES`) ignores it. The package has the same title ID as the normal one, so
-installing it replaces "Switch Breakout"; reinstall `breakout.pkg` to go back. How the numbers are read is in
-[assessment.md](assessment.md), "Owner's check on a real PS3".
+folder. The test build (`BREAKOUT_TEST_FRAMES`) ignores it. The package has the title "Switch Breakout Profile" and the same
+title ID as the normal one, so installing it replaces "Switch Breakout". The two share one version counter: for the owner it is
+made with `bash tools/package.sh breakout BREAKOUT_PROFILE=1`. To go back, install a normal package with a higher version.
+How the numbers are read is in [assessment.md](assessment.md), "Owner's check on a real PS3".
 
 ## Frame rate
 

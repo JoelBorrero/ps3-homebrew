@@ -34,8 +34,9 @@ one package replaces the other): it skips the driver select and uses the default
 scans for packs or prints pack lines, plays the committed replay with 4 players instead of reading pads, at exactly 8
 logic ticks a frame and a fixed interpolation of 0, so it never depends on the machine's speed; it simulates the
 audio port as Input and Sound's test build does, prints the race hash at the end and exits. The emulator lane builds
-it from `tests/ps3-emulator/kart_frames/Makefile`. The **rivals test
-build**, `KART_RIVALS_TEST=1` (title "Kart Racer Rivals Test"), is the emulator lane's `kart_rivals_frames`. The **packs test build**, `KART_PACKS_TEST=1` (title "Kart Racer
+it from `tests/ps3-emulator/kart_frames/Makefile`. For the owner, both builds are made with `tools/package.sh` and share one version
+counter ([toolchain.md](toolchain.md), "Packages for the owner"). The **rivals test build**, `KART_RIVALS_TEST=1` (title "Kart Racer
+Rivals Test"), is the emulator lane's `kart_rivals_frames`. The **packs test build**, `KART_PACKS_TEST=1` (title "Kart Racer
 Packs Test"), is the emulator lane's `kart_packs_frames` ([packs.md](packs.md), "Tests"). Run `make clean` before
 building with another value.
 

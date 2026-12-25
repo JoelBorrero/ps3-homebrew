@@ -17,6 +17,9 @@ make -C apps/hello clean    # removes build/ and every output
 
 Build outputs land in `apps/hello/` and are not committed; run `make clean` when you are done.
 
+This package says version 01.00, "not handed over". One for the owner is made with `bash tools/package.sh hello`
+([toolchain.md](toolchain.md), "Packages for the owner").
+
 The **test build** is the same source with `HELLO_TEST_FRAMES=300`, which stops after 300 frames. The emulator
 lane builds it from `tests/ps3-emulator/hello_frames/Makefile`, which includes `apps/hello/Makefile`. A
 `HELLO_TEST_FRAMES` left in your environment also makes a test build: unset it for the real one. `make` does not
@@ -56,8 +59,8 @@ Standard, choose the package, and start "Hello PS3" from the Game column. If `he
 
 ## Checklist
 
-For the owner. The main session sends `hello.self`, `hello.pkg` and `hello.gnpdrm.pkg` in the chat; results go back
-in the chat.
+For the owner. The main session sends `hello.self`, and `hello.pkg` and `hello.gnpdrm.pkg` made with `tools/package.sh`,
+in the chat; results go back in the chat.
 
 1. **RPCS3 on the Mac:** File > Boot (S)ELF / SELF, `hello.self`. Expected: a dark blue screen with a white number
    in the middle that goes up by about 60 a second. Report: shown or not, and whether the digits look like digits.
