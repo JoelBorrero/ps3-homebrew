@@ -4,7 +4,7 @@ round: 1
 ---
 # Implementation report
 
-Nothing is committed. No complete run was made: it follows the code review.
+The complete run passed after the code review and its fixes: see "Lanes run".
 
 ## Done (map to acceptance criteria)
 - [x] **Limits.** Both tracks fit: 65 objects and 7,320 vertices, 74 and 7,296, of 160 and 8,192. A buffer one vertex smaller, a list one object shorter and a longer lap are refused, and nothing is written past an end.
@@ -88,6 +88,20 @@ One test or build at a time in the lanes container, with other work on the machi
 - Normal builds of `apps/kart` and `apps/input`, on the final code: both end with 0, no line with "warning" or "error".
 - `checks.sh`: `ticket_before` in the container on the final code reports nothing, UBSan and ASan included. `ticket_after` was tried with made-up logs only: silent with nine PASS lines, and it reports a missing one.
 
+### Complete run
+`PRIVATE_WORDS=<word list> bash tools/lanes-container.sh --whole 'bash tools/checks.sh 054-kart-scenery'` on `fd69d02`, after the round 1 fixes: passed at the first try, exit 0 after 852 s. No other container was running when it started.
+Slowest jobs: `tests-tools` 829 s, `kart_frames` 229 s, `kart_rivals_frames` 226 s, `kart_packs_frames` 217 s, `package/kart` 193 s. `kart_props_test` took 8 s with its build. The last lines, without the names of the tests that were left out:
+
+```
+slowest: tests-tools 829 s, ps3-emulator/kart_frames 229 s, ps3-emulator/kart_rivals_frames 226 s
+host: 68 passed (67 + 1), 18 by exit code only
+ps3-emulator: 4 passed (15 + 0); left out by PS3_TESTS: 11 tests
+switch-ps3-emulator: NOT RUN, the plan's lanes: line does not name it (13 tests)
+switch-host: NOT RUN, the plan's lanes: line does not name it (15 tests)
+big-endian: NOT RUN, the plan's lanes: line does not name it (46 tests)
+ALL CHECKS PASSED
+```
+
 ## Known gaps / doubts
 - No lane sees the picture. The renderer is mine, not the RSX: thin things may shimmer in another way on a real screen.
 - The frame time was not measured: headless RPCS3 draws nothing. The plan's estimate is that it does not matter.
@@ -139,4 +153,4 @@ Results, in the lanes container:
 - `kart_frames`: 1 passed, 0 failed, 167 s with its build, on a busy machine.
 - Normal build of Kart Racer: ends with 0, no line with "warning" or "error".
 - `ticket_before`: nothing reported, UBSan and ASan included.
-- Not run again: the other tests and the build of Input and Sound. The complete run covers them.
+- The other tests and the build of Input and Sound ran again in the complete run ("Lanes run").
