@@ -13,8 +13,8 @@ REMOVED_TESTS=()
 NO_EXPECTED=()
 CHANGED_EXPECTED=()
 PACKAGES=()
-# All: they compile the runtime.
-PS3_TESTS=()
+# The tests of ps3-emulator that compile translator/runtime. switch-ps3-emulator always runs whole.
+PS3_TESTS=(heap_budget xlat_cthreads xlat_cthreads_lse)
 
 ticket_before() {
   local name

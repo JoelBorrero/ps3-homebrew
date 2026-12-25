@@ -2,7 +2,7 @@
 status: approved
 ticket: 051
 base_sha: 25157edb8435df9b0175a3c6c8675346c099cd4d
-lanes: host, big-endian, switch-host, switch-ps3-emulator
+lanes: host, big-endian, switch-host, ps3-emulator, switch-ps3-emulator
 round: 1
 ---
 # 051: Maths calls and instruction forms
@@ -177,6 +177,8 @@ cleared in a `.2S` and in a `.8B` form; `UMAXP` written lane by lane; `BIT` and 
 - big-endian: `bash tools/big-endian-lane.sh`, 0 failed; new: `xlat_simd4`.
 - switch-host: `HOST_TESTS_DIR=tests/switch-host bash tools/host-lane.sh`, 0 failed; new: `xlat_maths`, about 1 s to run (2,000 inputs a kind).
 - switch-ps3-emulator: `PS3_TESTS_DIR=tests/switch-ps3-emulator bash tools/ps3-emulator-lane.sh`, 0 failed; new: `maths_frames`.
+- ps3-emulator, added by the coordinator before the complete run: `heap_budget`, `xlat_cthreads` and `xlat_cthreads_lse`, which compile
+  `translator/runtime`; 0 failed.
 - `checks.sh`, `ticket_after`: the 100,000-input run on both byte orders, the comparison of generated C with `base_sha`, the cost count, `fpgen`.
 
 ## Checks for the owner

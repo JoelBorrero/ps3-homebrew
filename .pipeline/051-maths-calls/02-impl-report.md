@@ -5,7 +5,7 @@ round: 1
 # Implementation report
 
 All five steps are built, step 3 (direct calls) too. Its only fault was the one the plan expected, and the PC check covers it.
-No complete run was made. The tests not named below did not run on this code.
+The complete run passed; see "Lanes run".
 
 ## Done (map to acceptance criteria)
 - [x] **Maths.** `xlat_maths` prints a hash for each of 43 functions, every one that the plan names among them, and for `strcspn` and
@@ -62,7 +62,26 @@ Of Fjordrally's two ELFs one translates; the other stops at `setvbuf`, a non-goa
 | the four new names get stubs | Starfall's C differs from the base's |
 
 ## Lanes run
-Single tests, in the lanes image with 3 processors, never a whole lane.
+**The complete run**, on `c43ca41` with the two edits below in this folder:
+`PRIVATE_WORDS=<word list> bash tools/lanes-container.sh --whole 'bash tools/checks.sh 051-maths-calls'`. 32 min 55 s, 6 jobs at once, exit code 0. No job failed or met
+its limit. Its last lines:
+
+```
+sqrtf 272, tanhf 1157 PowerPC instructions a call
+slowest: tests-tools 1463 s, switch-ps3-emulator/starfall_frames 639 s, switch-ps3-emulator/maths_frames 471 s
+host: 66 passed (63 + 3), 18 by exit code only
+big-endian: 45 passed (43 + 2), 7 by exit code only
+switch-host: 15 passed (14 + 1)
+ps3-emulator: 3 passed (14 + 0); left out by PS3_TESTS: basics3d_frames hello_frames input_frames kart_frames kart_packs_frames kart_rivals_frames lane_selftest saves_disk split_frames sprites_frames triangle_frames
+switch-ps3-emulator: 13 passed (12 + 1)
+ALL CHECKS PASSED
+```
+
+The coordinator added the `ps3-emulator` lane before this run: `heap_budget`, `xlat_cthreads` and `xlat_cthreads_lse` compile `translator/runtime`. The plan's `lanes:` line
+names the lane now, and `PS3_TESTS` in `checks.sh` those three tests. A first run, without the lane, was stopped after about a minute for this; it
+had no result.
+
+Before it, single tests in the lanes image with 3 processors:
 - host: `bash tools/host-lane.sh` with `xlat_simd`, `xlat_simd2`, `xlat_simd3`, `xlat_simd4`, `xlat_cfbench`, `xlat_cstr`, `nx_libc_test.c`, `files_test.c`,
   `libm_test.c`, `heap_test.c` - 10 passed, 0 failed
 - big-endian: `bash tools/big-endian-lane.sh` with `xlat_simd3`, `xlat_simd4`, `nx_libc_test.c`, `files_test.c`, `libm_test.c` - 5 passed, 0 failed
@@ -75,14 +94,14 @@ Single tests, in the lanes image with 3 processors, never a whole lane.
 ## Times, on a Mac that other containers shared
 - `xlat_maths`: `generate.sh` 8 s, GCC 29 s, the run 0.2 s. For big-endian: GCC 32 s, the run 1.1 s.
 - `maths_frames`: 2 min 24 s for the lane script, nearly all of it the build.
-- `ticket_after`: 5 min 26 s with 3 processors. It starts 6 jobs at once in a complete run (*not timed*).
+- `ticket_after`: 5 min 26 s with 3 processors. A complete run starts 6 jobs at once.
 
 ## Instruction counts
 `job_cost` in `checks.sh`: `env -i qemu-ppc64 -one-insn-per-tb -d exec` on a program built with `powerpc64-linux-gnu-gcc -std=c11 -O2 -mcpu=cell -static`. It takes the
 trace lines between two calls of `rand` around 64 calls, less those of the same loop without the call.
 
 ## Known gaps / doubts
-- The rest of `switch-ps3-emulator`, `host`, `big-endian` and `switch-host`, `tests/tools/run.sh` and the common checks wait for the complete run.
+- 11 tests of `ps3-emulator` did not run: they do not compile the translator's runtime.
 - A real PS3 was not tried, for its bits or its speed.
 - `cos`, `tan`, `tanf`, `sincos`, `ldexp`, `scalbn` stay unsupported, as planned.
 - The note of m1 sees addresses in relocated data and in `ADRP` + `ADD` pairs. One loaded in another way is not named.
