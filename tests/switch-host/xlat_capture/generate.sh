@@ -48,11 +48,12 @@ if cmp -s "$src/core/game.c" "$repo/third_party/capture/core/game.c"; then
 fi
 cp "$port/Makefile" "$src/"
 export PYTHONDONTWRITEBYTECODE=1
+# MAKEFLAGS= below: under a make -j (tools/package.sh) this make would warn about its own -j, and a warning ends the build.
 if test "$name" = replays; then
   program=$repo/tests/switch-host/xlat_capture_replays/program
   cp "$program/replays.c" "$src/"
   python3 "$program/replays.py" "$port/levels" "$src/tests/replays" "$src/core/replays.h"
-  make -C "$src" -j3 CAPTURE_REPLAYS=1 > "$out/make.log" 2>&1 || { cat "$out/make.log" >&2; exit 1; }
+  MAKEFLAGS= make -C "$src" -j3 CAPTURE_REPLAYS=1 > "$out/make.log" 2>&1 || { cat "$out/make.log" >&2; exit 1; }
 else
   cp "$port/main.c" "$src/"
   cp "$port/tools/controls.py" "$src/tools/"
@@ -62,7 +63,7 @@ else
   (cd "$src" && python3 tools/make_audio.py "$out/romfs/audio") > "$out/audio.log" 2>&1 &
   audio=$!
   (cd "$src" && python3 tools/build_sprites.py "$out/romfs") > "$out/sprites.log" 2>&1 || { cat "$out/sprites.log" >&2; exit 1; }
-  make -C "$src" -j3 > "$out/make.log" 2>&1 || { cat "$out/make.log" >&2; exit 1; }
+  MAKEFLAGS= make -C "$src" -j3 > "$out/make.log" 2>&1 || { cat "$out/make.log" >&2; exit 1; }
   wait "$audio" || { cat "$out/audio.log" >&2; exit 1; }
   cp -R "$port/levels" "$out/romfs/levels"
   cp "$port/CREDITS.txt" "$out/romfs/"
