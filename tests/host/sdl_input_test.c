@@ -961,10 +961,18 @@ static void unplugged(guest_cpu *cpu)
   ok &= drain(cpu, "Ca0.2=5000 a0.2=5000 Ca0.2=20000 a0.2=20000 C+0.0 +0.1 +0.22");
   plugged[0] = 0; /* the hook still writes the old values */
   expect(ok && drain(cpu, "Ca0.2=0 a0.2=0 C-0.0 -0.1 -0.22"), "an unplugged pad: the stick at 0 and every release");
-  expect(call(cpu, rt_sdl_SDL_GameControllerGetAttached, c, 0) == 1 && copen(cpu, 7) != 0,
-         "it stays attached, and an unplugged one can be opened");
+  plugged[7] = 0;
+  const uint64_t j = call(cpu, rt_sdl_SDL_GameControllerGetJoystick, c, 0), unplugged7 = copen(cpu, 7);
+  expect(call(cpu, rt_sdl_SDL_GameControllerGetAttached, c, 0) == 0 && call(cpu, rt_sdl_SDL_JoystickGetAttached, j, 0) == 0,
+         "neither it nor its joystick is attached");
+  expect(unplugged7 != 0 && call(cpu, rt_sdl_SDL_GameControllerGetAttached, unplugged7, 0) == 0,
+         "one that was never plugged in can be opened, and is not attached");
   plugged[0] = 1;
+  expect(call(cpu, rt_sdl_SDL_GameControllerGetAttached, c, 0) == 0, "plugged in again: not before the next update");
   expect(drain(cpu, "Ca0.2=20000 a0.2=20000 C+0.0 +0.1 +0.22"), "plugged in again with both held");
+  expect(call(cpu, rt_sdl_SDL_GameControllerGetAttached, c, 0) == 1 && call(cpu, rt_sdl_SDL_JoystickGetAttached, j, 0) == 1 &&
+             call(cpu, rt_sdl_SDL_GameControllerGetAttached, unplugged7, 0) == 0,
+         "after it attached again, and only that one");
 }
 
 /* ---- Stops */

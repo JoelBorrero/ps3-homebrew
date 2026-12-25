@@ -10,7 +10,8 @@
 # made by its assets.py: they go to romfs/ next to the .self and to USRDIR/romfs in the package. What a program saves
 # goes to save/ next to the .self (USRDIR/save once installed): the program makes it when it saves, and make clean leaves it. starfall (040) is a game,
 # third_party/starfall with ports/starfall's patch and Makefile, and has its own folder, apps/starfall, which includes this
-# file (docs/starfall.md).
+# file (docs/starfall.md). So is capture (053), Capture the Flag: third_party/capture with ports/capture, in apps/capture
+# (docs/capture.md). Its files are made by its generate.sh, and go where sdlfiles's do.
 # First runs tests/switch-host/xlat_<name>/generate.sh, which builds tests/switch/<name> with devkitA64 and devkitPro's
 # SDL2 portlib in the build folder and translates it into $(CURDIR)/build/gen/<name>.c: always in the folder make
 # runs in, never next to the sources, and never committed (it carries library data and build paths). Then builds
@@ -21,7 +22,7 @@
 # mounted there, next to ps3dev-opt at /opt) and stops with a message naming the volume when it is missing.
 # SDLRENDER_TEST_FRAMES=<n> (environment or make argument; 120, the frames the program draws) builds the test
 # program: it prints the frame hashes, the sound hashes (sdlaudio) and the "frames <n>" line the switch-host test prints.
-# For starfall it is 780, what its script plays, for sdlcolours 400 and for sdlwindow 90. Those three also print an error line at exit when
+# For starfall it is 780, what its script plays, for capture 889, for sdlcolours 400 and for sdlwindow 90. Those four also print an error line at exit when
 # fewer frames than expected were scaled by the RSX (042).
 # SDLRENDER_KEEP_SHAPE=1 shows a window that is not 16:9 in its own shape with black bars, not stretched (048).
 # None of SDLRENDER_PROGRAM, SDLRENDER_TEST_FRAMES and SDLRENDER_KEEP_SHAPE is a dependency of the objects: run make clean before switching
@@ -81,8 +82,12 @@ else ifeq ($(strip $(SDLRENDER_PROGRAM)),starfall)
 TITLE		:=	Starfall
 APPID		:=	HSTF00040
 SCRIPTFLAGS	:=	-DSDLRENDER_STARFALL
+else ifeq ($(strip $(SDLRENDER_PROGRAM)),capture)
+TITLE		:=	Capture the Flag
+APPID		:=	HCTF00053
+SCRIPTFLAGS	:=	-DSDLRENDER_CAPTURE
 else
-$(error "SDLRENDER_PROGRAM must be sdlrender, sdlview, sdlsurface, sdlinput, sdlaudio, sdlfiles, sdlsave, sdlcolours, sdlwindow or starfall, not '$(SDLRENDER_PROGRAM)'")
+$(error "SDLRENDER_PROGRAM must be sdlrender, sdlview, sdlsurface, sdlinput, sdlaudio, sdlfiles, sdlsave, sdlcolours, sdlwindow, starfall or capture, not '$(SDLRENDER_PROGRAM)'")
 endif
 CONTENTID	:=	UP0001-$(APPID)_00-0000000000000000
 PROGRAM		:=	$(strip $(SDLRENDER_PROGRAM))
@@ -92,6 +97,11 @@ ifeq ($(PROGRAM),starfall)
 STARFALL_SRC	:=	$(SDLRENDER_REPO)/third_party/starfall
 PROGRAM_SRC	:=	$(wildcard $(STARFALL_SRC)/*.c $(STARFALL_SRC)/src/* $(STARFALL_SRC)/include/*) \
 			$(SDLRENDER_REPO)/ports/starfall/starfall.patch $(SDLRENDER_REPO)/ports/starfall/Makefile
+else ifeq ($(PROGRAM),capture)
+CAPTURE_SRC	:=	$(SDLRENDER_REPO)/third_party/capture
+CAPTURE_PORT	:=	$(SDLRENDER_REPO)/ports/capture
+PROGRAM_SRC	:=	$(wildcard $(CAPTURE_SRC)/core/* $(CAPTURE_SRC)/platform/common/* $(CAPTURE_SRC)/tools/*) \
+			$(CAPTURE_PORT)/capture.patch $(CAPTURE_PORT)/main.c $(CAPTURE_PORT)/Makefile
 else
 PROGRAM_SRC	:=	$(wildcard $(SDLRENDER_REPO)/tests/switch/$(PROGRAM)/source/*) \
 			$(SDLRENDER_REPO)/tests/switch/$(PROGRAM)/Makefile
@@ -108,7 +118,7 @@ TARGET		:=	$(notdir $(CURDIR))
 BUILD		:=	build
 # GEN is where generate.sh writes $(PROGRAM).c (and its build of the Switch program): under the folder make runs in.
 # translator/runtime, GEN, apps/breakout/source (frame.h) and, for the test build, tests/switch-host's
-# xlat_sdlrender (frames.h), xlat_sdlinput (input.h), xlat_sdlaudio (audio.h), xlat_starfall, xlat_sdlcolours and xlat_sdlwindow (by
+# xlat_sdlrender (frames.h), xlat_sdlinput (input.h), xlat_sdlaudio (audio.h), xlat_starfall, xlat_capture, xlat_sdlcolours and xlat_sdlwindow (by
 # folder and name: xlat_starfall/script.h and so on) are on the include path only; they are never in SOURCES.
 GEN		:=	$(CURDIR)/$(BUILD)/gen
 SOURCES		:=	$(SDLRENDER_DIR)/source $(SDLRENDER_REPO)/engine/src $(SDLRENDER_REPO)/engine/ps3
@@ -132,7 +142,12 @@ PROGRAMFLAGS	:=	-DSDLRENDER_GUEST_C='"$(PROGRAM).c"' -DSDLRENDER_APPID='"$(APPID
 
 # The program's files: what makes them, or nothing. ppu_rules copies PKGFILES's contents into the package, beside
 # USRDIR. BUILDDIR is this build folder in both of make's runs.
+ifeq ($(PROGRAM),capture)
+ASSETS		:=	$(CAPTURE_PORT)/CREDITS.txt $(SDLRENDER_REPO)/engine/src/font8x8.c \
+			$(wildcard $(CAPTURE_PORT)/PIL/*.py $(CAPTURE_PORT)/tools/*.py $(CAPTURE_PORT)/levels/*)
+else
 ASSETS		:=	$(wildcard $(SDLRENDER_REPO)/tests/switch/$(PROGRAM)/assets.py)
+endif
 ifneq ($(ASSETS),)
 PKGFILES	=	$(BUILDDIR)/pkgfiles
 endif

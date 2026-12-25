@@ -1245,6 +1245,7 @@ typedef struct {
 } sdl_controller;
 
 static rt_sdl_pad sdl_pads[SDL_JOYSTICKS];             /* each pad's last values: 28 buttons and the axes */
+static uint8_t sdl_attached[SDL_JOYSTICKS];            /* whether each pad was plugged in when it was last read */
 static sdl_joystick *sdl_joysticks[SDL_JOYSTICKS];     /* the open ones, oldest first */
 static int sdl_njoysticks;
 static sdl_controller *sdl_controllers[SDL_JOYSTICKS]; /* the open one of each index, or NULL */
@@ -1258,7 +1259,8 @@ static rt_sdl_pad sdl_read_pad(int index)
 {
   static const rt_sdl_pad none;
   rt_sdl_pad p = none;
-  if (!rt_sdl_host_pad(index, &p))
+  sdl_attached[index] = rt_sdl_host_pad(index, &p) != 0;
+  if (!sdl_attached[index])
     return none;
   p.buttons &= 0xffff;
   for (int a = 0; a < SDL_AXES; a++) { /* x (a even): left and right; y: up and down */
@@ -1484,13 +1486,13 @@ void rt_sdl_SDL_JoystickUpdate(guest_cpu *cpu, uint64_t at)
   sdl_update_joysticks("SDL_JoystickUpdate", at);
 }
 
-/* SDL_bool SDL_JoystickGetAttached(SDL_Joystick *joystick): 1 for an open one, 0 for NULL. */
+/* SDL_bool SDL_JoystickGetAttached(SDL_Joystick *joystick): whether the pad of an open one was plugged in when it was
+ * last read, so 0 for one that was pulled out, where SDL's Switch driver always says 1 (053); 0 for NULL. */
 void rt_sdl_SDL_JoystickGetAttached(guest_cpu *cpu, uint64_t at)
 {
   if (!cpu->x[0])
     return;
-  sdl_get_joystick(cpu->x[0], "SDL_JoystickGetAttached", at);
-  cpu->x[0] = 1;
+  cpu->x[0] = sdl_attached[sdl_get_joystick(cpu->x[0], "SDL_JoystickGetAttached", at)->index];
 }
 
 /* SDL_JoystickID SDL_JoystickInstanceID(SDL_Joystick *joystick): its index. */
@@ -1578,13 +1580,12 @@ void rt_sdl_SDL_GameControllerClose(guest_cpu *cpu, uint64_t at)
     sdl_kill_controller(c);
 }
 
-/* SDL_bool SDL_GameControllerGetAttached(SDL_GameController *gamecontroller): 1 for an open one, 0 for NULL. */
+/* SDL_bool SDL_GameControllerGetAttached(SDL_GameController *gamecontroller): as SDL_JoystickGetAttached. */
 void rt_sdl_SDL_GameControllerGetAttached(guest_cpu *cpu, uint64_t at)
 {
   if (!cpu->x[0])
     return;
-  sdl_get_controller(cpu->x[0], "SDL_GameControllerGetAttached", at);
-  cpu->x[0] = 1;
+  cpu->x[0] = sdl_attached[sdl_get_controller(cpu->x[0], "SDL_GameControllerGetAttached", at)->joystick->index];
 }
 
 /* const char *SDL_GameControllerName(SDL_GameController *gamecontroller) */

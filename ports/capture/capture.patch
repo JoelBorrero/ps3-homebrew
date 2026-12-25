@@ -1,0 +1,703 @@
+Changes to upstream Capture the Flag (third_party/capture) for the PS3 port (ticket 053). The tests' generate.sh applies it
+to a copy with git apply -p1; the repo's copy of upstream stays as it is. ports/capture/README.md has the overview.
+
+- core/game.h, core/game.c: the match menu's CPU row becomes TEAMS, which only tells the port to swap places 2 and 3; the
+  pause menu has CREDITS; two masks say who plays (humans) and whose pad is out (gone). The rules do not change: the 33
+  replays still end on upstream's hashes.
+- platform/common/scene.c: TEAMS, CREDITS, who is who over the heads at the start, whose controller is off, and the PS3's
+  button names.
+- tools/build_sprites.py: writes one set of sheets, every second column of them, and no N64 sheets.
+- tools/scenery.py, tools/terrain.py: all backdrops and tiles come from Rocky Roads (CC0), and the night is lighter, so that
+  player 4's dark blue can be seen.
+- tools/font.py: small letters from engine/src/font8x8.c, and the characters ( ) @ in all sizes.
+- tools/make_audio.py: no placeholder music.
+
+diff --git a/core/game.c b/core/game.c
+--- a/core/game.c
++++ b/core/game.c
+@@ -930,6 +930,7 @@ static void pause_menu(Game *g, uint16_t pressed)
+     case MENU_RESUME:   g->paused = PAUSE_NONE; break;
+     case MENU_CONTROLS: g->paused = PAUSE_CONTROLS; break;
+     case MENU_RESTART:  new_match(g); break;
++    case MENU_CREDITS:  g->paused = PAUSE_CREDITS; break;
+     case MENU_QUIT:     game_title(g); break;
+     }
+ }
+@@ -949,8 +950,8 @@ static void setup_menu(Game *g, uint16_t pressed)
+         if (g->stage_count < 2)
+             return;
+         g->stage = (uint8_t)((g->stage + step + g->stage_count) % g->stage_count);
+-    } else if (g->title_sel == SETUP_CPU) {     /* 0 .. player_count - 1: one plays */
+-        g->cpus = (uint8_t)((g->cpus + step + g->player_count) % g->player_count);
++    } else if (g->title_sel == SETUP_TEAMS) {
++        g->swap = true;
+     } else {
+         int choices = MAX_PLAYERS - TEAM_COUNT + 1;
+         game_set_players(g, TEAM_COUNT + (g->player_count - TEAM_COUNT + step + choices) % choices);
+@@ -972,6 +973,7 @@ void game_tick(Game *g, const InputState in[MAX_PLAYERS])
+             any |= pressed[t];
+     }
+     g->sfx = 0;
++    g->swap = false;
+     g->frame++;
+     if (!g->paused)
+         g->anim++;
+@@ -1007,7 +1009,7 @@ void game_tick(Game *g, const InputState in[MAX_PLAYERS])
+         }
+         return;
+     }
+-    if (g->paused == PAUSE_CONTROLS) {  /* controls screen: back to the menu */
++    if (g->paused >= PAUSE_CONTROLS) {  /* controls and credits screens: back to the menu */
+         if (any & (BTN_START | BTN_JUMP | BTN_ATTACK)) {
+             g->paused = PAUSE_MENU;
+             g->sfx |= SFX_BIT(SFX_MENU);
+diff --git a/core/game.h b/core/game.h
+--- a/core/game.h
++++ b/core/game.h
+@@ -144,10 +144,10 @@ typedef struct {
+ #define WATER_OVERHANG 3        /* cells the stream may run on past an edge */
+ 
+ typedef enum : uint8_t { FS_HOME, FS_CARRIED, FS_DROPPED, FS_PLACED } FlagState;
+-enum { MENU_RESUME, MENU_CONTROLS, MENU_RESTART, MENU_QUIT, MENU_COUNT };   /* pause menu items */
+-typedef enum : uint8_t { PAUSE_NONE, PAUSE_MENU, PAUSE_CONTROLS } PauseScreen;
++enum { MENU_RESUME, MENU_CONTROLS, MENU_RESTART, MENU_CREDITS, MENU_QUIT, MENU_COUNT };   /* pause menu items */
++typedef enum : uint8_t { PAUSE_NONE, PAUSE_MENU, PAUSE_CONTROLS, PAUSE_CREDITS } PauseScreen;
+ typedef enum : uint8_t { TITLE_NONE, TITLE_SCREEN, TITLE_SETUP } TitleScreen;   /* TITLE_NONE: play */
+-enum { SETUP_STAGE, SETUP_PLAYERS, SETUP_CPU, SETUP_ROWS };    /* setup screen rows */
++enum { SETUP_STAGE, SETUP_PLAYERS, SETUP_TEAMS, SETUP_ROWS };    /* setup screen rows */
+ 
+ typedef struct {
+     Body body;                  /* position; falls while dropped */
+@@ -212,6 +212,10 @@ typedef struct {
+     PauseScreen paused;
+     uint8_t menu_sel;               /* pause menu cursor, MENU_* */
+     uint8_t title_sel;              /* setup screen row, SETUP_* */
++    /* The port's pads (ports/capture/main.c). It sets both masks before each tick; none is hashed. */
++    uint8_t humans;                 /* the places (bit per player) with a pad; the computer plays the others */
++    uint8_t gone;                   /* the places whose pad was pulled out during the match */
++    bool swap;                      /* TEAMS was changed in this tick: the port swaps places 2 and 3 */
+     uint8_t stage, stage_count;     /* level picked (index in the platform's level list), of how many;
+                                        game_init sets 0 of 1, the platform sets both */
+     uint8_t backdrop;               /* BACKDROP_*: the level's */
+diff --git a/platform/common/scene.c b/platform/common/scene.c
+--- a/platform/common/scene.c
++++ b/platform/common/scene.c
+@@ -459,7 +459,10 @@ enum { FONT_MEDIUM, FONT_LARGE, FONT_SMALL };   /* font_sizes[] in font_glyphs.h
+ #define TINT_WHITE 0xffffff
+ #define TINT_GOLD  0xffd040
+ #define TINT_DIM   0xa8b0c8
+-#define TINT_B     0x60d880     /* the B button's color (CONTROLS screen) */
++/* The buttons' colors (CONTROLS screen). */
++#define TINT_CROSS  0x8cb4ff
++#define TINT_CIRCLE 0xff7878
++#define TINT_SQUARE 0xffa0d8
+ static const uint32_t TEAM_TINT[TEAM_COUNT] = {0xff5a5a, 0x60a8ff};
+ 
+ /* Height of a line of text, sim px (fill and outline; the shadow hangs below). */
+@@ -547,15 +550,15 @@ static void dim(const DrawApi *d)
+ 
+ /* Title screen row: a small label right-aligned to x, the value from
+  * x + 16; the selected row is gold, with arrows that nudge outward if the
+- * value can change (choices > 1). */
++ * value can change (choices > 1). The caller draws the value's last `more` px. */
+ static void title_row(const Game *g, const DrawApi *d, int x, int y, const char *label,
+-                      const char *value, int sel, int choices)
++                      const char *value, int more, int sel, int choices)
+ {
+     int sw = font_width(label, FONT_SMALL), mh = font_h(FONT_MEDIUM);
+     font_text(g, d, x - sw, y + (mh - font_h(FONT_SMALL)) / 2, label, FONT_SMALL,
+               sel ? TINT_WHITE : TINT_DIM, 0);
+     int i = font_index('>'), cols = font_sizes[FONT_MEDIUM].cols, aw = font_advance(i, FONT_MEDIUM);
+-    int vx = x + 16 + aw + 8, vw = font_width(value, FONT_MEDIUM);
++    int vx = x + 16 + aw + 8, vw = font_width(value, FONT_MEDIUM) + more;
+     font_text(g, d, vx, y, value, FONT_MEDIUM, sel ? TINT_GOLD : TINT_DIM, 0);
+     if (!sel || choices < 2)
+         return;
+@@ -567,6 +570,21 @@ static void title_row(const Game *g, const DrawApi *d, int x, int y, const char
+                      side ? 0 : FLIP_X, TINT_GOLD);
+ }
+ 
++/* "CIRCLE BACK" in the top right corner. */
++static void draw_back(const Game *g, const DrawApi *d)
++{
++    int x = VIEW_W - SAFE_X - font_width("CIRCLE BACK", FONT_SMALL);
++    font_text(g, d, x, 10, "CIRCLE", FONT_SMALL, TINT_CIRCLE, 0);
++    font_text(g, d, x + font_width("CIRCLE", FONT_SMALL), 10, " BACK", FONT_SMALL, TINT_WHITE, 0);
++}
++
++/* What player i is called: "P1" to "P4", or "CPU" when the computer plays it. */
++static const char *player_name(const Game *g, int i)
++{
++    static const char *const names[MAX_PLAYERS] = {"P1", "P2", "P3", "P4"};
++    return g->humans & (1u << i) ? names[i] : "CPU";
++}
++
+ static void draw_title(const Game *g, const DrawApi *d)
+ {
+     dim(d);
+@@ -583,19 +601,30 @@ static void draw_title(const Game *g, const DrawApi *d)
+         font_center(g, d, 170, "PRESS START", FONT_MEDIUM, TINT_WHITE, 0);
+ }
+ 
+-/* Setup screen: STAGE, PLAYERS and CPU rows. */
++/* The TEAMS row's value, who is red VS who is blue, from x. Returns its width. */
++static int draw_teams(const Game *g, const DrawApi *d, int x, int y)
++{
++    int x0 = x;
++    for (int t = 0; t < TEAM_COUNT; t++) {
++        for (int i = t; i < g->player_count; i += TEAM_COUNT) {
++            font_text(g, d, x, y, player_name(g, i), FONT_SMALL, TEAM_TINT[t], 0);
++            x += font_width(player_name(g, i), FONT_SMALL) + 12;
++        }
++        if (t == 0) {
++            font_text(g, d, x + 4, y, "VS", FONT_SMALL, TINT_DIM, 0);
++            x += font_width("VS", FONT_SMALL) + 20;
++        }
++    }
++    return x - 12 - x0;
++}
++
++/* Setup screen: STAGE, PLAYERS and TEAMS rows. */
+ static void draw_setup(const Game *g, const DrawApi *d)
+ {
+     static const char *const players[] = {"1 VS 1", "2 VS 1", "2 VS 2"};
+-    char cpu[16] = "NONE";          /* the CPU players: "P3 P4" */
+-    for (int i = g->player_count - g->cpus, k = 0; g->cpus && i < g->player_count; i++)
+-        k += snprintf(cpu + k, sizeof cpu - (size_t)k, "%sP%d", k ? " " : "", i + 1);
+     dim(d);
+     font_center(g, d, 40, "MATCH", FONT_LARGE, TINT_GOLD, 0);
+-    int bw = font_width("B BACK", FONT_SMALL);
+-    font_text(g, d, VIEW_W - SAFE_X - bw, 10, "B", FONT_SMALL, TINT_B, 0);
+-    font_text(g, d, VIEW_W - SAFE_X - bw + font_width("B", FONT_SMALL), 10, " BACK", FONT_SMALL,
+-              TINT_WHITE, 0);
++    draw_back(g, d);
+     /* Stage: the level's name up to its extension, upper case. */
+     char stage[24];
+     const char *n = g->lv.name ? g->lv.name : "ARENA";
+@@ -603,19 +632,31 @@ static void draw_setup(const Game *g, const DrawApi *d)
+     for (; n[k] && n[k] != '.' && k < (int)sizeof stage - 1; k++)
+         stage[k] = (char)(n[k] >= 'a' && n[k] <= 'z' ? n[k] - 'a' + 'A' : n[k]);
+     stage[k] = 0;
+-    title_row(g, d, 250, 96, "STAGE", stage, g->title_sel == SETUP_STAGE, g->stage_count);
+-    title_row(g, d, 250, 120, "PLAYERS", players[g->player_count - TEAM_COUNT],
++    title_row(g, d, 250, 96, "STAGE", stage, 0, g->title_sel == SETUP_STAGE, g->stage_count);
++    title_row(g, d, 250, 120, "PLAYERS", players[g->player_count - TEAM_COUNT], 0,
+               g->title_sel == SETUP_PLAYERS, MAX_PLAYERS - TEAM_COUNT + 1);
+-    title_row(g, d, 250, 144, "CPU", cpu, g->title_sel == SETUP_CPU, g->player_count);
++    int w = draw_teams(g, d, 306, 144 + (font_h(FONT_MEDIUM) - font_h(FONT_SMALL)) / 2);
++    title_row(g, d, 250, 144, "TEAMS", "", w, g->title_sel == SETUP_TEAMS,
++              g->humans & (g->humans - 1) ? 2 : 1);
+     if ((g->frame / 30) & 1 || g->frame < 30)
+         font_center(g, d, 184, "PRESS START", FONT_MEDIUM, TINT_WHITE, 0);
+ }
+ 
+ static void draw_pause(const Game *g, const DrawApi *d)
+ {
+-    static const char *const items[MENU_COUNT] = {"RESUME", "CONTROLS", "RESTART", "QUIT TO TITLE"};
++    static const char *const items[MENU_COUNT] = {"RESUME", "CONTROLS", "RESTART", "CREDITS",
++                                                    "QUIT TO TITLE"};
+     dim(d);
+-    font_center(g, d, 44, "PAUSED", FONT_LARGE, TINT_GOLD, 0);
++    font_center(g, d, 40, "PAUSED", FONT_LARGE, TINT_GOLD, 0);
++    if (g->gone) {                  /* "P2 P4: CONTROLLER OFF" */
++        char off[40];
++        int k = 0;
++        for (int i = 0; i < g->player_count; i++)
++            if (g->gone & (1u << i))
++                k += snprintf(off + k, sizeof off - (size_t)k, "%sP%d", k ? " " : "", i + 1);
++        snprintf(off + k, sizeof off - (size_t)k, ": CONTROLLER OFF");
++        font_center(g, d, 78, off, FONT_SMALL, 0xff9a60, 0);
++    }
+     /* Items left-aligned in a centered column; the cursor nudges right and
+      * back on the selected one. */
+     int w = 0;
+@@ -626,7 +667,7 @@ static void draw_pause(const Game *g, const DrawApi *d)
+     }
+     int x = (VIEW_W - w) / 2, cursor_w = font_width("> ", FONT_MEDIUM);
+     for (int i = 0; i < MENU_COUNT; i++) {
+-        int y = 100 + i * (font_h(FONT_MEDIUM) + 8);
++        int y = 96 + i * (font_h(FONT_MEDIUM) + 4);
+         bool sel = i == g->menu_sel;
+         if (sel)
+             font_text(g, d, x - cursor_w + ((g->frame >> 3) & 1) * 4, y, ">", FONT_MEDIUM,
+@@ -635,7 +676,7 @@ static void draw_pause(const Game *g, const DrawApi *d)
+     }
+ }
+ 
+-/* CONTROLS screen: the N64 controller (tools/controls.py) with leader lines
++/* CONTROLS screen: the controller (tools/controls.py) with leader lines
+  * from its parts to two-line labels (part, action), and tips below, over
+  * the dimmed game (scene_draw). */
+ #define PAD_X 204               /* picture's top-left, sim px */
+@@ -644,7 +685,6 @@ static void draw_pause(const Game *g, const DrawApi *d)
+ #define PAD_PIC_H 108
+ #define LABEL_GAP 16            /* picture edge to labels */
+ #define TINT_PART 0xd0d4e0
+-#define TINT_A 0x6c9cff
+ 
+ typedef struct {
+     int8_t ax, ay, r;           /* part center and radius, art px (tools/controls.py) */
+@@ -655,13 +695,13 @@ typedef struct {
+ } Callout;
+ 
+ static const Callout callouts[] = {
+-    {58, 41, 5, 0, 40, 0xff6060, "START", "PAUSE"},
+-    {23, 36, 10, 0, 82, TINT_PART, "D-PAD", "MOVE"},
+-    {58, 65, 9, 0, 114, TINT_PART, "STICK", "MOVE"},
+-    {58, 88, 4, 0, 144, TINT_PART, "Z", "DASH"},
+-    {104, 10, 3, 1, 56, TINT_PART, "R", "DASH"},
+-    {78, 37, 4, 1, 88, TINT_B, "B", "ATTACK"},
+-    {85, 46, 4, 1, 120, TINT_A, "A", "JUMP"},
++    {66, 33, 2, 0, 44, TINT_PART, "START", "PAUSE"},
++    {23, 38, 10, 0, 84, TINT_PART, "D-PAD", "MOVE"},
++    {41, 58, 9, 0, 122, TINT_PART, "LEFT STICK", "MOVE"},
++    {93, 11, 5, 1, 48, TINT_PART, "R1", "DASH"},
++    {102, 38, 4, 1, 78, TINT_CIRCLE, "CIRCLE", "DASH"},
++    {93, 47, 4, 1, 108, TINT_CROSS, "CROSS", "JUMP"},
++    {84, 38, 4, 1, 138, TINT_SQUARE, "SQUARE", "ATTACK"},
+ };
+ 
+ /* A light line with a dark edge, horizontal or vertical, between two points. */
+@@ -681,18 +721,15 @@ static void leader(const DrawApi *d, int x0, int y0, int x1, int y1)
+ void scene_draw_controls(const Game *g, const DrawApi *d)
+ {
+     static const char *const tips[] = {
+-        "A IN THE AIR: DOUBLE JUMP",
+-        "A AGAINST A WALL: WALL JUMP",
+-        "DOWN + A: DROP THROUGH A PLATFORM",
+-        "UP OR DOWN + B: AIM THE ATTACK",
++        "CROSS IN THE AIR: DOUBLE JUMP",
++        "CROSS AGAINST A WALL: WALL JUMP",
++        "DOWN + CROSS: DROP THROUGH A PLATFORM",
++        "UP OR DOWN + SQUARE: AIM THE ATTACK",
+         "CARRYING A FLAG: NO DASH OR ATTACK",
+     };
+     int th = font_h(FONT_SMALL);
+-    font_center(g, d, 6, "CONTROLS", FONT_MEDIUM, TINT_GOLD, 0);
+-    int bw = font_width("B BACK", FONT_SMALL);      /* any of A, B, Start goes back */
+-    font_text(g, d, VIEW_W - SAFE_X - bw, 10, "B", FONT_SMALL, TINT_B, 0);
+-    font_text(g, d, VIEW_W - SAFE_X - bw + font_width("B", FONT_SMALL), 10, " BACK", FONT_SMALL,
+-              TINT_WHITE, 0);
++    font_text(g, d, SAFE_X, 6, "CONTROLS", FONT_MEDIUM, TINT_GOLD, 0);
++    draw_back(g, d);
+     for (unsigned i = 0; i < sizeof callouts / sizeof callouts[0]; i++) {
+         const Callout *c = &callouts[i];
+         int px = PAD_X + c->ax * 2, py = PAD_Y + c->ay, y = c->y;
+@@ -717,6 +754,39 @@ void scene_draw_controls(const Game *g, const DrawApi *d)
+         font_center(g, d, 162 + (int)i * 13, tips[i], FONT_SMALL, TINT_DIM, 0);
+ }
+ 
++/* CREDITS screen, over the dimmed game. The words for the Dino pictures are what their licence asks for. */
++static void draw_credits(const Game *g, const DrawApi *d)
++{
++    static const struct { uint8_t y; uint32_t tint; const char *s; } lines[] = {
++        {42, TINT_WHITE, "CAPTURE THE FLAG BY GMCNAUGHT"},
++        {54, TINT_DIM, "MIT LICENSE"},
++        {66, TINT_DIM, "GITHUB.COM/GMCNAUGHT"},
++        {90, TINT_WHITE, "DINO CHARACTERS BY ARKS"},
++        {102, TINT_WHITE, "(@ARKSDIGITAL), CC BY 4.0, CHANGED"},
++        {114, TINT_DIM, "ARKS.ITCH.IO/DINO-CHARACTERS"},
++        {126, TINT_DIM, "CREATIVECOMMONS.ORG/LICENSES/BY/4.0"},
++        {150, TINT_WHITE, "ROCKY ROADS BY ESSSSAM, CC0"},
++        {162, TINT_DIM, "ESSSSAM.ITCH.IO/ROCKY-ROADS"},
++        {186, TINT_WHITE, "PS3 PORT BY PS3-HOMEBREW"},
++    };
++    font_text(g, d, SAFE_X, 6, "CREDITS", FONT_MEDIUM, TINT_GOLD, 0);
++    draw_back(g, d);
++    for (unsigned i = 0; i < sizeof lines / sizeof lines[0]; i++)
++        font_center(g, d, lines[i].y, lines[i].s, FONT_SMALL, lines[i].tint, 0);
++}
++
++/* Who is who, over the heads until GO! is gone; player 3 and 4 a line higher, as they stand close to 1 and 2. */
++static void draw_names(const Game *g, const DrawApi *d)
++{
++    for (int i = 0; i < g->player_count; i++) {
++        const Body *b = &g->players[i].body;
++        const char *s = player_name(g, i);
++        font_text(g, d, b->x + b->w / 2 - font_width(s, FONT_SMALL) / 2,
++                  b->y + b->h - PLAYER_SPRITE_FOOT - (i < TEAM_COUNT ? 10 : 21), s, FONT_SMALL,
++                  g->humans & (1u << i) ? TINT_WHITE : TINT_DIM, 0);
++    }
++}
++
+ /* Round countdown over the arena: 3, 2, 1, then GO! into play. */
+ static void draw_countdown(const Game *g, const DrawApi *d)
+ {
+@@ -821,7 +891,8 @@ void scene_draw(const Game *g, const DrawApi *d, bool debug)
+         draw_setup(g, d);
+         return;
+     }
+-    draw_hud(g, d);
++    if (g->paused < PAUSE_CONTROLS)     /* CIRCLE BACK stands there */
++        draw_hud(g, d);
+     if (g->winner)
+         draw_winner(g, d);
+     else if (g->paused == PAUSE_CONTROLS) {
+@@ -831,8 +902,14 @@ void scene_draw(const Game *g, const DrawApi *d, bool debug)
+         else
+             scene_draw_controls(g, d);
+     }
++    else if (g->paused == PAUSE_CREDITS) {
++        dim(d);
++        draw_credits(g, d);
++    }
+     else if (g->paused)
+         draw_pause(g, d);
+-    else if (g->countdown)
++    else if (g->countdown) {
++        draw_names(g, d);
+         draw_countdown(g, d);
++    }
+ }
+diff --git a/tools/build_sprites.py b/tools/build_sprites.py
+--- a/tools/build_sprites.py
++++ b/tools/build_sprites.py
+@@ -1,12 +1,11 @@
+ #!/usr/bin/env python3
+-"""Build every sprite sheet for both platforms.
++"""Build every sprite sheet (for the PS3 port: one set, at half the width).
+ 
+ usage: build_sprites.py <assets_dir>
+ 
+-Writes <assets_dir>/n64/<name>.png (mksprite input; the sky sheets paletted,
+-for CI8) and
+-<assets_dir>/host/<name>.rgba (raw RGBA: "RGBA", u16 w, u16 h big-endian,
+-then w*h*4 bytes) for each sheet in platform/common/scene.c's
++Writes <assets_dir>/sheets/<name>.rgba (raw RGBA: "RGBA", u16 w, u16 h
++big-endian, then w*h*4 bytes; every second column of the sheet, which is
++what the port's 320 px wide picture shows) for each sheet in platform/common/scene.c's
+ scene_sheet_name: the tiles once per tileset, the sky and scenery ones
+ once per backdrop. Sources are the square-pixel art packs in new-assets/;
+ every sheet is stretched 2x horizontally (nearest), because the game runs
+@@ -15,8 +14,7 @@ Layouts below are in art px (before the stretch):
+ 
+   tiles_<tileset>  terrain (tools/terrain.py), already at sim resolution:
+             16x8 sim px cells, 16 columns; corners, edges and fill built
+-            from assets/src/tilesets/arena.png (Tiny Adventure Forest) or a
+-            Rocky Roads tileset; also writes platform/common/tilesets.h
++            from a Rocky Roads tileset; also writes platform/common/tilesets.h
+   p1        Dino Characters "mort" (red), 24x24 frames, one row per animation
+             in core/player.h order (DINO_ANIMS): idle, run, jump, climb,
+             death, hurt, attack, then dash (tools/effects.py: a run frame
+@@ -41,7 +39,7 @@ Layouts below are in art px (before the stretch):
+             frames of 24x16
+   belt      conveyor belts (tools/effects.py): 8x8 cells; rows moving right,
+             moving left, roller ends
+-  controls  N64 controller picture for the CONTROLS screen (tools/controls.py),
++  controls  picture of a PS3 controller for the CONTROLS screen (tools/controls.py),
+             already at sim resolution (232x108, not stretched)
+   platform  Rocky Roads cloud platforms halved (nearest), for one-way moving
+             platforms 2, 3 and 4 cells wide: one 34x10 slot each, the cloud
+@@ -241,16 +239,15 @@ def clouds():
+     return out
+ 
+ 
+-def paletted(im):
+-    """Opaque im as a paletted image of its colors cut to 5 bits a channel
+-    (what RGBA16 keeps), for a CI8 sheet: mksprite keeps a PNG's palette."""
+-    rgb = im.convert("RGB").point(lambda c: c & 0xF8)
+-    colors = sorted({c for _, c in rgb.getcolors(1 << 24)})
+-    if len(colors) > 256:
+-        raise SystemExit(f"{len(colors)} colors: more than CI8 holds")
+-    index = {c: i for i, c in enumerate(colors)}
+-    out = Image.frombytes("P", im.size, bytes(index[c] for c in rgb.getdata()))
+-    out.putpalette([v for c in colors for v in c])
++def halved(im):
++    """The even columns of im."""
++    d = im.tobytes()
++    out = Image.new("RGBA", (im.width // 2, im.height))
++    px = out.load()
++    for y in range(out.height):
++        for x in range(out.width):
++            i = (y * im.width + 2 * x) * 4
++            px[x, y] = tuple(d[i:i + 4])
+     return out
+ 
+ 
+@@ -258,16 +255,15 @@ def main():
+     if len(sys.argv) != 2:
+         sys.exit(__doc__)
+     out = sys.argv[1]
+-    os.makedirs(os.path.join(out, "n64"), exist_ok=True)
+-    os.makedirs(os.path.join(out, "host"), exist_ok=True)
++    os.makedirs(os.path.join(out, "sheets"), exist_ok=True)
+     native = scenery.sheets() + [("controls", controls.pad())]     # already at sim resolution
+     native += [("tiles_" + n, terrain.sheet(n)) for n in terrain.TILESETS]
+     for name, im in [(n, im.resize((im.width * 2, im.height), Image.NEAREST))
+                      for n, im in sheets()] + native:
+         if im.width > 1024:
+             raise SystemExit(f"{name}: {im.width} px wide, RDP textures are at most 1024")
+-        (paletted(im) if name.startswith("sky_") else im).save(os.path.join(out, "n64", name + ".png"))
+-        with open(os.path.join(out, "host", name + ".rgba"), "wb") as f:
++        im = halved(im)
++        with open(os.path.join(out, "sheets", name + ".rgba"), "wb") as f:
+             f.write(b"RGBA" + struct.pack(">HH", im.width, im.height) + im.tobytes())
+         print(f"{name}: {im.width}x{im.height}")
+     for name, text in [("font_glyphs.h", font.header()), ("backdrops.h", scenery.header()),
+diff --git a/tools/font.py b/tools/font.py
+--- a/tools/font.py
++++ b/tools/font.py
+@@ -2,9 +2,8 @@
+ 
+ Glyphs are drawn here at 9 art px tall with 2 px strokes, then smoothed
+ up 2x (Scale2x) and 3x (Scale3x), so diagonals and corners come out
+-rounded. The small size (labels on the CONTROLS screen) is Roundabout by
+-FeatureKeep (CC0, from libdragon's font gallery example) at its native
+-12 px, assets/src/fonts/roundabout.ttf. Each glyph gets a grey gradient
++rounded. The small size (labels) is the port's own 8x8 font, a C table in
++the file that the environment variable FONT8X8 names. Each glyph gets a grey gradient
+ fill (white top, darker bottom), a 1 px dark outline and a drop shadow; the
+ renderer tints the fill per use (platform/common/scene.c font_text), so one
+ sheet serves every color.
+@@ -14,17 +13,15 @@ wide like every sheet) and header() the C metrics scene.c reads, written
+ to platform/common/font_glyphs.h.
+ """
+ import os
++import re
+ 
+-from PIL import Image, ImageDraw, ImageFont
++from PIL import Image
+ 
+ GLYPH_H = 9
+-# Per size: scale of the drawn glyphs (0 = Roundabout), glyphs per sheet
++# Per size: scale of the drawn glyphs (0 = the 8x8 font), glyphs per sheet
+ # row (sheet <= 1024 sim px wide). FONT_MEDIUM (menu items, hints),
+ # FONT_LARGE (headlines), FONT_SMALL (labels).
+ SIZES = ((2, 16), (3, 12), (0, 24))
+-SMALL_TTF = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+-                         "assets", "src", "fonts", "roundabout.ttf")
+-SMALL_PX = 12
+ OUTLINE = (20, 16, 36, 255)
+ SHADOW = (0, 0, 0, 255)
+ 
+@@ -32,6 +29,10 @@ GLYPHS = {
+     " ": ["...", "...", "...", "...", "...", "...", "...", "...", "..."],
+     "!": ["##", "##", "##", "##", "##", "##", "..", "##", "##"],
+     "'": ["##", "##", "##", "..", "..", "..", "..", "..", ".."],
++    "(": ["..##", ".##.", "##..", "##..", "##..", "##..", "##..", ".##.", "..##"],
++    ")": ["##..", ".##.", "..##", "..##", "..##", "..##", "..##", ".##.", "##.."],
++    "@": ["..####..", ".##..##.", "##....##", "##.#####", "##.##.##", "##.#####", "##......",
++          ".##...##", "..#####."],
+     "+": ["......", "..##..", "..##..", "######", "######", "..##..", "..##..", "......",
+           "......"],
+     ",": ["...", "...", "...", "...", "...", "...", ".##", ".##", "##."],
+@@ -167,24 +168,15 @@ def scale3x(src):
+ 
+ 
+ def small_glyphs():
+-    """Roundabout glyphs as bitmaps cropped to their ink, sharing a cap line
+-    (row 0) and a height that fits the comma's tail."""
+-    f = ImageFont.truetype(SMALL_TTF, SMALL_PX)
+-    top = f.getbbox("A")[1]
+-    bottom = max(f.getbbox(c)[3] for c in CHARS if c != " ")
++    """The 8x8 font's glyphs, cropped to their columns with ink; row 0 is the cap line, the last the comma's tail.
++    A line of the table is "  {0x00, ...}," with 8 rows, the left column in the top bit, from the space on."""
++    with open(os.environ["FONT8X8"]) as f:
++        rows = re.findall(r"^  \{((?:0x[0-9a-f]{2}(?:, )?){8})\}", f.read(), re.M)
+     out = {}
+     for c in CHARS:
+-        adv = round(f.getlength(c))
+-        im = Image.new("1", (adv + 4, bottom - top))
+-        d = ImageDraw.Draw(im)
+-        d.fontmode = "1"
+-        d.text((0, -top), c, font=f, fill=1)
+-        box = im.getbbox()
+-        if box is None:     # space: its advance, blank
+-            out[c] = [[False] * max(adv - 2, 1) for _ in range(im.height)]
+-            continue
+-        px = im.load()
+-        out[c] = [[bool(px[x, y]) for x in range(box[0], box[2])] for y in range(im.height)]
++        g = [int(v, 16) for v in rows[ord(c) - 32].split(", ")]
++        cols = [x for x in range(8) if any(r >> (7 - x) & 1 for r in g)] or [0, 1]
++        out[c] = [[bool(r >> (7 - x) & 1) for x in range(cols[0], cols[-1] + 1)] for r in g]
+     return out
+ 
+ 
+diff --git a/tools/make_audio.py b/tools/make_audio.py
+--- a/tools/make_audio.py
++++ b/tools/make_audio.py
+@@ -151,10 +151,7 @@ def main():
+     os.makedirs(out, exist_ok=True)
+     for name, fn in SFX.items():
+         write(os.path.join(out, name + ".wav"), fn())
+-    # Am F C G (semitones above A)
+-    write(os.path.join(out, "music_forest.wav"), song(120, 8, [0, 8, 3, 10], forest_lead))
+-    write(os.path.join(out, "music_cave.wav"), song(90, 8, [0, 0, 5, 3], cave_lead, hats=False, bass_oct=24))
+-    print(f"wrote {len(SFX) + 2} sounds to {out}")
++    print(f"wrote {len(SFX)} sounds to {out}")
+ 
+ 
+ if __name__ == "__main__":
+diff --git a/tools/scenery.py b/tools/scenery.py
+--- a/tools/scenery.py
++++ b/tools/scenery.py
+@@ -22,10 +22,9 @@ the screen) and bottom-aligned; the sky's top color fills above. The
+ pack's sky layers tile horizontally, and are scaled with wrapped edges so
+ the 640 px sheets still do. Cloud layers (sky layers after the first) get
+ domed tops where a cloud runs off the canvas top (round_tops: the desert
+-tower is cut flat there, which showed at sim y 72). Without the pack, every backdrop falls back to
+-The Pixel Nook mountains and the Rocky Roads clouds and trees (art px,
+-stretched 2x like every other sheet), its sky made tileable by mirroring
+-its left half.
++tower is cut flat there, which showed at sim y 72). Without the pack (here
++always), every backdrop is made of the Rocky Roads backgrounds and clouds
++and plain colors (art px, stretched 2x like every other sheet).
+ """
+ import os
+ 
+@@ -33,8 +32,7 @@ from PIL import Image
+ 
+ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ PACK = os.path.join(ROOT, "new-assets", "more-parallax", "parallax")
+-MOUNTAINS = os.path.join(ROOT, "new-assets", "parallax-backgrounds", "Free", "Mountain",
+-                         "2.Mountains.png")
++ROCKY = os.path.join(ROOT, "new-assets", "RockyRoads", "Rocky Roads")
+ ROCKY_BG = os.path.join(ROOT, "new-assets", "RockyRoads", "Rocky Roads", "Backgrounds")
+ 
+ VIEW_W, VIEW_H = 640, 240
+@@ -152,22 +150,65 @@ def pack_backdrop(folder, sky_names, scenery_names):
+     return sky, scenery
+ 
+ 
+-def fallback():
+-    """The shareable backdrop, in art px (320 wide), stretched 2x."""
+-    sky = Image.new("RGBA", (SKY_W // 2, VIEW_H), (166, 218, 242, 255))
+-    for i, c in enumerate([(95, 182, 232), (116, 194, 236), (140, 206, 239)]):
+-        sky.paste(c + (255,), (0, i * 16, SKY_W // 2, i * 16 + 16))
+-    clouds = load(os.path.join(ROCKY_BG, "clouds.png"))
+-    clouds = clouds.resize((SKY_W // 2, clouds.height), Image.NEAREST)  # 256 -> 320 art px
+-    sky.alpha_composite(clouds, (0, -10))
+-    sky.paste(sky.crop((0, 0, SKY_W // 4, VIEW_H)).transpose(Image.FLIP_LEFT_RIGHT), (SKY_W // 4, 0))
++def bg(name):
++    """A Rocky Roads background, repeated over the 320 art px."""
++    im = load(os.path.join(ROCKY_BG, name + ".png"))
++    out = Image.new("RGBA", (SKY_W // 2, VIEW_H))
++    for x in range(0, SKY_W // 2, im.width):
++        out.paste(im, (x, 0))
++    return out
++
++
++def fill_below(im, y, rows):
++    """The layer's last row again, down to the bottom."""
++    last = im.crop((0, rows - 1, im.width, rows))
++    for r in range(rows, VIEW_H - y):
++        im.paste(last, (0, r))
++    return im
++
++
++# The sky's bands, top to bottom, 26 rows each and the last to the bottom.
++SKIES = {"forest": ((95, 182, 232), (116, 194, 236), (140, 206, 239), (166, 218, 242)),
++         "sky": ((74, 150, 214), (95, 170, 226), (116, 194, 236), (150, 212, 242)),
++         "moon": ((66, 62, 118), (78, 72, 134), (92, 84, 150), (108, 98, 166))}
++# Clouds of Objects/cloud_platforms.png: where they are in the sky, and their boxes there.
++CLOUDS = ((20, 22, (15, 158, 66, 18)), (128, 44, (111, 111, 50, 14)), (222, 14, (15, 158, 66, 18)),
++          (268, 58, (111, 63, 34, 13)))
++# Rocky Roads layers in front of the sky, back to front, and the row each starts at.
++LAYERS = {"forest": (("mountains_a", 70), ("trees", 118)), "desert": (("mountains_b", 100),),
++          "sky": (("mountains_a", 86), ("clouds", 120)), "moon": (("mountains_b", 74),)}
++NIGHT_HILLS = (84, 76, 138)     # mountains_b's one color, at night
++
++
++def fallback(name):
++    """A backdrop from the Rocky Roads pictures, in art px (320 wide), stretched 2x."""
++    sky = Image.new("RGBA", (SKY_W // 2, VIEW_H))
++    if name == "desert":
++        d = load(os.path.join(ROCKY_BG, "desert_a.png"))
++        for x in range(0, SKY_W // 2, d.width):
++            sky.paste(d, (x, 0))
++        sky = fill_below(sky, 0, d.height)
++    else:
++        for i, c in enumerate(SKIES[name]):
++            sky.paste(c + (255,), (0, i * 26, SKY_W // 2, VIEW_H))
++    if name in ("forest", "sky"):
++        src = load(os.path.join(ROCKY, "Objects", "cloud_platforms.png"))
++        for x, y, (cx, cy, w, h) in CLOUDS:
++            sky.alpha_composite(src.crop((cx, cy, cx + w, cy + h)), (x, y))
++    if name == "moon":
++        for i in range(70):     # stars
++            sky.putpixel((i * 97 % 320, i * i * 31 % 140),
++                         (226, 226, 246, 255) if i % 3 else (164, 158, 206, 255))
+     scenery = Image.new("RGBA", (VIEW_W // 2, VIEW_H))
+-    mountains = load(MOUNTAINS)
+-    scenery.alpha_composite(mountains.crop((0, 23, 320, 180)), (0, 46))
+-    trees = load(os.path.join(ROCKY_BG, "trees.png"))
+-    for x in (0, trees.width):
+-        scenery.alpha_composite(trees, (x, 112)) if x + trees.width <= 320 else \
+-            scenery.alpha_composite(trees.crop((0, 0, 320 - x, trees.height)), (x, 112))
++    for layer, y in LAYERS[name]:
++        im = fill_below(bg(layer), y, 128).crop((0, 0, VIEW_W // 2, VIEW_H - y))
++        if name == "moon":
++            px = im.load()
++            for v in range(im.height):
++                for u in range(im.width):
++                    if px[u, v][3]:
++                        px[u, v] = NIGHT_HILLS + (px[u, v][3],)
++        scenery.alpha_composite(im, (0, y))
+     stretch = lambda im: im.resize((im.width * 2, im.height), Image.NEAREST)
+     return stretch(sky), stretch(scenery)
+ 
+@@ -181,7 +222,7 @@ def sheets():
+         if os.path.isdir(os.path.join(PACK, folder)):
+             sky, scenery = pack_backdrop(folder, sky_names, scenery_names)
+         else:
+-            sky, scenery = fallback()
++            sky, scenery = fallback(name)
+         base = Image.new("RGBA", (VIEW_W, VIEW_H))
+         base.paste(sky.crop((0, sky_h, VIEW_W, VIEW_H)), (0, sky_h))
+         base.alpha_composite(scenery)
+diff --git a/tools/terrain.py b/tools/terrain.py
+--- a/tools/terrain.py
++++ b/tools/terrain.py
+@@ -47,7 +47,6 @@ from PIL import Image
+ 
+ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ ROCKY = os.path.join(ROOT, "new-assets", "RockyRoads", "Rocky Roads", "Tilesets")
+-ARENA = os.path.join(ROOT, "assets", "src", "tilesets", "arena.png")
+ 
+ CELL_W, CELL_H = 16, 8
+ BLOB_COLS = 16
+@@ -66,9 +65,7 @@ ROCKY_LAYOUT = dict(TL=(1, 2), T=(3, 1), TR=(6, 2), L=(1, 3), F=(4, 3), R=(6, 3)
+ NARROW_LAYOUT = dict(TL=(1, 2), T=(3, 1), TR=(5, 2), L=(1, 3), F=(3, 3), R=(5, 3),
+                      BL=(1, 4), B=(3, 4), BR=(5, 4), ITL=(2, 2), ITR=(4, 2))
+ TILESETS = {
+-    "arena": (ARENA, 8, dict(TL=18, T=19, TR=20, L=35, F=36, R=37, BL=52, B=53, BR=54,
+-                             ITL=58, ITR=56, IBL=24, IBR=22, slab=[88, 89, 90], single=86,
+-                             oneway=[49, 66, 83], oneway_single=32)),
++    "arena": (os.path.join(ROCKY, "tileset_water.png"), 16, ROCKY_LAYOUT),
+     "rocky_forest": (os.path.join(ROCKY, "tileset_forest.png"), 16, ROCKY_LAYOUT),
+     "rocky_desert": (os.path.join(ROCKY, "tileset_desert.png"), 16, ROCKY_LAYOUT),
+     "rocky_snow": (os.path.join(ROCKY, "tileset_snow.png"), 16,
+@@ -238,7 +235,6 @@ ONEWAY_LEFT, ONEWAY_MID, ONEWAY_RIGHT, ONEWAY_SINGLE = range(47, 51)
+ FILL_FIRST = 51
+ EXTRA_FIRST = 4 * BLOB_COLS
+ LADDER_TOP, LADDER_MID, LADDER_BOTTOM, SPIKES = range(EXTRA_FIRST, EXTRA_FIRST + 4)
+-EXTRAS = [204, 205, 206, 207]           # arena.png ids, in LADDER_TOP.. order
+ # Geyser spout overlays (a second tile layer over the cells under a Geyser,
+ # tools/ldtk_import.py), after the extras: the opening's left end, middle,
+ # right end, and a one-cell spout.
+@@ -248,6 +244,15 @@ SURFACE_ICE = 1                         # core/level.h SURFACE_ICE
+ SURFACE_BELT_L, SURFACE_BELT_R = 2, 3      # core/level.h: belts are drawn over the tile
+ 
+ 
++def extras():
++    """The ladder's top, middle and bottom and the spikes, 8x8 art px, in LADDER_TOP.. order."""
++    rocky = os.path.dirname(ROCKY)
++    ladder = Image.open(os.path.join(rocky, "Objects", "ladder.png")).convert("RGBA")
++    spikes = Image.open(os.path.join(rocky, "Enemies", "spikes.png")).convert("RGBA")
++    return [im.crop((0, r * 16, 16, r * 16 + 16)).resize((8, 8), Image.NEAREST)
++            for im, r in ((ladder, 1), (ladder, 2), (ladder, 3), (spikes, 0))]
++
++
+ def icy(im):
+     """Ice colors: every pixel pale cyan, as bright as it was (brighter
+     pixels less saturated)."""
+@@ -289,8 +294,7 @@ def sheet(name):
+     keep = pick_rows(tiles) if src.t == 16 else None
+     tiles = [to_cell(im, keep) for im in tiles]
+     tiles += [None] * (EXTRA_FIRST - len(tiles))
+-    arena = Source("arena")
+-    tiles += [to_cell(arena.tile(t), None) for t in EXTRAS]
++    tiles += [to_cell(im, None) for im in extras()]
+     tiles += [to_cell(vent(k), None) for k in range(VENT_LEFT, VENT_SINGLE + 1)]
+     tiles += [None] * (ICE_FIRST - len(tiles))
+     tiles += [im and icy(im) for im in tiles[:EXTRA_FIRST]]

@@ -1,0 +1,35 @@
+selftest PASS
+belt_flag: 588 steps, hash 7c4d8c1b, PASS
+belt_ride: 476 steps, hash b9f72edc, PASS
+capture: 2209 steps, hash ad84b712, PASS
+capture_blue: 2414 steps, hash 7ad5ac07, PASS
+cpu_capture: 2100 steps, hash 597b2a57, PASS
+cpu_duel: 4800 steps, hash 7da20761, PASS
+cpu_sky: 3000 steps, hash fa2f0f3c, PASS
+cpu_team: 3000 steps, hash 84ec0341, PASS
+desert_capture: 2795 steps, hash 9be077df, PASS
+desert_capture_blue: 3495 steps, hash 812d1066, PASS
+duel: 809 steps, hash c8ca4132, PASS
+factory_capture: 2190 steps, hash 4c184c48, PASS
+factory_capture_blue: 2355 steps, hash 41eff5ea, PASS
+ice_slide: 316 steps, hash ec509979, PASS
+lava_capture: 2638 steps, hash aa641053, PASS
+lava_capture_blue: 2515 steps, hash b677ba76, PASS
+lava_geyser: 510 steps, hash 526085ba, PASS
+match: 6190 steps, hash 4da58993, PASS
+menu: 822 steps, hash 5364a54a, PASS
+platform_push: 402 steps, hash 73048e68, PASS
+platform_ride: 540 steps, hash 22452d47, PASS
+platform_squish: 1047 steps, hash 0f7cd756, PASS
+sky_capture: 2511 steps, hash e44ce6f8, PASS
+sky_capture_blue: 2354 steps, hash c273e948, PASS
+snow_capture: 2701 steps, hash 63a776ff, PASS
+snow_capture_blue: 2539 steps, hash 3097be22, PASS
+stack: 679 steps, hash ffaaf901, PASS
+steal_drop: 719 steps, hash 4e9d8c95, PASS
+team_flags: 709 steps, hash 3eb596a9, PASS
+team_hits: 647 steps, hash e8ff4cd1, PASS
+water: 1794 steps, hash 89eab5be, PASS
+wind_drop: 1470 steps, hash 91b1a95b, PASS
+wind_gust: 1260 steps, hash 922ef738, PASS
+33 of 33 replays passed
