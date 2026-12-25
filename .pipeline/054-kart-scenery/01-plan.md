@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 ticket: 054
 base_sha: e4fade616a8e3433091341f7683f6ef197075e87
 lanes: host, ps3-emulator
@@ -53,13 +53,13 @@ pass, no other planes. The skyline hides the edge of the ground.
 
 **In the real program.** With the prototype built in, `kart_frames` (4 views) and `kart_rivals_frames` (1, 2 and 3 views, both tracks) ran to their end in RPCS3. Their output differs from the committed one only
 in the prototype's two new lines, so every race and sound hash is the same. The number of objects and the hash of their places are the same as on the Mac. The runs had a limit of 200 s on a busy machine, so
-their time against the lane's 60 s is not known; `tools/checks.sh` allows 300. Not built with the prototype: the normal program and `kart_packs_frames`.
+their time says nothing. The review ran `kart_frames` alone: 40 s with the prototype, 40 to 46 s without. It also built the normal program and ran `kart_packs_frames`.
 
 ## Design
 - **New `apps/kart/source/props.c` and `props.h`,** plain C as `scene.c`, so that the host tests them. Objects are made in code from boxes, cones and a few triangles. A file format or the asset tools would add more than they save.
 - **One vertex buffer a track, one draw call a view.** The vertices are the packs' 32 bytes, drawn with the karts' `kartlit` programs. The colour is a texel of a 16x1 palette, one a track. No new shader. Normals are tilted
   upwards (0.6, boards and lamps 6), or faces turned from the light are nearly black.
-- **Order:** flat layers, objects, karts, all but the layers with the depth test. The ground writes no depth, so whatever is below it would show through: every object stands at y 0 and nothing goes below.
+- **Order:** flat layers, objects, karts, all but the layers with the depth test. In the one draw the near objects come first, then the landmarks, then the skyline, so that the RSX skips what is behind. The ground writes no depth, so whatever is below it would show through: every object stands at y 0 and nothing goes below.
 
 | | HAYFIELD | COPPER QUARRY |
 |---|---|---|
@@ -74,24 +74,28 @@ their time against the lane's 60 s is not known; `tools/checks.sh` allows 300. N
   - any part of the road is too near: 9.5 units plus the object's radius from the centre line;
   - it would stand before the next 90 units of road, seen from 7 units behind a kart at the left edge, the middle or the right edge, 3 units up;
   - another object is there.
+- **Lamps** hold their light towards the road (review, m1). The **backs of the boards** are light grey: their normals are tilted as those of the front.
+- **Limits:** vertices, objects and the length of the lap (1,024 units). `props_build` returns -1 when one is passed (review, m3).
 - **Boards:** where 30 units of road turn by more than 55 degrees, up to three boards on the outer side, 12 units from the centre line, with two arrows that point the way. The same rules apply. A bend the other way gets its
   own, also straight after.
 - **Landmarks** stand 24 units outside the world rectangle and the **skyline** from 32 to 68 units, where no kart or camera comes.
 - **The rule for near objects:** in each view, an object that touches the strip from the camera to its kart, 1.1 units to either side, is not drawn. The other views still show it. One test function, `props_in_the_way`. Take
   the sine and cosine once a view.
+- **The fences stay,** though they are 11 % of HAYFIELD's triangles.
 - **Taken in from the backlog ("From 017"):** `engine/ps3/extra/audio.c` starts its error line with `input:` in every program. It becomes `audio: error <call> <code>`, which names no program, as `ticker.c` does. This also
-  changes the package of Input and Sound.
+  changes the package of Input and Sound. Ticket 055 leaves this line alone.
 
 ## Acceptance criteria (testable)
 The host test reads the triangles that were built, not the rule that placed them.
-- [ ] Both tracks fit the buffer, and a buffer one vertex smaller is refused.
+- [ ] Both tracks fit. A buffer one vertex smaller, a list one object shorter and a lap over 1,024 units are refused, and nothing is written past an end.
 - [ ] Every near object stands on the ground, inside its own circle and height, and every vertex is at least 9.4 units from the centre line of every part of the road.
 - [ ] No triangle of a near object crosses a line from a camera (every 3 units of the lap; left, middle, right; 3 up, 7 behind) to the road up to 90 units ahead (left, middle, right).
+- [ ] No two near objects' circles overlap. The light of every lamp is at least 1 unit nearer to the centre line than its pole.
 - [ ] Every place where 30 units of road turn by 60 degrees or more has a board that points the right way, inside a quadrant's view from somewhere 10 to 40 units before the bend's first corner.
-- [ ] Landmarks and skyline stay more than 8 units outside the world rectangle, and under 500 from any place a camera can reach. A landmark is in a quadrant's view on at least 85 % of the lap.
+- [ ] Landmarks and skyline stay more than 8 units outside the world rectangle, and under 500 from any place a camera can reach. A landmark is in a quadrant's view on at least 85 % of the lap (its middle; what stands before it is not asked. HAYFIELD has 86.6 %).
 - [ ] `props_in_the_way` is true for an object at the kart, at the camera and between them, false behind the camera and before the kart, and false for every object from every place on the road.
-- [ ] Boards, ground, sky and road differ in colour as in `kart_scene_test`. Normals have length 1.
-- [ ] The number of objects and a hash of their places are the same on the host and in RPCS3 (a new line of the replay build).
+- [ ] The yellow of the boards differs from sky, ground, asphalt and kerbs by the distance that `kart_scene_test` asks for, and from the arrows. Normals have length 1.
+- [ ] The number of objects and a hash of their places are the same on the host and in RPCS3 (a new line for each track, with `KART_REPLAY` and without `KART_RIVALS_TEST`, so that `kart_rivals_frames` stays).
 - [ ] `game/kart`, `tests/kart` and every older expected output are unchanged, except `kart_frames.expected`, which gets that line for each track. So the replay's race and sound hashes stay.
 - [ ] No program prints `input: error audio` any more; `input_frames` prints its committed output.
 - [ ] The normal builds of Kart Racer and of Input and Sound compile without warnings.
@@ -124,7 +128,7 @@ The prototype is a starting point while it exists: `/private/tmp/claude-501/ps3-
 - nothing left out near the camera; too much left out; only what is behind the kart left out; a full buffer that is not reported.
 
 Not caught alone: no distance rule, since the sight rule already refuses everything on the road of these two tracks. With both rules off the test fails.
-New: another number for one place (the hash), an older expected output, and in `main.c` the objects of the other track. No lane sees that last one, nor a missing `props_in_the_way` in the draw: `checks.sh` looks for both calls.
+New: lamps that light the sand; two objects in one place; boards in the asphalt's colour; an object too many and a lap too long that are not reported; another number for one place (the hash), an older expected output, and in `main.c` the objects of the other track. No lane sees that last one, nor a missing `props_in_the_way` in the draw: `checks.sh` looks for both calls.
 
 ## Edge cases
 - The kart at the edge of the world: the camera is up to 7 units outside, the nearest landmark part more than 8, the skyline 32.
@@ -132,12 +136,13 @@ New: another number for one place (the hash), an older expected output, and in `
 - Two players near one object: each view decides for itself.
 - More runs than one: an object left out splits the draw call. The first and the last object, and two neighbours, must work.
 - A track change in the select: both buffers are built at the start, as the tracks are.
+- A third track with more objects or a longer lap than there is room for: `props_build` says so, and the host test fails.
 - Not enough RSX memory: the program says so and stops, as for the track's buffer.
 - Floats only for shapes and drawing, never to choose a place. Vertices and palette are in the machine's own order, as in `scene.c`.
 
 ## Lanes and checks
 - host: `bash tools/host-lane.sh`, 0 failed, including `kart_props_test`
-- ps3-emulator: `bash tools/ps3-emulator-lane.sh` for `kart_frames`, `kart_packs_frames`, `kart_rivals_frames` and `input_frames`, 0 failed. No new emulator test.
+- ps3-emulator: `PS3_TIMEOUT=300 bash tools/ps3-emulator-lane.sh` (as `tools/checks.sh`) for `kart_frames`, `kart_packs_frames`, `kart_rivals_frames` and `input_frames`, 0 failed. No new emulator test.
 - No `big-endian` lane: no test or source that it builds changes, and `kart_frames` compares the places on the PS3's own processor.
 - `checks.sh`: `CHANGED_EXPECTED` has `kart_frames.expected`, `PACKAGES` builds `kart:HBKR00017:Kart Racer` and `input:HBKR00013:Input and Sound`. It also compares `game/kart`, `tests/kart` and the older expected outputs with the
   base, the two lines between host and emulator, and runs `kart_props_test` with UBSan.

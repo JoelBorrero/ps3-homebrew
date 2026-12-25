@@ -21,11 +21,11 @@ make -C apps/kart clean    # removes build/ and every output
 
 Build outputs land in `apps/kart/` and `apps/kart/build/` and are not committed. The build compiles
 `apps/kart/source` (`main.c`: pads, the driver select, the fixed step, sounds, drawing, HUD; `scene.c`: the
-tracks' geometry and colours, the small map, the karts' model matrix, the camera; `packs.c`: the packs), the race in `game/kart/src`, the portable engine (`engine/src`), the PS3 video module
+tracks' geometry and colours, the small map, the karts' model matrix, the camera; `props.c`: the things beside the road; `packs.c`: the packs), the race in `game/kart/src`, the portable engine (`engine/src`), the PS3 video module
 (`engine/ps3`) and the pad and audio back ends (`engine/ps3/extra`, `-laudio`), with
 `-std=c11 -fasm -O2 -Wall -Wextra -Werror`. It uses Split-Screen's shaders in place (`apps/split/shaders`: `lit`
 for the track, `sprite` for the text and portraits) and its own `apps/kart/shaders/kartlit` (textured and lit, for
-the karts). `source/packs.c` loads the packs. The default pack is built from `assets/packs/default` into
+the karts and the things beside the road). `source/packs.c` loads the packs. The default pack is built from `assets/packs/default` into
 `build/default.kpk` by `python3 -B tools/make-pack.py` (so no `__pycache__` is written) and linked in with PSL1GHT's
 `bin2o` (`default_kpk`, `default_kpk_size`).
 
@@ -123,11 +123,13 @@ driver and time (`-:--.--` for a kart that has not finished); the bottom-right c
 | Closest parts, centre to centre | 21.5 units | 17.5 units |
 | Tightest radius (circle through 3 neighbouring points) | 22.7 units | 19.3 units |
 | Lap of a scripted driver without mistakes | 18.7 s | 22.6 s |
-| Vertices of the picture (room for 8,192) | 4,026 | 4,734 |
+| Vertices of the road and the ground (room for 8,192) | 4,026 | 4,734 |
+| Vertices of the things beside it (room for 8,192) | 7,320 | 7,296 |
 
 No bend forces a player to brake: at top speed a kart turns with a radius of 14.3 units.
 
-**A third track** is one more number and name, a row of points in `track.c` and a row of colours in `scene.c`. The rules, which the tests check, except for the straight:
+**A third track** is one more number and name, a row of points in `track.c`, a row of colours in `scene.c`, and in `props.c` a palette, four landmarks, the
+objects in `choose` and the shape of its skyline ([Beside the road](#beside-the-road)). The rules, which the tests check, except for the straight:
 
 - exactly 24 points in whole units, point 0 on the finish line, with a straight before it for the grid;
 - parts that share no point are more than 16 units apart, so a piece between two bends is longer than that too;
@@ -136,6 +138,32 @@ No bend forces a player to brake: at top speed a kart turns with a radius of 14.
 - a name of 13 characters or fewer.
 
 Every track is built into its own vertex buffer (192 KiB) when the program starts.
+
+## Beside the road
+
+`apps/kart/source/props.c` makes everything that stands beside the road, in code. It is only seen: the race knows nothing of it, and karts pass through.
+
+| | HAYFIELD | COPPER QUARRY |
+|---|---|---|
+| Near the road | 25 trees, 12 hay bales, 5 fences | 27 rocks, 9 ore heaps, 20 lamps |
+| Boards before sharp bends | 18 | 13 |
+| Landmarks: east, south, west, north on the map | barn with silo, windmill, water tower, hot-air balloon | crane, winding tower, chimney, rock arch |
+| Skyline | hills | the quarry's steps |
+
+- **Places come from rules, not from a list.** Every 6.5 units of the lap, left and right in turn, a fixed mix of numbers chooses an object. So they follow the road when a track's points change. Integers only, so
+  every machine has the same objects in the same places.
+- **A place stays empty** when the road is too near (9.5 units from its centre line plus the object's radius; a fence may stand at 11), when the object would hide any of the next 90 units of road (3 s at top speed) from
+  a driver, or when another object is there.
+- **Boards** stand on the outer side where 30 units of road turn by more than 55 degrees, up to three in a row, with arrows that point the way.
+- **Landmarks and skyline** are outside the world rectangle, where no kart or camera comes. The skyline also hides the edge of the ground.
+- **Off the road** a kart can drive into an object. A view does not draw an object that touches the strip from its camera to its kart (`props_in_the_way`). The other views still do.
+- **Drawing:** one draw call a view, after the road and before the karts, and one more for each object left out in the middle. The nearest kinds come first, so that the RSX skips what they hide. The ground writes no depth,
+  so nothing may go below y 0: it would show through.
+- **Colours:** a texture of 16 texels for each track, with the karts' shader.
+- **Memory:** 512 KiB of the RSX's for both tracks.
+- **Limits:** 8,192 vertices, 160 objects and a lap of 1,024 units. The program prints `kart: error the things beside the road do not fit` and stops when one is passed; the host test sees it first.
+
+After a change to the objects or to a track's points, copy the two lines that `kart_props_test` prints into `tests/host/kart_props_test.expected` and `tests/ps3-emulator/kart_frames.expected`.
 
 ## Rivals
 
@@ -253,12 +281,13 @@ play once, and 10 loops.
 ## TTY
 
 `kart: start`, `kart: pack <folder> skipped: <rule>` for each pack folder that fails, `kart: packs <n>` and `kart: pack
-<i> <folder>: <name>: <drivers>` per pack, `kart: audio port open` (or the audio back end's `input: error audio ...`
+<i> <folder>: <name>: <drivers>` per pack, `kart: audio port open` (or the audio back end's `audio: error ...`
 line), `ticker: error <call> <code>` when the audio thread cannot be made, `kart: players <n>` and `kart: player <p> drives <driver> (<pack>)` at each race start, `kart: rivals <n> <level>
 seed <s>` when there are any, all after `kart: track <name>`, the first two again when a pad joins in the countdown, `kart: go`, `kart: player <p> lap <n>` when lap n starts (from lap 2), `kart: player <p> finished
 <place> <m:ss.cc>`, `kart: rival <kart> finished <place> <m:ss.cc>`, `kart: race over`, `kart: frame <n>` every 60 frames, `kart: frame time avg <us> us over 120
 frames, dropped <d>` every 120 frames (ticks dropped by the fixed step after stalls), and at exit `kart: dropped <d>`
-and `kart: done after <n> frames`. The replay build prints no timing lines; it ends with `kart: hash <16 hex>`,
+and `kart: done after <n> frames`. The replay build prints no timing lines. After `kart: start` it prints `kart: things <n> vertices <n> places <8 hex>` for each track: how many objects
+stand beside the road, and a hash of the near ones' places. It ends with `kart: hash <16 hex>`,
 `kart: replay ended after <ticks> ticks`, `kart: sounds finished <n>`, `kart: sound hash <16 hex>` and `kart: done after <n> frames`. When START ends a race early, after every player has
 finished, there is no `kart: race over`.
 
@@ -271,12 +300,13 @@ finished, there is no `kart: race over`.
 | host | `tests/host/kart_track_test.c` | integer square root, contact; for both tracks segment separation, corners, 10 minutes of full throttle staying in the world rectangle |
 | host | `tests/host/kart_cuts_test.c` | no cut across the grass or sand beats the road, on both tracks |
 | host | `tests/host/kart_scene_test.c` | both tracks' pictures: vertices, colours that can be told apart, the small map |
+| host | `tests/host/kart_props_test.c` | the things beside the road, from their triangles: on the ground, away from the road, apart; they hide no road; boards point the right way; landmarks in view; what a view leaves out; the limits |
 | host | `tests/host/kart_trig_test.c` | the table against `sin`, within 1 unit |
 | host | `tests/host/kart_sound_test.c` | what is heard, from which side and how loud, in single ticks and in four modelled races; Square, the pause, the tune's start; nothing can clip; hashes of the waves, tunes, two races and the replay |
 | big-endian | `tests/big-endian/kart_sound.c` | the same hashes on big-endian PowerPC |
 | ps3-emulator | `tests/ps3-emulator/ticker_thread` | the audio thread's clock: it stands still while the lock is held, runs again after it, and stops |
 | big-endian | `tests/big-endian/kart_replay.c` | the replay test built for big-endian PowerPC: the same hash |
-| ps3-emulator | `tests/ps3-emulator/kart_frames` | the replay build in RPCS3: 4 views drawn every frame, the same race hash and sound hash, about 530 frames |
+| ps3-emulator | `tests/ps3-emulator/kart_frames` | the replay build in RPCS3: 4 views drawn every frame, the same race hash and sound hash, the same things beside the road as on the host, about 530 frames |
 | host, big-endian | `tests/host/kart_bot_test.c`, `tests/big-endian/kart_bot.c` | whole races with 1 to 3 scripted players and their hashes; rivals finish against players who stand still, reverse, drive the wrong way, block or hunt them, from any place, and pushed |
 | host | `tests/host/kart_levels_test.c` | easy, normal and hard are apart, no rival is too fast, rivals pass each other, few contacts |
 | host, big-endian | `tests/host/kart_bot_track2_test.c`, `tests/host/kart_levels_track2_test.c`, `tests/big-endian/kart_bot_track2.c` | the same on COPPER QUARRY, shorter |
@@ -322,3 +352,5 @@ For the owner (from the plan's "Checks for the owner"); the main session runs 1 
    HAYFIELD; the frame time on both.
 6. Sound (052): the engine over three laps, a rival beside and behind; both tunes; beeps, laps and finish over the rest; a contact, grass and sand; Square in the
    select, the pause; no crackle, also in the first countdown after installing.
+7. Beside the road (054): a race on each track: is anything ugly or in the way, are the boards seen in time, do the landmarks help, do thin things shimmer; drive off the road into a tree, a rock and a
+   board; the frame time on both tracks; the text at the top left over trees and hills.
