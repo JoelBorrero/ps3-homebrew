@@ -37,6 +37,19 @@ Small runs only; the complete run is made after the review, with `main` merged i
 - ps3-emulator, `bash tools/ps3-emulator-lane.sh tests/ps3-emulator/<test>`: `heap_budget`, `xlat_cthreads`, `xlat_cthreads_lse`, which compile the runtime: 3 PASS. The other 10 were not run.
 - Not run: `tools/checks.sh` as a whole. Its `ticket_before` was run alone and is clean. The private-word scan and `git diff --check` are clean.
 
+**The complete run**, after the round 1 fixes, on commit `f9fd997` with 045 and 047 merged in:
+`PRIVATE_WORDS=<word list> bash tools/lanes-container.sh --whole 'bash tools/checks.sh 048-sdl2-windows'`, exit 0 after 1,666 s (28 minutes), at the first try. Its last lines:
+
+```
+slowest: tests-tools 1346 s, switch-ps3-emulator/starfall_frames 511 s, package/starfall 400 s
+host: 59 passed (58 + 1), 16 by exit code only
+switch-host: 14 passed (13 + 1)
+big-endian: 42 passed (41 + 1), 7 by exit code only
+ps3-emulator: 14 passed (14 + 0)
+switch-ps3-emulator: 12 passed (11 + 1)
+ALL CHECKS PASSED
+```
+
 **Times in RPCS3**, headless in the lanes container, nothing else running: `sdlwindow_frames` 27.5 s and 24.7 s, of which 22 to 24 s are RPCS3's start and 2 s the program;
 `sdlrender_frames` 24.5 s. The lane's limit is 60 s. A 1920x1080 frame took 26 to 38 ms (13 frames, two runs), one of 640x480 to 1280x720 about 17 ms. This is an emulated x86-64
 container on the Mac, so it says nothing about a real PS3, only that 1920x1080 costs about twice as much.
