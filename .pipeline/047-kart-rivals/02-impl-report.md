@@ -89,7 +89,7 @@ Each alone, in a copy. All but the last two rows ran natively with the three new
 - **m4:** documented, not changed. Leaving out the padding would not help a pack whose driver has a name of 16 characters.
 
 ## Lanes run
-In the lanes container; the emulator tests one at a time. No complete run, as told.
+While working, in the lanes container; the emulator tests one at a time.
 - host: `bash tools/host-lane.sh tests/host/kart_{bot,levels,lineup,replay,laps,track,trig,pack}_test.c` - 8 passed, 0 failed. The three new ones take 0.5, 0.5
   and 0.04 s.
 - big-endian: `bash tools/big-endian-lane.sh tests/big-endian/kart_{bot,replay}.c` - 2 passed, 0 failed.
@@ -100,7 +100,18 @@ In the lanes container; the emulator tests one at a time. No complete run, as to
   - `kart_rivals_frames` - the first run FAILED on one line: `sounds finished 30`, and I had written 36. I had predicted the whole output from the native race and
     counted sounds that start. The program counts sounds that have ended, and the 6 of the last three finishes still play when it exits. `kart_frames` does the same
     (16 of its 20). With 30 in the expected output: PASS. Every other line was as predicted. The emulator part takes 23 and 25 s of the 60 s, on a quiet Mac.
-- Not run: the other tests of the lanes, `tools/checks.sh` as a whole, and `ticket_after`.
+
+**Complete run**, after the round 1 fixes and the merge of main with 045, at `40050e0`: the first run passed, in 20 min 16 s.
+`bash tools/lanes-container.sh --whole 'bash tools/checks.sh 047-kart-rivals'` ended with:
+```
+slowest: tests-tools 1167 s, ps3-emulator/xlat_cthreads 240 s, ps3-emulator/xlat_cthreads_lse 231 s
+host: 58 passed (55 + 3), 16 by exit code only
+big-endian: 41 passed (40 + 1), 7 by exit code only
+ps3-emulator: 14 passed (13 + 1)
+switch-ps3-emulator: NOT RUN, the plan's lanes: line does not name it (11 tests)
+switch-host: NOT RUN, the plan's lanes: line does not name it (13 tests)
+ALL CHECKS PASSED
+```
 
 
 ## Known gaps / doubts
