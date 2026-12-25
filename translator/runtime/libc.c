@@ -20,6 +20,7 @@
 #define C_EOF UINT64_C(0xffffffff) /* the int -1, in w0 */
 
 /* Linux error numbers the guest sees (the guest's values, not the host's). */
+#define GUEST_ENOENT 2
 #define GUEST_EINVAL 22
 #define GUEST_ENOMEM 12
 #define GUEST_ERANGE 34
@@ -834,6 +835,15 @@ void rt_c_strrchr(guest_cpu *cpu, uint64_t at)
   cpu->x[0] = r;
 }
 
+/* size_t strcspn(const char *s, const char *reject) (ticket 051) */
+void rt_c_strcspn(guest_cpu *cpu, uint64_t at)
+{
+  const uint64_t s = cpu->x[0], reject = cpu->x[1];
+  c_strlen(s, at);
+  c_strlen(reject, at);
+  cpu->x[0] = strcspn((const char *)c_str(s), (const char *)c_str(reject));
+}
+
 void rt_c_strstr(guest_cpu *cpu, uint64_t at)
 {
   uint64_t h = cpu->x[0], n = cpu->x[1], r;
@@ -967,14 +977,21 @@ void rt_c_itoa(guest_cpu *cpu, uint64_t at)
 }
 
 /* int rand(void) (ticket 040): newlib's: a 64-bit state, 1 at the start, times 6364136223846793005 plus 1; the result
- * is its bits 32 to 62. The program on the lists here never calls srand, so there is none. One state for the program: a
- * libnx program has no guest threads here. */
+ * is its bits 32 to 62. One state for the program: a libnx program has no guest threads here. */
+static uint64_t c_rand_state = 1;
+
 void rt_c_rand(guest_cpu *cpu, uint64_t at)
 {
-  static uint64_t state = 1;
   (void)at;
-  state = state * UINT64_C(6364136223846793005) + 1;
-  cpu->x[0] = state >> 32 & 0x7fffffffu;
+  c_rand_state = c_rand_state * UINT64_C(6364136223846793005) + 1;
+  cpu->x[0] = c_rand_state >> 32 & 0x7fffffffu;
+}
+
+/* void srand(unsigned seed) (ticket 051): newlib's: the seed is the whole state, its upper 32 bits 0. */
+void rt_c_srand(guest_cpu *cpu, uint64_t at)
+{
+  (void)at;
+  c_rand_state = (uint32_t)cpu->x[0];
 }
 
 #include "rt_math.h"
@@ -1031,6 +1048,28 @@ void rt_c_errno_location(guest_cpu *cpu, uint64_t at)
 {
   (void)at;
   cpu->x[0] = C_ERRNO_ADDR;
+}
+
+/* int *__errno(void) (ticket 051): newlib's name for the same */
+void rt_c_errno(guest_cpu *cpu, uint64_t at)
+{
+  rt_c_errno_location(cpu, at);
+}
+
+/* void __assert_func(const char *file, int line, const char *function, const char *text) (ticket 051): newlib's assert
+ * failed. Its message, without the function when that is NULL, after what the program printed; then the stop. */
+_Noreturn void rt_c_assert_func(guest_cpu *cpu, uint64_t at)
+{
+  const uint64_t file = cpu->x[0], function = cpu->x[2], text = cpu->x[3];
+  c_strlen(file, at);
+  c_strlen(text, at);
+  if (function)
+    c_strlen(function, at);
+  fflush(stdout);
+  fprintf(stderr, "assertion \"%s\" failed: file \"%s\", line %d%s%s\n", (const char *)c_str(text),
+          (const char *)c_str(file), (int)(uint32_t)cpu->x[1], function ? ", function: " : "",
+          function ? (const char *)c_str(function) : "");
+  rt_fatal();
 }
 
 _Noreturn void rt_c_exit(guest_cpu *cpu, uint64_t at)
