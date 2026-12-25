@@ -2,6 +2,7 @@
 #   PRIVATE_WORDS=<word list> bash tools/lanes-container.sh --whole 'bash tools/checks.sh 052-kart-sound'
 
 SCOPE=('engine/include/engine/mixer.h' 'engine/src/mixer.c' 'engine/ps3/extra/ticker.h' 'engine/ps3/extra/ticker.c'
+  'engine/ps3/extra/audio.h' 'engine/ps3/extra/audio.c' 'engine/ps3/extra/pad.h'
   'game/kart/include/kart/sound.h' 'game/kart/src/sound.c' 'game/kart/src/music.c' 'apps/kart/source/main.c' 'apps/kart/Makefile'
   'tests/host/mixer_test.c' 'tests/big-endian/mixer_bytes.c' 'tests/host/kart_sound_test.*' 'tests/big-endian/kart_sound.*'
   'tests/ps3-emulator/ticker_thread*' 'tests/ps3-emulator/kart_frames.expected' 'tests/ps3-emulator/kart_rivals_frames.expected'
@@ -50,6 +51,7 @@ ticket_before() {
     held && !/^ *kart_sound_[a-z]+\(.*\);$/ { wrong("more than calls of sound.c under the lock") }
     /^[^*]*kart_sound_(race|tick|select|pause|music)\(/ { if (!held) wrong("a call without the lock"); calls++ }
     END { if (!found && calls != 5) print calls + 0 " calls under the lock, not 5" }' "$main" > "$w/locks"
+  ! grep -nE 'mixer_(play|loop_start|loop_set) *\(' "$main" > "$w/direct" || bad "$main changes the mixer itself, not through sound.c: $(head -n 1 "$w/direct")"
   test ! -s "$w/locks" || bad "$main: $(cat "$w/locks")"
   grep -qxF '  kart_sound_music(&sound, kart_sound_press(sound.music_on, lineup.players, square));' "$main" || bad "the select does not ask kart_sound_press"
   grep -qxF '    square[p] = (pads[lineup.pad[p]].pressed & INPUT_SQUARE) != 0;' "$main" || bad "the select does not read Square"

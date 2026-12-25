@@ -233,7 +233,7 @@ play once, and 10 loops.
 |---|---|
 | Engine, one per kart | rises from 52 Hz standing still to 147 Hz at top speed. It drops by up to 6 % in a bend, is loud while the kart gains speed and half as loud at a steady speed. Each kart has its own pitch |
 | Grass, sand | noise under a player's kart off the road, louder up to 8 units/s and higher with the speed; sand is higher than grass |
-| Contact | a thump when a player's kart touches another, at least 20 ticks after the last touch of the two. One at a time; contacts between rivals are silent |
+| Contact | a thump when a player's kart touches another, more than 20 ticks after the last touch of the two. One at a time; contacts between rivals are silent |
 | Countdown, GO | 0.12 s at 660 Hz for 3, 2 and 1; 0.35 s at 1320 Hz |
 | Lap, finish | 0.1 s rising from 990 to 1480 Hz; two notes together, 523 and 659 Hz, 0.5 s. Only for players |
 | Tune | one per track, 32 bars: HAYFIELD 56 s in G major, COPPER QUARRY 68 s in A minor |

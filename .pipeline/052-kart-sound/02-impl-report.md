@@ -66,7 +66,7 @@ In the lanes container, only the tests that this ticket touches.
 - big-endian: `bash tools/big-endian-lane.sh tests/big-endian/mixer_bytes.c tests/big-endian/kart_*.c` - 6 passed, 0 failed
 - ps3-emulator: `bash tools/ps3-emulator-lane.sh tests/ps3-emulator/<test>`, one at a time: `kart_frames`, `kart_rivals_frames`, `kart_packs_frames`, `input_frames` and `ticker_thread` passed.
 - **`kart_frames` met its 60 s limit once,** before it passed. Two or three containers of other work ran then, two of them at 230 to 325 % processor, with a load average of 8 to 11. The same files then took 21 s of the 60 on a
-  quieter machine, and passed in the lane at a load average of 5.6. I read the failure as load and left the limit alone. If the complete run meets it again, that reading is wrong.
+  quieter machine, and passed in the lane at a load average of 5.6. I read the failure as load and left the limit alone. The 60 s are only for a lane started by hand: `tools/checks.sh` gives each emulator test 300 s, so the complete run cannot meet them.
 - `kart_rivals_frames` failed once on `sounds finished 42`. The plan expected 43, no other line differed, and it passed with the line updated.
 - `checks.sh`: both functions ran in the container and found nothing (`ticket_before` 39 s, `ticket_after` on made-up logs).
 
@@ -86,8 +86,26 @@ The sound rules take 1,627 instructions a tick with 1 player and 1,143 with 4. N
 - The real audio port with the thread was never heard: RPCS3 in the container has no audio. The thread, the lock and the mixer are tested apart. Only the owner's check 5 shows them together.
 - Without an audio port nothing plays the voices, so they fill up and new ones are refused. That is harmless, and was so before.
 - A thump is missed when a third kart pushes the pair apart in the same tick (review, m6): 2 of 130,872 touches.
-- The top comments of `engine/ps3/extra/pad.h` and `audio.h` still say that only Input and Sound uses them. They were outdated before and are out of scope.
+- The top comment of `apps/input/Makefile` still says that only Input and Sound compiles `engine/ps3/extra`. It was outdated before and is out of scope.
 - Real PS3: not tried.
+
+## Round 1 fixes
+From the fix plan in `04-triage.md`. No sample and no hash changed. The only expected output that changed is the last line of `kart_sound_test.expected`: 62 checks instead of 56.
+- **Ground:** `kart_sound_test` drives on the grass and hears engine and ground. Then it expects both to be silent in a pause, in the select and after the race.
+- **Its pitch:** higher at 20 units/s than at 8, on both tracks.
+- **`checks.sh`:** `main.c` must not call `mixer_play`, `mixer_loop_start` or `mixer_loop_set` itself. The three files with corrected comments are in its scope.
+- **Comments and words:** `audio.h`, `audio.c` and `pad.h` name both programs and how often the pump runs; `docs/kart.md` says "more than 20 ticks"; "Lanes run" above names the 300 s limit of the complete run.
+
+| Fault planted again | Caught by |
+|---|---|
+| ground not silenced | the three new checks |
+| nothing silenced in the select | "and so does the select" |
+| ground's pitch without the speed | the new pitch check, on both tracks |
+| nothing silenced in a pause; or at RACE OVER | the new checks, and older ones |
+| `mixer_play` in `main.c` | `ticket_before` |
+
+Run in one container with 3 processors, on the merged branch: `kart_sound_test` (host), `kart_sound` (big-endian), `kart_frames`, `kart_rivals_frames`, `kart_packs_frames`, `input_frames` and `ticker_thread` (ps3-emulator) passed, 0 failed.
+`ticket_before` found nothing against the new base. After that only two comments, in `audio.h` and `pad.h`, were wrapped again. The complete run is open.
 
 ## Owner's checklist and results
 RPCS3 with the keyboard is enough for 1 to 5.

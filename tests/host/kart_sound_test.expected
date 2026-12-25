@@ -14,4 +14,4 @@ replay: c1950ea16051af4d, 15 sounds finished
 seconds with a flat tone: at most 10 %
 4 races: 46 events, 4 thumps, highest sample 43 % of full scale
 weakest event with 1 to 4 players: 6030, 7245, 2885, 7234 thousandths of the rest's energy
-kart_sound_test: 56 checks, 0 failed
+kart_sound_test: 62 checks, 0 failed

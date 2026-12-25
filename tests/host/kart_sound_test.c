@@ -431,6 +431,43 @@ static void tune_and_pause(void) {
   expect(quiet, "music off is silent in the race");
 }
 
+/* Player 1 on the grass or sand, so that its ground is heard and not only its engine, and then a second without a tick. */
+static void drive_off(int which) {
+  begin(which, 1, 1);
+  race.state = RACE_RACING;
+  race.karts[0].on_track = 0;
+  race.karts[0].speed = KART_Q(8);
+  kart_sound_tick(&sound, &race, 1);
+  render_ticks(60);
+}
+
+static void ground_stops(void) {
+  for (int t = 0; t < TRACKS; t++) {
+    drive_off(t);
+    const int32_t slow = mixer.loops[KART_LOOP_GROUND].to_step;
+    race.karts[0].speed = KART_Q(20);
+    kart_sound_tick(&sound, &race, 1);
+    expect(mixer.loops[KART_LOOP_GROUND].to_step > slow, "the ground's tone rises with the speed");
+  }
+
+  drive_off(TRACK_HAYFIELD);
+  expect(mixer.loops[0].left > 0 && mixer.loops[KART_LOOP_GROUND].left > 0, "engine and ground are heard on the grass");
+  kart_sound_pause(&sound, 1);
+  render_ticks(60);
+  expect(karts_silent(), "a pause on the grass silences both");
+
+  drive_off(TRACK_HAYFIELD);
+  kart_sound_select(&sound, TRACK_HAYFIELD);
+  render_ticks(60);
+  expect(karts_silent(), "and so does the select");
+
+  drive_off(TRACK_HAYFIELD);
+  race.state = RACE_OVER;
+  kart_sound_tick(&sound, &race, 1);
+  render_ticks(60);
+  expect(karts_silent(), "and the end of the race");
+}
+
 /* The share of the whole seconds of a race in which the tone changes by less than 1 %, for a lone player on both tracks. */
 static void no_drone(void) {
   static const int who[3] = {MODEL_GOOD, MODEL_CASUAL, MODEL_BEGINNER};
@@ -547,6 +584,7 @@ int main(void) {
   never_clips();
   contacts();
   tune_and_pause();
+  ground_stops();
   no_drone();
   loudness();
 #endif
