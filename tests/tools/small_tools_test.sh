@@ -146,6 +146,8 @@ if read('inside.kpk') != read('plain.kpk'):
     die('a link inside the folder gives another pack')
 moved(pack('texture'), 'comet.png', 'outside/comet.png')
 refused('a texture outside', 'out.kpk', 'make-pack.py', 'texture', 'out.kpk')
+moved(pack('pack'), 'comet.png', 'pack-old/comet.png')
+refused('a texture in a folder whose name begins with the pack\'s', 'out.kpk', 'make-pack.py', 'pack', 'out.kpk')
 moved(pack('manifest'), 'pack.txt', 'outside/pack.txt')
 refused('pack.txt outside', 'out.kpk', 'make-pack.py', 'manifest', 'out.kpk')
 folder = pack('buffer')
@@ -179,9 +181,10 @@ case_rpcs3_run() {
 case $2 in
   */ok.self) exit 0 ;;
   */nine.self) exit 9 ;;
-  */stubborn.self) trap '' HUP INT TERM ;;
+  */stubborn.self) trap 'touch "$NOTE.term"' TERM ;;
 esac
 echo "$XDG_CONFIG_HOME" > "$NOTE.new" && mv "$NOTE.new" "$NOTE"
+case $2 in */stubborn.self) while :; do sleep 1; done ;; esac
 exec sleep 3000
 X
   touch ok.self nine.self sleeps.self stubborn.self
@@ -194,6 +197,13 @@ touch "$NOTE.env"
 until test -n "$got"; do sleep 0.05; done
 trap - TERM
 exec /usr/bin/env "$@"
+X
+  # This timeout ends on TERM and leaves the emulator, as the real one does in the moment after it has started it.
+  mkdir early && script early/timeout << 'X'
+#!/usr/bin/env python3
+import os, subprocess, sys
+os.setpgid(0, 0)
+subprocess.Popen(sys.argv[4:]).wait()  # after -k 5 <seconds>
 X
   # The same script with a TERM to itself in the line after the one that starts the emulator.
   sed '/"\$dir\/rpcs3\.out" 2>&1 &$/a kill -TERM $$' "$REPO/tools/rpcs3-run.sh" > planted.sh
@@ -217,19 +227,21 @@ def defaults():
     # A shell starts a job in the background with INT ignored, and bash cannot trap a signal ignored at its start.
     for s in signal.SIGHUP, signal.SIGINT, signal.SIGTERM:
         signal.signal(s, signal.SIG_DFL)
-def run(name, program, sig=None, path=script, seconds='2000', ready='', first=''):
-    """Runs the script and sends it sig, if any, when the file <note><ready> is there. first: a folder for PATH."""
+def run(name, program, sig=None, path=script, seconds='2000', ready='', first='', second=None):
+    """Runs the script and sends it sig, if any, when the file <note><ready> is there, and second when the emulator has
+    noted the TERM that follows. first: a folder for PATH."""
     note = os.path.join(here, name + '.note')
     with open(name + '.out', 'wb') as out:
         p = subprocess.Popen(['bash', path, program + '.self', seconds], stdout=out, stderr=out, preexec_fn=defaults,
                              env=dict(os.environ, RPCS3=here + '/rpcs3', NOTE=note, PATH=first + os.environ['PATH']))
     try:
-        if sig:
-            while not os.path.exists(note + ready):
+        for s, sign in (sig, ready), (second, '.term'):
+            while s and not os.path.exists(note + sign):
                 if p.poll() is not None:
-                    die('%s: the script ended before the emulator ran' % name)
+                    die('%s: the script ended too early, exit %d' % (name, p.returncode))
                 time.sleep(0.05)
-            p.send_signal(sig)
+            if s:
+                p.send_signal(s)
         try:
             rc = p.wait(100)
         except subprocess.TimeoutExpired:
@@ -262,11 +274,12 @@ expect('a timeout', run('timeout', 'sleeps', seconds='1'), (124, 'rpcs3: timeout
 expect('TERM', run('term', 'sleeps', signal.SIGTERM), (143, ''))
 expect('INT', run('int', 'sleeps', signal.SIGINT), (130, ''))
 expect('HUP', run('hup', 'sleeps', signal.SIGHUP), (129, ''))
-expect('TERM, ignored by the emulator', run('stubborn', 'stubborn', signal.SIGTERM), (143, ''))
+expect('TERM and then INT, ignored by the emulator', run('stubborn', 'stubborn', signal.SIGTERM, second=signal.SIGINT), (143, ''))
 if read('planted.sh') == read(script):
     die('no place for the signal right after the start')
 expect('TERM right after the start', run('planted', 'sleeps', path='planted.sh'), (143, ''))
 expect('a TERM that is lost', run('lost', 'sleeps', signal.SIGTERM, ready='.env', first=here + '/slow:'), (143, ''))
+expect('a TERM that ends timeout alone', run('early', 'sleeps', signal.SIGTERM, first=here + '/early:'), (143, ''))
 X
 }
 

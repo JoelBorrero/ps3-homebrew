@@ -81,8 +81,9 @@ exit 0; booting an `.elf` instead of a `.self` crashes (`Access violation execut
   `rpcs3: firmware missing` (3; non-zero exit and RPCS3's own output, not the TTY, says `Firmware is missing`),
   `rpcs3: failed (exit <n>)` (`<n>`). A missing RPCS3 or program, a failed `mktemp` or `seconds` below 1 exits 2. The lane reads the result from this last line, not from the exit code. On anything but ok it first prints the last
   20 lines of RPCS3's output.
-- HUP, INT and TERM to the script end RPCS3 as well (after 5 seconds with KILL) and remove the folder; the exit code is
-  129, 130 or 143, with no last line. `tools/ps3-emulator-lane.sh` does not pass a signal on.
+- HUP, INT and TERM to the script end RPCS3 as well and remove the folder; the exit code is 129, 130 or 143, with no last
+  line. RPCS3 gets TERM first. KILL follows after 5 seconds, or at once when `timeout` is gone and RPCS3 is not.
+  `tools/ps3-emulator-lane.sh` does not pass a signal on.
 - `tools/ps3-emulator-lane.sh [test...]` runs every folder in `tests/ps3-emulator` (`PS3_TESTS_DIR`) or the folders
   given. A test is a PSL1GHT project (`Makefile`, `source/`) with `<folder>.expected` beside it. The lane copies the
   folder to a temporary folder of the same name (PSL1GHT's Makefiles name the target after the folder), runs `make`,

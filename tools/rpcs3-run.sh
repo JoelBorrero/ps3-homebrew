@@ -124,10 +124,11 @@ mkdir -p "$dir/config/rpcs3" "$dir/cache"
 rc=0
 ended=
 # On a signal, end RPCS3 too: timeout passes TERM on, and 5 seconds later KILL. $! is set together with the start. Again
-# until it is gone, since a TERM that comes before the new process has become timeout can be lost.
+# until it is gone, since a TERM that comes before the new process has become timeout can be lost. Then KILL to timeout's
+# process group: a TERM that comes when timeout has just started RPCS3 ends timeout alone.
 stop() { # <exit code>
   trap '' HUP INT TERM
-  if [ -z "$ended" ] && [ -n "${!-}" ]; then while kill -TERM "$!"; do sleep 0.2; done; wait "$!"; fi 2> /dev/null
+  if [ -z "$ended" ] && [ -n "${!-}" ]; then while kill -TERM "$!"; do sleep 0.2; done; wait "$!"; kill -KILL -- "-$!"; fi 2> /dev/null
   exit "$1"
 }
 trap 'stop 129' HUP

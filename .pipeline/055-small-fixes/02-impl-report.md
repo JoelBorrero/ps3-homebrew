@@ -60,6 +60,21 @@ small tools test: 8 passed, 0 failed
 - `bash tests/tools/lanes_test.sh ps3_environment` - 1 passed, 0 failed
 - Not run: `tools/checks.sh` itself, `checks_test.sh`, `package_test.sh` and the rest of `lanes_test.sh`. They come with the complete run
 
+## Round 1 fixes
+From the fix plan in `04-triage.md`, on top of the merge with `main`.
+- **m1:** after the `wait`, `stop` in `rpcs3-run.sh` sends KILL to `timeout`'s process group. The comment and `docs/rpcs3.md` say so. New case `a TERM that ends timeout alone`,
+  with the review's stand-in for `timeout`.
+- **Neighbour folder:** `case_make_pack` has a link from `pack` to `pack-old`.
+- **Second signal:** the emulator that does not end on TERM now notes it, and the case then sends INT. The exit code stays 143. It waits for that note, so no time decides.
+- **A signal after the emulator's end has no case.** With the signal planted after `ended=1`, the exit code and what is left are the same with and without that line (reasoned, not run).
+
+Each fix taken out again makes its case fail: `early: exit 143, and the emulator lives on`; `(130, ''), not (143, '')`; `a texture in a folder whose name begins with the pack's: exit 0`.
+
+`small_tools_test.sh` on 2 processors, beside 053's complete run: two side by side, 96 s each, then one alone, 83 s: 8 passed, 0 failed, three times. No process or folder was left.
+
+**Not run:** `lane_selftest` with the real RPCS3. 053's complete run held the machine, so it is left to this ticket's complete run. The path without a signal did not change
+in this round.
+
 ## Known gaps / doubts
 - The new test takes about 70 s alone and up to 2 minutes under load; `rpcs3_run` is 14 s of it, and `split_reference` ended last. It lengthens `tests-tools`, already the longest job.
 - The limits in the test (100 s for the script to end, 30 s for a process to go) only end a case that has failed. A machine that stops for longer would fail it.
