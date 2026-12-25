@@ -1,7 +1,8 @@
 # Kart Racer
 
 Written by ticket 017. Kart Racer v0.1 (`HBKR00017`) is the project's own kart race: one original track, 3 laps, a
-countdown, a race timer and positions, for 1 to 4 players in split-screen. The track, the colours and the sounds were
+countdown, a race timer and positions, for 1 to 4 players in split-screen. Every race has 4 karts: since 047 the computer
+drives those without a player ([Rivals](#rivals)). The track, the colours and the sounds were
 all made for this project, in code. Since 018 the drivers and karts come from packs
 ([packs.md](packs.md)): a default pack built into the game, and any packs installed on the PS3; each player picks a
 driver before the race.
@@ -34,27 +35,32 @@ scans for packs or prints pack lines, plays the committed replay with 4 players 
 logic ticks a frame and a fixed interpolation of 0, so it never depends on the machine's speed; it simulates the
 audio port as Input and Sound's test build does, prints the race hash at the end and exits. The emulator lane builds
 it from `tests/ps3-emulator/kart_frames/Makefile`. For the owner, both builds are made with `tools/package.sh` and share one version
-counter ([toolchain.md](toolchain.md), "Packages for the owner"). The **packs test build**, `KART_PACKS_TEST=1` (title "Kart Racer
+counter ([toolchain.md](toolchain.md), "Packages for the owner"). The **rivals test build**, `KART_RIVALS_TEST=1` (title "Kart Racer
+Rivals Test"), is the emulator lane's `kart_rivals_frames`. The **packs test build**, `KART_PACKS_TEST=1` (title "Kart Racer
 Packs Test"), is the emulator lane's `kart_packs_frames` ([packs.md](packs.md), "Tests"). Run `make clean` before
 building with another value.
 
 ## Driver select
 
 Before each race every player picks a driver, from all packs (the built-in default pack first, then the installed
-ones by folder name). Each player has a panel in its own view: the driver's portrait, `< name >` in the driver's
-colour, the pack's name, `DRIVER n/N`, and `CROSS: READY` or `READY  CIRCLE: CHANGE`.
+ones by folder name), and the players choose the rivals' level together. Each player has a panel in its own view: the driver's portrait, `< name >` in the driver's
+colour, the pack's name, `DRIVER n/N`, `CROSS: READY` or `READY  CIRCLE: CHANGE`, and with 1 to 3 players `UP DOWN: RIVALS NORMAL`.
 
 | Button | Does |
 |---|---|
 | Left and right (D-pad or left stick) | previous or next driver, across all packs (wraps round) |
+| Up and down (D-pad or left stick) | the rivals' level: easy, normal or hard, one for all players, kept between races |
 | Cross | confirm |
 | Circle | un-confirm |
 
-The countdown starts when every player has confirmed. Two players may pick the same driver. At the first select
+Of the stick only the larger axis counts, and a push counts only from the centre, so a diagonal push changes one thing. A player who has confirmed changes neither
+the driver nor the level. The countdown starts when every player has confirmed. Two players may pick the same driver. At the first select
 player n starts on driver n (the default pack's four drivers, Bolt, Dulce, Vera Post and Basalt; see
 [drivers.md](drivers.md)); after a race, START comes back to the
 select with each player on its last choice, nobody confirmed. A pad that connects during the select joins as the
-next player with the first driver; one that connects during the countdown joins too, with the first driver. The
+next player with the first driver; one that connects during the countdown joins too (see Players below). Rivals get the
+first drivers that no player and no other rival has. With 3 or 4 views the select and the results need 720p: at 720x480 a
+quadrant is too narrow for them. The
 driver changes only the kart's mesh and texture, the HUD portrait and the name: every kart drives the same.
 
 ## Controls
@@ -64,20 +70,23 @@ driver changes only the kart's mesh and texture, the HUD portrait and the name: 
 | Cross | throttle |
 | Square | brake; held from a stop, reverse |
 | Left stick or D-pad left and right | steer (the D-pad steers fully) |
-| START | pause and resume; after the race, back to the driver select |
+| START | pause and resume; when every player has finished, back to the driver select, also while rivals still drive |
 | SELECT and START held together, any pad | exit |
 | PS button menu, Quit | exit |
 
 **Players:** every pad connected when the driver select starts is a player, in pad order (pads 1 to 4). A pad that connects
-during the countdown joins after them, so no player changes pad or view; a pad that drops during the countdown
+during the countdown joins after them and takes over the next rival's kart, so no player changes pad or view. The new
+player keeps the driver it chose last when no other kart has that one, and else takes the rival's. A pad that drops during the countdown
 changes nothing until the next race; one that connects after GO waits for the next race. With no pad connected, pad
-1 stands in for player 1 until a pad connects. A pad pulled out mid-race leaves its kart with no input. The views follow Split-Screen's layout: 1 whole
+1 stands in for player 1 until a pad connects. A pad pulled out mid-race leaves its kart with no input;
+rivals drive round it. The views follow Split-Screen's layout: 1 whole
 screen, 2 top and bottom, 3 or 4 in quadrants (with 3 the fourth quadrant is grey).
 
 ## Rules
 
 - **Countdown:** 3 s (3, 2, 1, then GO), a beep at each number and a higher one at GO. Nothing moves before GO.
-- **Grid:** 2 by 2 behind the finish line, facing forwards: player 1 front left, 2 front right, 3 and 4 behind.
+- **Grid:** 2 by 2 behind the finish line, facing forwards: player 1 front left, 2 front right, 3 and 4 behind; rivals take
+  the places after the players.
 - **Laps:** the lap is cut into 4 quarters by distance along the centre line. A kart passes a checkpoint when it moves
   forwards into the next quarter with the earlier checkpoints passed; a lap counts when it moves from the last
   quarter into the first with all 3 checkpoints passed. Crossing the line backwards counts and undoes nothing;
@@ -87,13 +96,54 @@ screen, 2 top and bottom, 3 or 4 in quadrants (with 3 the fourth quadrant is gre
 - **Positions:** finished karts first, in the order they finished; then by progress, which is (lap - 1) times the lap
   length plus the distance since the line (negative behind the line, so a kart that reverses over the line drops
   back); then by player number.
-- **Race over:** when every kart has finished, or 60 s after the first finisher. START goes back to the driver
-  select.
+- **Race over:** when every kart has finished, or 60 s after the first finisher, player or rival. From the first finish
+  on, a player who still drives sees `TIME LEFT <seconds>`. Against rivals that is about 133 s after GO on easy, 122 s on
+  normal and 119 s on hard (the mean time of the first rival, plus 60 s). START goes back to the driver select as soon as
+  every player has finished.
 - **Pause:** no logic runs and the timer stops.
 
 The HUD in each view shows the driver's 64x64 portrait, then `P<n>` and the driver's name in its colour,
 `LAP <n>/3`, `TIME m:ss.cc` and `POS 1ST` (or `FINISHED 2ND`); the countdown and GO
-are big in the middle of each view; the bottom-right corner of the screen shows the frame time (`FRAME 16.7 MS`).
+are big in the middle of each view; when every player has finished, or the race is over, each view lists the 4 places with
+driver and time (`-:--.--` for a kart that has not finished); the bottom-right corner of the screen shows the frame time (`FRAME 16.7 MS`).
+
+## Rivals
+
+`bot.c` drives the karts without a player. It writes the same input as a pad, so rivals have the same speed, grass and
+contacts as players. They never slow down or speed up because of where a player is.
+
+- **Line:** at the start of a race the centre line is pulled tight inside the asphalt, up to 5 units to either side. Each
+  rival follows a share of that short way round, plus an offset that changes 8 times a lap.
+- **Speed:** each rival has a pace above which it lifts the throttle. One part of it changes 8 times a lap, another once a
+  lap, so rivals pass each other. They never brake.
+- **Other karts:** a rival aims beside a kart that is near ahead or beside it, on the side that is free and closest.
+- **Seed:** deals the three paces of a level to the karts and makes all the changes. It is the number of frames shown before
+  the race, and the TTY prints it. The same seed, level and inputs give the same race.
+
+The level table is at the top of `bot.c`, and it is the only place to tune. After a change, record the expected outputs of
+`kart_bot_test`, `kart_levels_test`, `kart_bot` and `kart_rivals_frames` again, and print this table with
+`gcc -std=c11 -O2 tests/kart/levels.c -o /tmp/levels && /tmp/levels`. Times in seconds, 60 races for each number:
+
+| Level | 1st, 2nd, 3rd rival, mean | Fastest to slowest | Flying laps |
+|---|---|---|---|
+| Easy | 73.0, 79.5, 90.5 | 67.7 to 99.5 | 21.5 to 34.5 |
+| Normal | 62.0, 65.1, 69.0 | 59.4 to 74.1 | 19.2 to 25.3 |
+| Hard | 59.0, 60.0, 61.4 | 57.6 to 64.1 | 18.9 to 21.7 |
+
+| Model of a player | Its race on easy | Places 1 to 4 on easy | on normal | on hard |
+|---|---|---|---|---|
+| Expert | 57.9 | 60, 0, 0, 0 | 60, 0, 0, 0 | 60, 0, 0, 0 |
+| Good | 60.0 | 60, 0, 0, 0 | 58, 2, 0, 0 | 15, 28, 15, 2 |
+| Casual | 64.3 | 60, 0, 0, 0 | 5, 37, 16, 2 | 0, 0, 1, 59 |
+| Beginner | 76.7 | 7, 44, 9, 0 | 0, 0, 0, 60 | 0, 0, 0, 60 |
+| Beginner, slips of 0.5 s every 8 s | 86.5 | 0, 4, 43, 13 | 0, 0, 0, 60 | 0, 0, 0, 60 |
+| Beginner, slips of 0.75 s every 5 s | 110.7 | 0, 0, 0, 60 | 0, 0, 0, 60 | 0, 0, 0, 60 |
+
+The models are scripts that imitate a person (`tests/kart/models.h`). Trust their order, not their seconds: nobody has
+measured a real beginner. Slips are moments in which the model holds its last input. A model's time is the mean of
+the races it finished: the last one was cut off, 60 s after the first finisher, in 1 of 60 races on easy, 6 on normal and
+12 on hard. The fastest race that a search found
+is 56.9 s.
 
 ## The race logic
 
@@ -109,6 +159,8 @@ PowerPC and the PS3 give the same bits.
 | `kart.c` | one kart's tick: throttle, brake and reverse, drag, top speed 30 units/s, a hard slow-down to 8 units/s off the asphalt, steering scaled by speed, position clamped to the world rectangle; kart-to-kart contact (closer than 2 units: pushed apart along the line between them, along +x when at the same point, pairs in index order) |
 | `race.c` | countdown, racing, finishing, race over; laps, checkpoints, progress, places; events for the sounds |
 | `replay.c` | replay playback and `race_hash`, a 64-bit FNV-1a over every field, each written as 4 little-endian bytes by shifts |
+| `bot.c` | the rivals (above); `struct bots` is apart from `struct race`, so `race_hash` does not see it |
+| `lineup.c` | who drives which kart: players, pads, drivers, a pad that joins; apart from the program so that the host can test it |
 | `trig_table.c` | the sine table, written by `tools/kart-trig.py` (do not edit) |
 
 Off the track's asphalt (on no segment's, the whole track checked) a kart is on the grass. When a kart cuts across
@@ -123,17 +175,19 @@ so a kart can never be found on the other side of the infield.
 
 Made at start by `synth_blip` (013), no sound file: the countdown beep (0.12 s at 660 Hz), GO (0.35 s at 1320 Hz), a
 lap (0.1 s rising from 990 to 1480 Hz) and a finish (two notes together, 523 and 659 Hz, 0.5 s). Lap and finish
-sounds are panned to the side of the screen the player's view is on.
+sounds are panned to the side of the screen the player's view is on. Rivals make no sound.
 
 ## TTY
 
 `kart: start`, `kart: pack <folder> skipped: <rule>` for each pack folder that fails, `kart: packs <n>` and `kart: pack
 <i> <folder>: <name>: <drivers>` per pack, `kart: audio port open` (or the audio back end's `input: error audio ...`
-line), `kart: players <n>` and `kart: player <p> drives <driver> (<pack>)` at each race start, `kart: go`, `kart: player <p> lap <n>` when lap n starts (from lap 2), `kart: player <p> finished
-<place> <m:ss.cc>`, `kart: race over`, `kart: frame <n>` every 60 frames, `kart: frame time avg <us> us over 120
+line), `kart: players <n>` and `kart: player <p> drives <driver> (<pack>)` at each race start, `kart: rivals <n> <level>
+seed <s>` when there are any, the first two again when a pad joins in the countdown, `kart: go`, `kart: player <p> lap <n>` when lap n starts (from lap 2), `kart: player <p> finished
+<place> <m:ss.cc>`, `kart: rival <kart> finished <place> <m:ss.cc>`, `kart: race over`, `kart: frame <n>` every 60 frames, `kart: frame time avg <us> us over 120
 frames, dropped <d>` every 120 frames (ticks dropped by the fixed step after stalls), and at exit `kart: dropped <d>`
 and `kart: done after <n> frames`. The replay build prints no timing lines; it ends with `kart: hash <16 hex>`,
-`kart: replay ended after <ticks> ticks`, `kart: sounds finished <n>` and `kart: done after <n> frames`.
+`kart: replay ended after <ticks> ticks`, `kart: sounds finished <n>` and `kart: done after <n> frames`. When START ends a race early, after every player has
+finished, there is no `kart: race over`.
 
 ## What is tested where
 
@@ -145,6 +199,10 @@ and `kart: done after <n> frames`. The replay build prints no timing lines; it e
 | host | `tests/host/kart_trig_test.c` | the table against `sin`, within 1 unit |
 | big-endian | `tests/big-endian/kart_replay.c` | the replay test built for big-endian PowerPC: the same hash |
 | ps3-emulator | `tests/ps3-emulator/kart_frames` | the replay build in RPCS3: 4 views drawn every frame, the same hash, about 530 frames |
+| host, big-endian | `tests/host/kart_bot_test.c`, `tests/big-endian/kart_bot.c` | whole races with 1 to 3 scripted players and their hashes; rivals finish against players who stand still, reverse, drive the wrong way, block or hunt them, from any place, and pushed |
+| host | `tests/host/kart_levels_test.c` | easy, normal and hard are apart, no rival is too fast, rivals pass each other, few contacts |
+| host | `tests/host/kart_lineup_test.c` | pads, players and drivers in the select and the countdown, for every case; the seconds left; the stick |
+| ps3-emulator | `tests/ps3-emulator/kart_rivals_frames` | the races of `kart_bot` in RPCS3 with 1, 2 and 3 views, one player joining in the countdown: the same hashes, 304 frames |
 | host, big-endian | `tests/host/kart_pack_test.c`, `tests/big-endian/kart_pack.c` | the pack reader ([packs.md](packs.md)) |
 | ps3-emulator | `tests/ps3-emulator/kart_packs_frames` | pack discovery under `/dev_hdd0/game`, skip lines, the select screen and karts drawn from packs |
 
@@ -179,3 +237,5 @@ For the owner (from the plan's "Checks for the owner"); the main session runs 1 
 2. Four controllers, when the owner has them: a 4-player race in RPCS3; each view follows its own kart; the TTY
    prints `kart: players 4`; frame time recorded.
 3. Real PS3 (HEN): a 4-player race: did it hold 30 fps, did laps count right, did any kart get stuck.
+4. Rivals (047): the level in the select; a race on each level, with place and time; rivals get round a player who stands still or
+   drives the wrong way; the results; START after your own finish; a second pad that connects in the countdown.

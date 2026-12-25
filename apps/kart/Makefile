@@ -14,6 +14,8 @@
 # players at 8 ticks a frame instead of reading pads, simulates the audio port, prints the race hash and exits at
 # the race's end (see source/main.c). Its title is "Kart Racer Replay", with the same APPID, so installing one
 # package replaces the other. Run make clean before building with another value.
+# KART_RIVALS_TEST=1 builds the emulator lane's rivals test (tests/ps3-emulator/kart_rivals_frames): three races with 1,
+# 2 and 3 scripted players against easy, normal and hard rivals, whose hashes it prints.
 # KART_PACKS_TEST=1 builds the emulator lane's packs test (tests/ps3-emulator/kart_packs_frames): it makes its own
 # pack folders under /dev_hdd0/game, scans them, prints the packs, confirms the first driver for 4 players, draws a
 # few frames, removes its folders and exits.
@@ -57,6 +59,11 @@ KART_REPLAY ?=
 ifneq ($(strip $(KART_REPLAY)),)
 TESTFLAGS	:=	-DKART_REPLAY=1
 TITLE		:=	Kart Racer Replay
+endif
+KART_RIVALS_TEST ?=
+ifneq ($(strip $(KART_RIVALS_TEST)),)
+TESTFLAGS	:=	-DKART_REPLAY=1 -DKART_RIVALS_TEST=1
+TITLE		:=	Kart Racer Rivals Test
 endif
 KART_PACKS_TEST ?=
 ifneq ($(strip $(KART_PACKS_TEST)),)

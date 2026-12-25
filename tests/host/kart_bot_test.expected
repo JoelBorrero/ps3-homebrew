@@ -1,0 +1,30 @@
+ok   track_init
+hash 7a3becfe23b20413
+ok   all 4 karts of that race finished
+hash ca11f7d19631ca81
+ok   all 4 karts of that race finished
+hash 8173dcdb95b4bc66
+ok   all 4 karts of that race finished
+ok   the rivals' line is shorter than the centre line
+ok   the rivals' line stays within BOT_EDGE of the centre line
+ok   bots_drive leaves the players' inputs as they were
+ok   bots_drive writes every rival's input
+ok   a level out of range is refused
+ok   a rival steers round a kart ahead
+ok   and round a kart just across the line
+ok   and keeps off a kart beside it, just behind the line
+ok   a kart far ahead changes nothing
+ok   of two sides it takes the free one, not the nearer one
+rivals not finished 0: players who stand still
+ok   every rival finished
+rivals not finished 0: players who reverse
+ok   every rival finished
+rivals not finished 0: players who drive the wrong way
+ok   every rival finished
+rivals not finished 0: players who park on the road
+ok   every rival finished
+rivals not finished 0: players who drive at rivals
+ok   every rival finished
+ok   every rival finished from any place, also exactly backwards
+ok   every rival finished though pushed and turned
+kart_bot: all passed
