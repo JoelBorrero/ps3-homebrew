@@ -175,6 +175,11 @@ void rt_c_ftell(guest_cpu *cpu, uint64_t at);
 void rt_c_rewind(guest_cpu *cpu, uint64_t at);
 void rt_c_remove(guest_cpu *cpu, uint64_t at);
 void rt_c_getreent(guest_cpu *cpu, uint64_t at);
+/* Ticket 051, for libnx programs too. */
+void rt_c_errno(guest_cpu *cpu, uint64_t at);
+_Noreturn void rt_c_assert_func(guest_cpu *cpu, uint64_t at);
+void rt_c_strcspn(guest_cpu *cpu, uint64_t at);
+void rt_c_srand(guest_cpu *cpu, uint64_t at);
 _Noreturn void rt_c_exit(guest_cpu *cpu, uint64_t at);
 void rt_c_errno_location(guest_cpu *cpu, uint64_t at);
 
@@ -913,6 +918,7 @@ void rt_v_sub_4s(uint64_t *d, const uint64_t *n, const uint64_t *m);
 void rt_v_mul_4s(uint64_t *d, const uint64_t *n, const uint64_t *m);
 void rt_v_cmgt_4s(uint64_t *d, const uint64_t *n, const uint64_t *m);
 void rt_v_umax_16b(uint64_t *d, const uint64_t *n, const uint64_t *m);
+void rt_v_umaxp_4s(uint64_t *d, const uint64_t *n, const uint64_t *m); /* ticket 051 */
 void rt_v_shl_4s(uint64_t *d, const uint64_t *n, unsigned shift);
 void rt_v_sshr_2s(uint64_t *d, const uint64_t *n, unsigned shift);
 void rt_v_sshr_4s(uint64_t *d, const uint64_t *n, unsigned shift);

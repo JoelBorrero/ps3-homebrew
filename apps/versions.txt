@@ -8,7 +8,7 @@ HBKR00012  01.01  sprites        Sprites and Text
 HBKR00013  01.00  input          Input and Sound
 HBKR00015  01.00  basics3d       3D Basics
 HBKR00016  01.00  split          Split-Screen
-HBKR00017  01.03  kart           Kart Racer
+HBKR00017  01.04  kart           Kart Racer
 HBKR00025  01.00  nxhello        Switch Hello
 HBKR00026  01.00  breakout       Switch Breakout
 HBKR00033  01.00  xlat_cthreads  Translated cthreads (store buffering)

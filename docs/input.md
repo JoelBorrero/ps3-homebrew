@@ -17,8 +17,8 @@ make -C apps/input clean    # removes build/ and every output
 
 Build outputs land in `apps/input/` and `apps/input/build/` and are not committed; run `make clean` when you are
 done. The build compiles `apps/input/source`, the portable engine code in `engine/src`, the PS3 video module in
-`engine/ps3` and the PS3 pad and audio back ends in `engine/ps3/extra`, with `-std=c11 -fasm -O2 -Wall -Wextra -Werror`,
-and links `-laudio`. Only this app compiles `engine/ps3/extra`: the other apps do not link the audio library.
+`engine/ps3` and the PS3 pad and audio back ends and the ticker in `engine/ps3/extra`, with `-std=c11 -fasm -O2 -Wall -Wextra -Werror`,
+and links `-laudio`. Only this app and Kart Racer compile `engine/ps3/extra`: the other apps do not link the audio library.
 `-std=c11` (never `gnu11`) keeps GCC from fusing the mixer's float operations into multiply-adds; `-fasm` keeps
 the `asm` keyword that PSL1GHT's headers use.
 
@@ -37,9 +37,10 @@ The code:
 |---|---|
 | `engine/src/input.c` | button edges, pending presses (`input_take`), sticks (`input_stick`), the pad's button bytes (`input_from_pad`) |
 | `engine/src/fixedstep.c` | fixed-step accounting in integers (`fixedstep_advance`, `fixedstep_alpha`) |
-| `engine/src/mixer.c` | 8 voices, mixing, the audio ring (`audio_ring_due`), `synth_blip` |
+| `engine/src/mixer.c` | 8 voices, 10 loops, mixing, the audio ring (`audio_ring_due`), `synth_blip` |
 | `engine/ps3/extra/pad.c` | pads 0 to 3 through `ioPadGetInfo` and `ioPadGetData` |
 | `engine/ps3/extra/audio.c` | the audio port: open, pump once a frame, close |
+| `engine/ps3/extra/ticker.c` | a thread that calls a function again and again, with a lock (Kart Racer's audio; not used here) |
 | `apps/input/source/main.c` | the panels, the logic step, the sounds, timing, TTY, exit |
 
 Host tests: `tests/host/input_test.c`, `fixedstep_test.c`, `mixer_test.c`; big-endian: `tests/big-endian/mixer_bytes.c`
@@ -96,6 +97,10 @@ read.
 The mixer has 8 voices and steals none: a ninth sound while 8 play is skipped. Per voice,
 `l = gain * (256 - pan) / 512` and `r = gain * (256 + pan) / 512`; each sample adds `s * l` and `s * r` to `int32_t`
 sums, clamped to `[-32768 * 256, 32767 * 256]`, and each output is `(float)sum / (32768.0f * 256.0f)`.
+
+The mixer also has 10 loops, for sounds that go on, like Kart Racer's engines and music (this app uses none). A loop has a pitch, a gain and a pan. A new
+setting is reached in a glide of 1,024 samples (21 ms), so that nothing clicks. Between two samples of a loop the mixer takes the straight line. A silent
+loop stands still and costs nothing. A loop never takes a voice.
 
 The audio port has 16 blocks of 256 stereo frames (5.3 ms each). Once per frame the app reads the port's read index
 and writes the blocks from the next unwritten one up to 14 blocks ahead of the reader (75 ms), never the block being

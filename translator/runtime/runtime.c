@@ -817,6 +817,20 @@ void rt_v_umax_16b(uint64_t *d, const uint64_t *n, const uint64_t *m) { v_op3(V_
 void rt_v_fadd_4s(uint64_t *d, const uint64_t *n, const uint64_t *m) { v_op3(V_FADD, 32, d, n, m); }
 void rt_v_fmul_4s(uint64_t *d, const uint64_t *n, const uint64_t *m) { v_op3(V_FMUL, 32, d, n, m); }
 
+/* UMAXP (051): the larger of each pair of neighbours, unsigned: n's two pairs, then m's. */
+void rt_v_umaxp_4s(uint64_t *d, const uint64_t *n, const uint64_t *m)
+{
+  uint64_t r[2] = {0, 0};
+  unsigned i;
+  for (i = 0; i < 4; i++) {
+    const uint64_t *from = i < 2 ? n : m;
+    const uint64_t a = v_get(from, 2 * i & 3, 32), b = v_get(from, (2 * i & 3) + 1, 32);
+    v_set(r, i, 32, a > b ? a : b);
+  }
+  d[0] = r[0];
+  d[1] = r[1];
+}
+
 /* SHL: shift 0 to 31. */
 void rt_v_shl_4s(uint64_t *d, const uint64_t *n, unsigned shift)
 {

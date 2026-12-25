@@ -1,0 +1,127 @@
+UMOV B: 0e073c61 is UMOV B to-w; 16 of 18 neighbours refused
+  0a073c61 is AND W sreg
+  0e063c61 is UMOV H to-w
+UMOV H: 0e063c61 is UMOV H to-w; 16 of 19 neighbours refused
+  0a063c61 is AND W sreg
+  0e043c61 is UMOV S to-w
+  0e073c61 is UMOV B to-w
+UMOV S: 0e0c3c61 is UMOV S to-w; 17 of 20 neighbours refused
+  0a0c3c61 is AND W sreg
+  0e0e3c61 is UMOV H to-w
+  0e0d3c61 is UMOV B to-w
+UMAXP 4S: 6ea2a461 is UMAXP 4S vec; 15 of 17 neighbours refused
+  6ca2a461 is STP D post
+  6ea28461 is SUB 4S vec
+CNT 8B: 0e205861 is CNT 8B vec; 20 of 22 neighbours refused
+  1e205861 is FMIN S reg
+  0a205861 is BIC W sreg
+ADDV 8B: 0e31b861 is ADDV 8B across; 22 of 22 neighbours refused
+UQSUB H: 7e622c61 is UQSUB 1H vec; 17 of 17 neighbours refused
+MVNI 4S lsl: 6f052461 is MVNI 4S imm; 13 of 17 neighbours refused
+  2f052461 is MVNI 2S imm
+  4f052461 is MOVI 4S imm
+  6b052461 is SUBS W sreg
+  6d052461 is STP D off
+MVNI 4S msl: 6f05d461 is MVNI 4S imm; 15 of 18 neighbours refused
+  2f05d461 is MVNI 2S imm
+  4f05d461 is MOVI 4S imm
+  6d05d461 is STP D off
+MVNI 2S lsl: 2f052461 is MVNI 2S imm; 13 of 17 neighbours refused
+  6f052461 is MVNI 4S imm
+  0f052461 is MOVI 2S imm
+  2b052461 is ADDS W sreg
+  2d052461 is STP S off
+MVNI 2S msl: 2f05d461 is MVNI 2S imm; 15 of 18 neighbours refused
+  6f05d461 is MVNI 4S imm
+  0f05d461 is MOVI 2S imm
+  2d05d461 is STP S off
+MOVI 2D: 6f05e461 is MOVI 2D imm; 15 of 19 neighbours refused
+  2f05e461 is MOVI 1D imm
+  6d05e461 is STP D off
+  6f056461 is MVNI 4S imm
+  6f05c461 is MVNI 4S imm
+SHL 2S: 0f255461 is SHL 2S imm; 15 of 17 neighbours refused
+  4f255461 is SHL 4S imm
+  1f255461 is FNMADD S reg
+SHL D: 5f455461 is SHL 1D imm; 15 of 16 neighbours refused
+  1f455461 is FMADD D reg
+USHR 2S: 2f250461 is USHR 2S imm; 13 of 17 neighbours refused
+  0f250461 is SSHR 2S imm
+  2b250461 is ADDS W ereg
+  2d250461 is STP S off
+  2f050461 is MVNI 2S imm
+USHR D: 7f450461 is USHR 1D imm; 15 of 16 neighbours refused
+  7d450461 is LDR H uoff
+NEG 2S: 2ea0b861 is NEG 2S vec; 21 of 22 neighbours refused
+  2ca0b861 is STP S post
+FABD S: 7ea2d461 is FABD 1S vec; 16 of 17 neighbours refused
+  7ee2d461 is FABD 1D vec
+FABD D: 7ee2d461 is FABD 1D vec; 16 of 17 neighbours refused
+  7ea2d461 is FABD 1S vec
+FCMLT S: 5ea0e861 is FCMLT 1S zero; 21 of 22 neighbours refused
+  5ca0e861 is LDR D lit
+ADD 2S: 0ea28461 is ADD 2S vec; 15 of 17 neighbours refused
+  4ea28461 is ADD 4S vec
+  2ea28461 is SUB 2S vec
+SUB 2S: 2ea28461 is SUB 2S vec; 14 of 17 neighbours refused
+  6ea28461 is SUB 4S vec
+  0ea28461 is ADD 2S vec
+  2ca28461 is STP S post
+ADD D: 5ee28461 is ADD 1D vec; 15 of 17 neighbours refused
+  7ee28461 is SUB 1D vec
+  5ce28461 is LDR D lit
+SUB D: 7ee28461 is SUB 1D vec; 16 of 17 neighbours refused
+  5ee28461 is ADD 1D vec
+AND 8B: 0e221c61 is AND 8B vec; 11 of 17 neighbours refused
+  4e221c61 is AND 16B vec
+  2e221c61 is EOR 8B vec
+  1e221c61 is FCSEL S reg
+  0a221c61 is BIC W sreg
+  0ea21c61 is ORR 8B vec
+  0e621c61 is BIC 8B vec
+BIC 8B: 0e621c61 is BIC 8B vec; 12 of 17 neighbours refused
+  2e621c61 is BSL 8B vec
+  1e621c61 is FCSEL D reg
+  0a621c61 is BIC W sreg
+  0ee21c61 is ORN 8B vec
+  0e221c61 is AND 8B vec
+ORR 8B: 0ea21c61 is ORR 8B vec; 13 of 17 neighbours refused
+  2ea21c61 is BIT 8B vec
+  0aa21c61 is BIC W sreg
+  0e221c61 is AND 8B vec
+  0ee21c61 is ORN 8B vec
+ORN 8B: 0ee21c61 is ORN 8B vec; 12 of 17 neighbours refused
+  4ee21c61 is ORN 16B vec
+  2ee21c61 is BIF 8B vec
+  0ae21c61 is BIC W sreg
+  0e621c61 is BIC 8B vec
+  0ea21c61 is ORR 8B vec
+EOR 8B: 2e221c61 is EOR 8B vec; 11 of 17 neighbours refused
+  6e221c61 is EOR 16B vec
+  0e221c61 is AND 8B vec
+  2a221c61 is ORN W sreg
+  2c221c61 is STNP S off
+  2ea21c61 is BIT 8B vec
+  2e621c61 is BSL 8B vec
+BSL 8B: 2e621c61 is BSL 8B vec; 11 of 17 neighbours refused
+  6e621c61 is BSL 16B vec
+  0e621c61 is BIC 8B vec
+  2a621c61 is ORN W sreg
+  2c621c61 is LDNP S off
+  2ee21c61 is BIF 8B vec
+  2e221c61 is EOR 8B vec
+BIT 8B: 2ea21c61 is BIT 8B vec; 11 of 17 neighbours refused
+  6ea21c61 is BIT 16B vec
+  0ea21c61 is ORR 8B vec
+  2aa21c61 is ORN W sreg
+  2ca21c61 is STP S post
+  2e221c61 is EOR 8B vec
+  2ee21c61 is BIF 8B vec
+BIF 8B: 2ee21c61 is BIF 8B vec; 12 of 17 neighbours refused
+  0ee21c61 is ORN 8B vec
+  2ae21c61 is ORN W sreg
+  2ce21c61 is LDP S post
+  2e621c61 is BSL 8B vec
+  2ea21c61 is BIT 8B vec
+0ee28420: refused
+2ee28420: refused

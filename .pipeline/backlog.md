@@ -310,7 +310,6 @@ Findings deferred at ticket close, and questions for later tickets. Add the tick
 - No lane compiles the select and the main loop of the normal build (`apps/kart/source/main.c`). The review ran them natively with simulated pads; a test of that kind could stay.
 - A sign turned round where the rivals' line is read (`line_at` in `bot.c`) fails only by the recorded output.
 - A stick that trembles exactly at the edge of the centre can still press more than once in the select.
-- Next for the kart racer: engine sound and music.
 
 ## From 048
 - The owner's checks are open (048's summary): the stretch, the filter and the black bars, which no lane sees.
@@ -325,6 +324,20 @@ Findings deferred at ticket close, and questions for later tickets. Add the tick
   (HAYFIELD: 6 and 12). Decide after the owner's races.
 - If `main.c` drew HAYFIELD while the race runs on COPPER QUARRY, no lane would see it.
 - Things beside the road (trees, signs, a skyline): the picture is flat layers without depth, so they need meshes and depth.
+
+## From 051
+- **Before a package with translated maths code is shared with others:** newlib's notices (`COPYING.NEWLIB`) must go with it. The text is not on this machine.
+- A program built with `-flto` translates and prints empty lines, without a message. It did so before 051 too.
+- `sscanf`, `vsnprintf`, `time`, `setvbuf` and other small C calls: each with the port that needs it. `cos`, `tan`, `sincos` and `ldexp` need 5 more vector forms.
+- The first port that calls `tanhf` or `expf` for each sound sample must measure its sound code.
+- `fopen` with `x` on a file that exists sets no `errno`.
+- A real PS3's bits with subnormal numbers are assumed, not measured. `maths_frames` as a package would show them.
+
+## From 052
+- The owner's checks are open (052's summary). Check 5 is the only test of the audio thread with a real port.
+- No lane compiles the select, the pause and the lock of the normal build in `main.c`; the ticket's checks compared their text.
+- `apps/input/Makefile`: a comment still says that only Input and Sound uses `engine/ps3/extra`.
+- At 720x480 with 3 or 4 views, lines of the select lie over each other. It was so before; the docs ask for 720p.
 
 ## Decided
 - 001 (decided at 003's close): the owner gives check results in the chat; the main session writes them into the

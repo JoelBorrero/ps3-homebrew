@@ -1,0 +1,19 @@
+ticker: without a function refused: yes
+ticker: round 1 starts: yes
+ticker: a second one refused: yes
+ticker: 100 calls on its own: yes
+ticker: none while the lock is held: yes
+ticker: none after the stop: yes
+ticker: round 2 starts: yes
+ticker: 100 calls on its own: yes
+ticker: none while the lock is held: yes
+ticker: none after the stop: yes
+ticker: round 3 starts: yes
+ticker: 100 calls on its own: yes
+ticker: none while the lock is held: yes
+ticker: none after the stop: yes
+ticker: round 4 starts: yes
+ticker: 100 calls on its own: yes
+ticker: none while the lock is held: yes
+ticker: none after the stop: yes
+ticker: done

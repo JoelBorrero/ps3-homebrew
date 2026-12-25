@@ -19,7 +19,7 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
 repo=$(cd "$here/../.." && pwd -P)
 cd "$repo"
 
-ASM="arith logic muldiv branch loops memory calls fp simd simd2 simd3"
+ASM="arith logic muldiv branch loops memory calls fp simd simd2 simd3 simd4"
 CPROGS="cfuncs cswitch cmem cfloat cvec"
 LPROGS="clib cheap cheapbig cstr cthreads cthreads_lse cfbench"
 PROGS="$ASM $CPROGS $LPROGS"
