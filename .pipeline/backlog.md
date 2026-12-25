@@ -288,6 +288,12 @@ Findings deferred at ticket close, and questions for later tickets. Add the tick
 - The limit of 512 waiting blocks: a game that frees and takes again more small blocks than that pays about 1,000 instructions a pair in place of 264.
 - `realloc` never grows into the free block before it.
 
+## From 045
+- The owner's check is open: Starfall 01.01 over 01.00 in RPCS3 (045's summary).
+- `tests/switch-host/xlat_breakout/generate.sh` copies all of `third_party/switch-breakout`, also an old `build/`. Remove it after the copy.
+- `tests/tools/package_test.sh` takes about 8 minutes of processor time, and the tools' tests are the slowest job of a complete run.
+- `tools/package.sh` started in a container from the main checkout does not notice that the other worktrees are missing.
+
 ## From 046
 - Done: the big-endian lane's difference, process number and `BE_CFLAGS` (from 004).
 - `tools/rpcs3-run.sh`: after TERM the emulator goes on. Run `timeout` in the background, pass TERM to it and wait (see "From 003").

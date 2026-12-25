@@ -56,6 +56,9 @@ docker run --rm --pull=never --platform linux/amd64 -v ps3dev-opt:/opt \
     make -C /var/tmp/starfall pkg    # starfall.pkg and starfall.gnpdrm.pkg ("Starfall", HSTF00040)'
 ```
 
+This package says version 01.00, "not handed over". One for the owner is made with `bash tools/package.sh starfall`
+([toolchain.md](toolchain.md), "Packages for the owner").
+
 `make` alone gives `starfall.self`. The build runs `tests/switch-host/xlat_starfall/generate.sh` first: it copies the
 vendored source, applies the patch, builds it with `ports/starfall/Makefile`, checks that `recomp.py --stats` reports
 `unsupported: 0` and translates it. It runs again when the vendored source, the patch, the port's Makefile, `recomp.py` or

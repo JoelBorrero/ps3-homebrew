@@ -121,6 +121,8 @@ The clock is the time base: `now_us = (ticks / freq) * 1000000 + (ticks % freq) 
 
 For the owner (from the plan's "Checks for the owner"):
 
+The package is made with `bash tools/package.sh input` ([toolchain.md](toolchain.md), "Packages for the owner").
+
 1. Install `input.pkg` in RPCS3 and start Input and Sound: four panels, P1 `CONNECTED`, the others `NO PAD`, `TICKS`
    counting up.
 2. On P1, each button shows its name while held; the D-pad and the left stick move the square; the stick values
