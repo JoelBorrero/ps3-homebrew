@@ -54,8 +54,14 @@ def printable(s, lo, hi):
     return lo <= len(s) <= hi and all(0x20 <= ord(c) <= 0x7E for c in s)
 
 
+def check_link(folder, path):
+    if not assetc.below(path, folder):
+        raise PackError(path, 'a link out of the pack folder')
+
+
 def read_manifest(folder):
     path = os.path.join(folder, 'pack.txt')
+    check_link(folder, path)
     try:
         with open(path, 'rb') as f:
             raw = f.read()
@@ -134,6 +140,7 @@ def check_texture(path, data, portrait):
 
 def convert(folder, field, name):
     path = os.path.join(folder, name)
+    check_link(folder, path)
     try:
         with open(path, 'rb') as f:
             data = f.read()

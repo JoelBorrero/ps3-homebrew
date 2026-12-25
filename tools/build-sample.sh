@@ -12,10 +12,9 @@ die() { echo "build-sample: $*" >&2; exit 1; }
 [ $# -ge 1 ] || die "usage: build-sample.sh <workdir> [sample]"
 sample=${2:-samples/graphics/rsxtest}
 
-if ! command -v ppu-gcc > /dev/null 2>&1; then
-  # shellcheck source=tools/ps3dev-env.sh
-  source "$(dirname "${BASH_SOURCE[0]}")/ps3dev-env.sh"
-fi
+# Always, since ppu-gcc on PATH does not mean that the rest of the SDK's environment is set.
+# shellcheck source=tools/ps3dev-env.sh
+source "$(dirname "${BASH_SOURCE[0]}")/ps3dev-env.sh"
 command -v ppu-gcc > /dev/null 2>&1 || die "ppu-gcc not found; run tools/ps3dev-setup.sh first"
 
 mkdir -p "$1"

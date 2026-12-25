@@ -90,7 +90,7 @@ height: 4 background points near the corners, 1 below the triangle, the centroid
 corner. Every point is at least 4% of the height away from the triangle's edges, so small rasterisation differences
 do not matter. Only R, G and B are compared (alpha is ignored); a point passes when each is within 24 of the
 expected value. It prints `PASS` or `FAIL <name> got (r,g,b) want (r,g,b)` per point, then
-`triangle-reference: N passed, M failed`, and exits 0 only when all 9 pass. A file it cannot read prints
+`triangle-reference: N passed, M failed`, and exits 0 only when all 9 pass. A file it cannot read, or one of a few pixels, prints
 `triangle-reference: <reason>` and exits 2.
 
 ## Checklist

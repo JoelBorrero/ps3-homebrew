@@ -65,6 +65,7 @@ temporary folder.
      `.gltf` or `.glb` file in the folder), `driverN.texture` and `driverN.portrait` (PNG files in the folder),
      `driverN.color` (6 hex digits, `RRGGBB`: the driver's name colour on the HUD and the select screen).
    - Lines end in LF only; each key once; no other keys. Drivers may share files: each file goes into the pack once.
+   - `pack.txt`, the files it names and a mesh's buffer file may be links, but only to a file inside the pack folder.
 
 2. Model the kart in **kart space**: the same units as the track (017's karts are 2 long and 1.2 wide), **+x
    forward, +y up**, the origin on the ground at the kart's centre. The whole mesh must lie inside x -1.5 to 1.5,
@@ -85,7 +86,8 @@ temporary folder.
 
    The tool converts the files with `tools/assetc.py`, checks every limit on this page (a mesh outside kart space
    is refused with its bounds) and writes the `.kpk` with the same bytes on every run. `--pkg` also writes a PS3
-   package. Errors print `make-pack: <file>: <reason>` and leave no output.
+   package. Errors print `make-pack: <file>: <reason>` and leave no output. `data after the IEND chunk` means that the
+   program that saved the PNG left old bytes at its end: open the picture and save it again as a new file.
 
 ## Installing a pack
 
