@@ -144,7 +144,8 @@ case_jobs() {
   echo no-pass > tests/switch-ps3-emulator/x_frames/how; echo no-count > tests/switch-ps3-emulator/nxhello_frames/how
   echo pass-exit-1 > tests/switch-host/xlat_x/how; echo empty-code > tests/big-endian/a.c; echo fail > tests/host/a.c
   check 1 'regenerate.sh failed' 'host: 2 passed (3 + 0), 1 by exit code only' 'switch-host: 1 passed (2 + 0)' 'big-endian: 0 passed' \
-    '--- to run it alone: HOST_TIMEOUT=60 bash tools/host-lane.sh tests/host/a.c' || return 1
+    '--- to run it alone: HOST_TIMEOUT=60 bash tools/host-lane.sh tests/host/a.c' \
+    '--- to run it alone: PS3_TIMEOUT=300 bash tools/ps3-emulator-lane.sh tests/ps3-emulator/p' || return 1
   grep -qx 'the reason' ../out && grep -qx 'the reason' ../logs/checks/host.a.c.log || { echo "the job's log is not shown or kept"; return 1; }
   fails tests-tools/{one,two}_test.sh': exit 1' 'regenerate: exit 1' 'ps3-emulator/p: exit 255' 'ps3-emulator/q: no exit code: it was killed or never ran' \
     'switch-ps3-emulator/x_frames: exit 0, but no PASS line' "switch-ps3-emulator/nxhello_frames: the lane does not end '1 passed, 0 failed'" \
@@ -173,12 +174,14 @@ case_tests() {
 }
 # Runs that pass
 case_green() {
+  local line
   sed -i "s/^PACKAGES=.*/PACKAGES=('pack:PACK00001:Pack it')/; s/^ticket_before.*/ticket_before() { echo 'before runs'; }/" "$C"
   after 'test -s "$LOGS/host.a.c.log" \&\& test -s "$PACKAGE_DIR/pack/pack.pkg" || bad "no logs or package"'
   sed -i 's/\\&/\&/g' "$C"
-  CHECK_JOBS=9 check 0 'before runs' ' 6 jobs at once' 'host: 3 passed (3 + 0), 1 by exit code only' 'switch-host: 2 passed (2 + 0)' 'big-endian: 1 passed (1 + 0)' \
-    'ps3-emulator: 2 passed (2 + 0)' 'switch-ps3-emulator: 2 passed (2 + 0)' 'real-ps3: for the owner' 'scope: engine/* tests/* (2 files changed)' 'slowest: ' \
-    'tools tests: 2 passed (2 on the disk)'
+  CHECK_JOBS=9 check 0 'before runs' ' 6 jobs at once' 'real-ps3: for the owner' 'scope: engine/* tests/* (2 files changed)' 'slowest: ' || return 1
+  # Whole lines: the name of one lane can be the end of another's.
+  for line in 'host: 3 passed (3 + 0), 1 by exit code only' 'switch-host: 2 passed (2 + 0)' 'big-endian: 1 passed (1 + 0)' 'ps3-emulator: 2 passed (2 + 0)' \
+    'switch-ps3-emulator: 2 passed (2 + 0)' 'tools tests: 2 passed (2 on the disk)'; do grep -qxF "$line" ../out || { echo "no line: $line"; return 1; }; done
 }
 # Changes that the ticket names, files that every ticket may change, a link, and a PS3 test left out
 case_named_changes() {
@@ -291,19 +294,20 @@ case_nested_run() {
   mv tests/tools/run.sh tests/tools/run_all.sh; mv run tests/tools/run.sh
   check 0 'host: 3 passed'
 }
-case_tools_tests() { # run.sh leaves one out
+case_tools_tests() { # each way a file can fail, and a run.sh that takes another file or none
   lanes none
   local ok='echo "fake test: 1 passed, 0 failed"' end="run.sh does not end 'tools tests: 1 passed, 0 failed'" no="it does not end '<name> test: <n> passed, 0 failed'"
   cd tests/tools || return 1
   echo "$ok" > 'a b_test.sh'; : > empty_test.sh; echo 'echo "fake test: 0 passed, 0 failed"' > nothing_test.sh; echo "$ok; exit 3" > three_test.sh
+  echo 'echo "fake test: 1 passed, 1 failed"' > mixed_test.sh
   # The job's own shell is killed, by the fake lane.
   echo 'echo kill > "$TMPDIR/how"; bash ../../tools/host-lane.sh "$TMPDIR/how"' > kill_test.sh
   # run.sh takes another file for two_test.sh and none for four_test.sh: only its lines say so.
   echo "$ok" > four_test.sh
   sed -i '/^cd /a case $1 in two*) set -- one_test.sh ;; four*) echo "=== $1"; echo "tools tests: 0 passed, 0 failed"; exit 0 ;; esac' run.sh
   cd ../..
-  check 1 'tools tests: 2 passed (8 on the disk)' '--- to run it alone: TEST_JOBS=1 bash tests/tools/run.sh three_test.sh' || return 1
-  fails 'tests-tools/two_test.sh: run.sh did not run it' "tests-tools/four_test.sh: $end" "tests-tools/empty_test.sh: $no" "tests-tools/nothing_test.sh: $no" \
+  check 1 'tools tests: 2 passed (9 on the disk)' '--- to run it alone: TEST_JOBS=1 bash tests/tools/run.sh three_test.sh' || return 1
+  fails 'tests-tools/two_test.sh: run.sh did not run it' "tests-tools/four_test.sh: $end" "tests-tools/empty_test.sh: $no" "tests-tools/nothing_test.sh: $no" "tests-tools/mixed_test.sh: $no" \
     'tests-tools/three_test.sh: exit 1' 'tests-tools/kill_test.sh: no exit code: it was killed or never ran'
 }
 case_no_tools_tests() {
@@ -312,10 +316,10 @@ case_no_tools_tests() {
 }
 # Jobs that never get into the queue: the end asks the disk and the ticket, not the queue.
 case_not_in_the_queue() {
-  lanes none; sed -i "s/^PACKAGES=.*/PACKAGES=('pack:PACK00001:Pack it')/" "$C"; echo 'SCOPE+=(tools/checks.sh)' >> "$C"
-  sed -i 's/^folders=(/queue=(tests-tools\/one_test.sh); &/' tools/checks.sh
-  check 1 'tools tests: 1 passed (2 on the disk)' || return 1
-  fails {tests-tools/two_test.sh,regenerate,package/pack}': no job of this run passed it'
+  sed -i "s/^PACKAGES=.*/PACKAGES=('pack:PACK00001:Pack it')/" "$C"; echo 'SCOPE+=(tools/checks.sh) PS3_TESTS=(p)' >> "$C"
+  sed -i 's|^folders=(|queue=(tests-tools/one_test.sh host/a.c switch-host/xlat_nxhello switch-ps3-emulator/nxhello_frames); &|' tools/checks.sh
+  check 1 'tools tests: 1 passed (2 on the disk)' 'ps3-emulator: 0 passed (2 + 0); left out by PS3_TESTS: q' || return 1
+  fails {tests-tools/two_test.sh,regenerate,package/pack,host/b.c,host/bare.c,switch-host/xlat_x,big-endian/a.c,ps3-emulator/p,switch-ps3-emulator/x_frames}': no job of this run passed it'
 }
 case_no_command() { # for one job
   lanes none; echo 'SCOPE+=(tools/checks.sh)' >> "$C"; sed -i 's/^printf .*xargs -0 -I{} -P/: > "$WORK\/commands\/tests-tools.two_test.sh"\n&/' tools/checks.sh

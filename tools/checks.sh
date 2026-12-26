@@ -204,6 +204,7 @@ touched() { # <test> <its expected file>: did the ticket add or change it?
   for f in ${touched_files[@]+"${touched_files[@]}"}; do if [[ $f == "$1" || $f == "$2" || $f == "$1/"* ]]; then return 0; fi; done
   return 1
 }
+skipped() { [[ $1 == ps3-emulator ]] && test "${#PS3_TESTS[@]}" -gt 0 && ! has "${2##*/}" "${PS3_TESTS[@]}"; } # <lane> <test>: by PS3_TESTS
 in_queue() { has "$1/${2##*/}" ${queue[@]+"${queue[@]}"}; } # <lane> <test>
 expected_of() { if test -d "$1"; then e=$1.expected; else e=${1%.c}.expected; fi; } # <test>: sets "e" to the name the lanes look for
 # With -z, as in every list of names here: without it git puts a name with a quote, a backslash or a tab in quotes.
@@ -223,7 +224,7 @@ for lane in "${ALL_LANES[@]}"; do
   if has "$lane" ${LANES[@]+"${LANES[@]}"}; then
     test "${#tests[@]}" -gt 0 || bad "no tests in tests/$lane"
     for t in ${tests[@]+"${tests[@]}"}; do
-      if test "$lane" = ps3-emulator && test "${#PS3_TESTS[@]}" -gt 0 && ! has "${t##*/}" "${PS3_TESTS[@]}"; then
+      if skipped "$lane" "$t"; then
         left_out[$lane]+=" ${t##*/}"
       else
         queue+=("$lane/${t##*/}")
@@ -376,13 +377,18 @@ for q in "${queue[@]}"; do
   case $lane in switch-host) label=host ;; switch-ps3-emulator) label=ps3-emulator ;; *) label=$lane ;; esac
   if ! has "PASS tests/$q" ${log[@]+"${log[@]}"}; then job_failed "$q" "exit 0, but no PASS line"; continue; fi
   if test "$last" != "$label lane: 1 passed, 0 failed"; then job_failed "$q" "the lane does not end '1 passed, 0 failed'"; continue; fi
+  passed_jobs+=("$q")
   passed[$lane]=$((${passed[$lane]:-0} + 1))
 done
 # What had to run is asked of the disk and of the ticket, not of the queue: a job that never got into it has no result above.
 tools_tests
-tools_passed=0 names=()
-for p in ${PACKAGES[@]+"${PACKAGES[@]}"}; do names+=("${p%%:*}"); done
-for q in ${tests[@]+"${tests[@]}"} regenerate ${names[@]+"${names[@]/#/package/}"}; do
+tools_passed=0 tools_on_disk=${#tests[@]} due=(${tests[@]+"${tests[@]}"} regenerate)
+for p in ${PACKAGES[@]+"${PACKAGES[@]}"}; do due+=("package/${p%%:*}"); done
+for lane in ${LANES[@]+"${LANES[@]}"}; do
+  on_disk "$lane"
+  for t in ${tests[@]+"${tests[@]}"}; do skipped "$lane" "$t" || due+=("$lane/${t##*/}"); done
+done
+for q in "${due[@]}"; do
   if has "$q" ${passed_jobs[@]+"${passed_jobs[@]}"}; then if [[ $q == tests-tools/* ]]; then tools_passed=$((tools_passed + 1)); fi
   elif ! has "$q" ${failed_jobs[@]+"${failed_jobs[@]}"}; then bad "$q: no job of this run passed it"; fi
 done
@@ -485,7 +491,7 @@ for q in ${failed_jobs[@]+"${failed_jobs[@]}"}; do
 done
 echo "scope: ${SCOPE[*]} ($changed files changed)"
 echo "slowest: $(cat "$L"/*.seconds 2> /dev/null | sort -rn | head -n 3 | awk '{s = $1; sub(/^[0-9]+ /, ""); printf "%s%s %d s", (NR > 1 ? ", " : ""), $0, s}')"
-echo "tools tests: $tools_passed passed (${#tests[@]} on the disk)"
+echo "tools tests: $tools_passed passed ($tools_on_disk on the disk)"
 for lane in ${LANES[@]+"${LANES[@]}"}; do
   line="$lane: ${passed[$lane]:-0} passed (${base_count[$lane]} + ${new_count[$lane]})"
   test "${bare_count[$lane]}" = 0 || line+=", ${bare_count[$lane]} by exit code only"

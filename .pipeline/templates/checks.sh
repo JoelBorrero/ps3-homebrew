@@ -11,7 +11,7 @@ REMOVED_TESTS=()
 NO_EXPECTED=()
 # Expected or generated files of the base that this ticket changes or deletes. Say why in the plan.
 CHANGED_EXPECTED=()
-# Packages to build, <program>:<APPID>:<title>, for a folder in apps/ or a program of apps/sdlrender: 'starfall:HSTF00040:Starfall'.
+# Packages to build, <program>:<APPID>:<title>, for a folder in apps/, or a program of apps/sdlrender or tests/ps3-emulator: 'starfall:HSTF00040:Starfall'.
 PACKAGES=()
 # The tests of the ps3-emulator lane to run, by folder name. Empty means all. A test that the ticket adds or
 # changes must be among them. The end of the run names what is left out.

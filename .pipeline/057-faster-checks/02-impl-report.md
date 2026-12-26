@@ -81,8 +81,35 @@ In a small container with 2 processors, beside 056's complete run:
 - All four tools' files at once, with 6 jobs, are first seen in the complete run. Trial 1 had 2 jobs.
 - The emulator times are from 3 processors with one emulator and two package builds. The complete run has 6 processors and up to 6 jobs; its emulator times are not measured yet.
 - `starfall_frames` beside two `-j3` packages stays open, for the next ticket that runs the lane switch-ps3-emulator.
-- The lanes have the gap of M1 as well, today and after: a lane's test that is lost between the list and the queue is seen only in the count at the end. For the backlog.
+- Closed in round 1 (see below): a lane's test that is lost between the list and the queue was seen only in the count at the end.
 - The gain in time is an estimate until the complete run.
 
 ## Owner's checklist and results
 none
+
+## Round 1 fixes
+The fix plan of `04-triage.md`, and nothing else:
+1. `tools/checks.sh`: a lane's job that passed goes to `passed_jobs`. The check at the end also asks the disk for the tests of each lane of the plan, without those that `PS3_TESTS` leaves out.
+   What is left out is found by one function, `skipped`, for the queue and for the end, and is still named at the end.
+2. `checks_test.sh`: `not_in_the_queue` now loses a test of each of the five lanes, `ps3-emulator` among them, and has a test that `PS3_TESTS` leaves out, which must not be reported.
+   `green` compares whole lines of the counts.
+3. `package_test.sh`: `only_under_j` looks for make's `--jobserver`, which `-j1` does not give.
+4. Nits: a file with `1 passed, 1 failed` and exit 0 in `tools_tests`; `PS3_TIMEOUT=300` in the printed command in `jobs`; the comment of `tools_tests`; the template names programs of `tests/ps3-emulator`.
+
+| Planted fault | Caught by |
+|---|---|
+| `ps3-emulator/p` is lost from the queue | `green` |
+| The same, and the end does not ask for the lanes | `green`, by the whole line of its count |
+| `switch-ps3-emulator/x_frames` is lost from the queue | `green` |
+| The end does not ask for the lanes | `not_in_the_queue` |
+| The end forgets what `PS3_TESTS` leaves out | `not_in_the_queue`, `named_changes` |
+| `PS3_TIMEOUT=300` is lost from the command | `jobs` |
+| `1 passed, 1 failed` is accepted | `tools_tests` |
+| `package.sh` with `-j1` | `only_under_j`, which passes with `-j3` |
+
+Each fault failed for its own reason; I read the logs. All in one small container with 3 processors, side by side, 279 s in all, peak memory 231 MB:
+- `TEST_JOBS=1 bash tests/tools/run.sh checks_test.sh`: 28 passed, 0 failed.
+- `TEST_JOBS=1 bash tests/tools/run.sh package_test.sh`: 34 passed, 0 failed.
+- `ticket_before` of the ticket's `checks.sh`, by hand: returns 0 and reports nothing.
+
+Not run after these fixes: `lanes_test.sh`, `small_tools_test.sh`, the real lanes and the complete run. The check of the lanes at the end has so far only seen the fake repo.

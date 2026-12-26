@@ -258,9 +258,9 @@ case_keep() { # the build folder stays after a good build only, and the log has 
   build_only "$C/other" 'Hello PS3' && bad "a failed build passed"
   grep -qx 'the reason' "$C/log" && grep -q 'the build failed' "$C/log" && test ! -e "$C/other" || { cat "$C/log"; bad "the reason is not in the log, or a kept folder"; }
 }
-case_only_under_j() { # as Capture the Flag once: a build that fails only when make runs side by side
+case_only_under_j() { # as Capture the Flag once: a build that fails only when make runs side by side, which -j1 does not
   copy
-  after_pkg 'case "$$MAKEFLAGS" in *-j*) echo only under -j; exit 1 ;; esac'
+  after_pkg 'case "$$MAKEFLAGS" in *--jobserver*) echo only under -j; exit 1 ;; esac'
   fails 'the build failed'
   grep -qx 'only under -j' "$C/log" || { cat "$C/log"; bad "another reason"; }
 }
