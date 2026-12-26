@@ -1,5 +1,5 @@
-/* Capture the Flag's SDL2 part for the PS3 (ticket 053; docs/capture.md), written for this project: files, pictures,
- * pads and sounds around upstream's rules (core/) and scene (platform/common/), in place of upstream's SDL3 and N64
+/* Capture the Flag's SDL2 part for the PS3 (tickets 053 and 056; docs/capture.md), written for this project: files, pictures,
+ * pads, sounds and music around upstream's rules (core/) and scene (platform/common/), in place of upstream's SDL3 and N64
  * programs. It is built for the Switch with SDL2 and translated, as Starfall is.
  *
  * The scene's coordinates are upstream's 640x240, where a pixel shows half as wide as tall. This draws them into one
@@ -10,6 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "adpcm.h"
 #include "audio.h"
 #include "cpu.h"
 #include "game.h"
@@ -97,6 +98,7 @@ static void load_sheet(int spr, int backdrop, int tileset)
     }
     free(out);
     SDL_free(d);
+    SDL_PumpEvents();           /* the sound goes on while a stage's files are read */
 }
 
 /* ---- the scene's drawing calls ----------------------------------------------- */
@@ -262,11 +264,42 @@ static void draw(const Game *g)
 
 #define RATE 22050              /* tools/make_audio.py's */
 #define SAMPLES 512
+#define MUSIC_GAIN 74           /* of 256: a tune's file is as loud as it can be, and the effects must stay clear */
+#define FULL (256 << 8)         /* the volume, in steps that nobody hears */
+#define FADE 12                 /* its change in a sample: a quarter of a second from FULL to nothing */
 
 static struct {
     int16_t *data;
     uint32_t count, at;         /* samples, and the next one to play; at count it is silent */
 } sfx[SFX_COUNT];
+
+/* The tunes, made by music.c. They are read whole at the start, so that nothing is read in play. */
+enum { TUNE_NONE, TUNE_MENU, TUNE_MATCH, TUNES };
+static Adpcm tunes[TUNES];
+
+/* What plays, and what play_music wants: the callback fades the old tune out before the new one starts. */
+static struct {
+    int now, next;              /* TUNE_* */
+    int volume, target;         /* 0 to FULL */
+} music;
+
+static int music_sample(void)
+{
+    if (music.now != music.next) {
+        music.volume -= music.volume < FADE ? music.volume : FADE;
+        if (!music.volume) {
+            music.now = music.next;
+            music.volume = music.target;
+            adpcm_rewind(&tunes[music.now]);
+        }
+    } else if (music.volume != music.target) {
+        int d = music.target - music.volume;
+        music.volume += d > FADE ? FADE : d < -FADE ? -FADE : d;
+    }
+    if (music.now == TUNE_NONE || !music.volume)
+        return 0;               /* a tune that is off stands still */
+    return adpcm_next(&tunes[music.now]) * (music.volume >> 8) >> 8;
+}
 
 static void audio(void *user, Uint8 *stream, int len)
 {
@@ -279,12 +312,24 @@ static void audio(void *user, Uint8 *stream, int len)
             if (sfx[s].at < sfx[s].count)
                 v += sfx[s].data[sfx[s].at++];
         v = v * 5 / 8;          /* about upstream's volume, 0.6 */
+        v += music_sample() * MUSIC_GAIN / 256;
         out[i] = (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
+    }
+}
+
+static void read_tunes(void)
+{
+    static const char *const names[TUNES] = {nullptr, "menu", "match"};
+    for (int i = TUNE_MENU; i < TUNES; i++) {
+        size_t size;
+        if (!adpcm_open(&tunes[i], read_file("music", names[i], ".adp", &size), size))
+            fail("not a tune:", names[i]);
     }
 }
 
 static SDL_AudioDeviceID open_sound(void)
 {
+    read_tunes();
     for (int i = 0; i < SFX_COUNT; i++) {
         char path[64];
         SDL_AudioSpec spec;
@@ -314,6 +359,46 @@ static void play_sounds(SDL_AudioDeviceID dev, uint32_t bits)
         if (bits & SFX_BIT(i))
             sfx[i].at = 0;
     SDL_UnlockAudioDevice(dev);
+}
+
+/* What the screen asks for: a tune for the menus, and one for the match, which goes on in a pause, quieter. A match that is
+ * won stands alone. */
+static void play_music(SDL_AudioDeviceID dev, const Game *g)
+{
+    bool won = g->winner && g->wins[g->winner - 1] >= MATCH_WINS;
+    int tune = g->title ? TUNE_MENU : won ? TUNE_NONE : TUNE_MATCH;
+    int volume = g->quiet ? 0 : g->paused ? FULL * 2 / 5 : FULL;
+    if (!dev || (tune == music.next && volume == music.target))
+        return;
+    SDL_LockAudioDevice(dev);
+    music.next = tune;
+    music.target = volume;
+    SDL_UnlockAudioDevice(dev);
+}
+
+/* MUSIC OFF is kept as a file that is there. When it cannot be written the game goes on, and it is forgotten. */
+#define QUIET_FILE "capture-music-off"
+
+static void keep_quiet(bool quiet)
+{
+    if (!quiet) {
+        remove(QUIET_FILE);
+        return;
+    }
+    FILE *f = fopen(QUIET_FILE, "wb");
+    if (f) {
+        fputc('1', f);
+        fclose(f);
+    }
+}
+
+static bool kept_quiet(void)
+{
+    FILE *f = fopen(QUIET_FILE, "rb");
+    bool there = f;
+    if (there)
+        fclose(f);
+    return there;
 }
 
 /* ---- pads ---------------------------------------------------------------------- */
@@ -458,14 +543,11 @@ static void tick(Game *g, bool pause)
 {
     InputState in[MAX_PLAYERS] = {0};
     uint8_t computer = 0;
-    g->humans = g->gone = 0;
     for (int i = 0; i < MAX_PLAYERS; i++) {
         if (has_pad(i)) {
-            g->humans |= (uint8_t)(1u << i);
             in[i] = read_pad(g, i);
         } else if (i < g->player_count) {
             computer |= (uint8_t)(1u << i);
-            g->gone |= (uint8_t)(places[i].out << i);
         }
     }
     cpu_play(g, computer, in);
@@ -474,6 +556,18 @@ static void tick(Game *g, bool pause)
         g->prev_buttons[0] &= (uint16_t)~BTN_START;
     }
     game_tick(g, in);
+}
+
+/* Tells the scene who plays, with which controller, and whose is out. It must be the last thing before a picture: a press,
+ * TEAMS, PLAYERS and another stage all change it. */
+static void name_places(Game *g)
+{
+    g->humans = g->gone = 0;
+    for (int i = 0; i < MAX_PLAYERS; i++) {
+        g->pad[i] = (uint8_t)(places[i].pad + 1);
+        g->humans |= (uint8_t)(has_pad(i) << i);
+        g->gone |= (uint8_t)((i < g->player_count && places[i].out) << i);
+    }
 }
 
 /* ---- stages ------------------------------------------------------------------- */
@@ -507,6 +601,7 @@ static void load_stage(int n, const PlayerTuning *tuning)
     uint8_t *data = read_file("levels", stages[n], "", &size);
     if (level_load(&level, data, (uint32_t)size))
         fail("not a level:", stages[n]);
+    SDL_PumpEvents();
     SDL_free(level_data);
     level_data = data;
     level.name = stages[n];
@@ -517,6 +612,7 @@ static void load_stage(int n, const PlayerTuning *tuning)
     if (!cpu_set_level(&level, tuning, data, (uint32_t)size))
         fail("the routes do not fit the level", stages[n]);
     SDL_free(data);
+    SDL_PumpEvents();
 }
 
 int main(int argc, char **argv)
@@ -551,6 +647,7 @@ int main(int argc, char **argv)
     game_init(&g, &level, &tuning, ABIL_ALL);
     g.stage_count = (uint8_t)stage_count;
     game_title(&g);
+    g.quiet = kept_quiet();
 
     for (bool running = true; running;) {
         SDL_Event e;
@@ -567,18 +664,22 @@ int main(int argc, char **argv)
         }
         if (!running)
             break;
+        bool quiet = g.quiet;
         tick(&g, check_pads(&g));
+        if (g.quiet != quiet)
+            keep_quiet(g.quiet);
         if (g.swap)
             swap_places(&g);
         if (g.title == TITLE_SETUP)
             fit_places(&g);
         if (level.name != stages[g.stage]) {
-            uint8_t humans = g.humans;      /* game_set_level starts from an empty game */
             load_stage(g.stage, &tuning);
             game_set_level(&g, &level);
-            g.humans = humans;
+            g.quiet = quiet;    /* game_set_level starts from an empty game */
         }
+        name_places(&g);
         play_sounds(dev, g.sfx);
+        play_music(dev, &g);
         draw(&g);
     }
     if (dev)
