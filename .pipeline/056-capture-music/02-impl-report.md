@@ -5,7 +5,7 @@ round: 1
 # 056: implementation report
 
 Capture the Flag has music: "Napping on a cloud" in the menus, the same tune at 122 beats a minute in a match, and MUSIC ON / MUSIC OFF in the
-pause menu. TEAMS and the names go by controller. No complete run was made; it comes after the code review, with `main` merged in.
+pause menu. TEAMS and the names go by controller. The complete run, after the code review and with `main` merged in, passed.
 
 ## Done (map to acceptance criteria)
 - [x] `unsupported: 0` (`generate.sh` stops otherwise). Nothing in `translator/` or `apps/sdlrender/source/` changed.
@@ -91,7 +91,22 @@ Milliseconds: mean in play / slowest picture. Limits 15.5, and 8.0 in play. All 
 | Factory | 4.7 / 11.8 | 4.7 / 11.9 | 4.7 / 14.5 |
 
 ## Lanes run
-Single tests, in the lanes container. No complete run and no whole lane.
+**The complete run passed**, on 2026-12-26 from 15:23 to 15:59 (36 min 33 s), on commit `f8a3625`, base `a4e30fa`, 6 jobs at once:
+`bash tools/lanes-container.sh --whole 'bash tools/checks.sh 056-capture-music'`. Its last lines:
+```
+slowest: tests-tools 1631 s, switch-ps3-emulator/capture_frames 1163 s, switch-ps3-emulator/capture_replays 737 s
+host: 69 passed (68 + 1), 18 by exit code only
+switch-host: 18 passed (18 + 0)
+switch-ps3-emulator: 15 passed (15 + 0)
+ps3-emulator: NOT RUN, the plan's lanes: line does not name it (15 tests)
+big-endian: NOT RUN, the plan's lanes: line does not name it (46 tests)
+ALL CHECKS PASSED
+```
+- The ticket's own checks passed in it too. `package/capture` took 377 s. The 21 speed runs: mean 3.6 to 4.7 ms, slowest picture 14.5 ms (limit 15.5).
+- A trial `checks.sh` of ticket 057 ran beside it at the start, on 3 processors, so the times may be longer than on a free machine.
+- An earlier complete run was stopped by the coordinator for the owner's test in RPCS3. It has no result.
+
+Before it, single tests in the lanes container:
 - host: `bash tools/host-lane.sh tests/host/capture_music_test.c`: 1 passed, 0 failed, 5 s
 - switch-host: `HOST_TESTS_DIR=tests/switch-host bash tools/host-lane.sh tests/switch-host/<test>`, 2 processors, each 1 passed, 0 failed: `xlat_capture` 75 s on the
   final files (222 s earlier, beside a complete run); `xlat_capture_match` 218 s, beside the complete run; `xlat_capture_replays` 41 s on the final files
@@ -112,7 +127,7 @@ In the scratch folder's `wav/`, from the final code. Those the owner has are unt
 - `final_short_script.wav`: the short script, with its new MUSIC OFF.
 
 ## Known gaps / doubts
-- **No real PS3 and no ear.** Whether the tunes fit, are loud enough and never crackle is the owner's to say. The owner's answer on the faster tune had not come while I worked.
+- **No real PS3 and no ear.** Whether the tunes fit, are loud enough and never crackle is the owner's to say. The owner has since decided to keep both tunes as they are.
 - A console whose disk needs over 45 ms for a file could have a gap at a stage change. The drawing's own time is not simulated.
 - `capture_frames` in RPCS3 plays the first process only. The second start with the saved file is tested on x86-64; the console's save code is the same `saves.h`.
 - Upstream's `third_party/capture/CREDITS.md`, in the repo since 053, still names libxm's author and lists Mustard. It is a file of upstream's, so I left it.
