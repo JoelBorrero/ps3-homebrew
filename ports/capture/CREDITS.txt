@@ -14,6 +14,10 @@ Ground, hearts, flags, fruit, clouds and backgrounds: Rocky Roads by Essssam, CC
   https://essssam.itch.io/rocky-roads
   Changed: made smaller, some in other colours.
 
+Music: "Napping on a cloud" by congusbongus, CC0 1.0 (Creative Commons Zero)
+  https://opengameart.org/content/napping-on-a-cloud
+  Changed: faster in a match.
+
 Stages, sound effects and large letters: from the game, under its MIT License.
 PS3 port, small letters and the picture of the controller: ps3-homebrew.
 

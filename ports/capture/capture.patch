@@ -1,29 +1,30 @@
-Changes to upstream Capture the Flag (third_party/capture) for the PS3 port (ticket 053). The tests' generate.sh applies it
+Changes to upstream Capture the Flag (third_party/capture) for the PS3 port (tickets 053 and 056). The tests' generate.sh applies it
 to a copy with git apply -p1; the repo's copy of upstream stays as it is. ports/capture/README.md has the overview.
 
 - core/game.h, core/game.c: the match menu's CPU row becomes TEAMS, which only tells the port to swap places 2 and 3; the
-  pause menu has CREDITS; two masks say who plays (humans) and whose pad is out (gone). The rules do not change: the 33
-  replays still end on upstream's hashes.
-- platform/common/scene.c: TEAMS, CREDITS, who is who over the heads at the start, whose controller is off, and the PS3's
+  pause menu has MUSIC and CREDITS; the port says who plays (humans), with which pad, and whose is out (gone). The rules do
+  not change: the 33 replays still end on upstream's hashes.
+- platform/common/scene.c: TEAMS, CREDITS, MUSIC, who is who over the heads at the start, whose controller is off, and the PS3's
   button names.
 - tools/build_sprites.py: writes one set of sheets, every second column of them, and no N64 sheets.
 - tools/scenery.py, tools/terrain.py: all backdrops and tiles come from Rocky Roads (CC0), and the night is lighter, so that
   player 4's dark blue can be seen.
 - tools/font.py: small letters from engine/src/font8x8.c, and the characters ( ) @ in all sizes.
-- tools/make_audio.py: no placeholder music.
+- tools/make_audio.py: no placeholder music (music.c makes the tunes).
 
 diff --git a/core/game.c b/core/game.c
 --- a/core/game.c
 +++ b/core/game.c
-@@ -930,6 +930,7 @@ static void pause_menu(Game *g, uint16_t pressed)
+@@ -930,6 +930,8 @@ static void pause_menu(Game *g, uint16_t pressed)
      case MENU_RESUME:   g->paused = PAUSE_NONE; break;
      case MENU_CONTROLS: g->paused = PAUSE_CONTROLS; break;
      case MENU_RESTART:  new_match(g); break;
++    case MENU_MUSIC:    g->quiet = !g->quiet; break;
 +    case MENU_CREDITS:  g->paused = PAUSE_CREDITS; break;
      case MENU_QUIT:     game_title(g); break;
      }
  }
-@@ -949,8 +950,8 @@ static void setup_menu(Game *g, uint16_t pressed)
+@@ -949,8 +951,8 @@ static void setup_menu(Game *g, uint16_t pressed)
          if (g->stage_count < 2)
              return;
          g->stage = (uint8_t)((g->stage + step + g->stage_count) % g->stage_count);
@@ -34,7 +35,7 @@ diff --git a/core/game.c b/core/game.c
      } else {
          int choices = MAX_PLAYERS - TEAM_COUNT + 1;
          game_set_players(g, TEAM_COUNT + (g->player_count - TEAM_COUNT + step + choices) % choices);
-@@ -972,6 +973,7 @@ void game_tick(Game *g, const InputState in[MAX_PLAYERS])
+@@ -972,6 +974,7 @@ void game_tick(Game *g, const InputState in[MAX_PLAYERS])
              any |= pressed[t];
      }
      g->sfx = 0;
@@ -42,7 +43,7 @@ diff --git a/core/game.c b/core/game.c
      g->frame++;
      if (!g->paused)
          g->anim++;
-@@ -1007,7 +1009,7 @@ void game_tick(Game *g, const InputState in[MAX_PLAYERS])
+@@ -1007,7 +1010,7 @@ void game_tick(Game *g, const InputState in[MAX_PLAYERS])
          }
          return;
      }
@@ -60,7 +61,7 @@ diff --git a/core/game.h b/core/game.h
  typedef enum : uint8_t { FS_HOME, FS_CARRIED, FS_DROPPED, FS_PLACED } FlagState;
 -enum { MENU_RESUME, MENU_CONTROLS, MENU_RESTART, MENU_QUIT, MENU_COUNT };   /* pause menu items */
 -typedef enum : uint8_t { PAUSE_NONE, PAUSE_MENU, PAUSE_CONTROLS } PauseScreen;
-+enum { MENU_RESUME, MENU_CONTROLS, MENU_RESTART, MENU_CREDITS, MENU_QUIT, MENU_COUNT };   /* pause menu items */
++enum { MENU_RESUME, MENU_CONTROLS, MENU_RESTART, MENU_MUSIC, MENU_CREDITS, MENU_QUIT, MENU_COUNT };   /* pause menu items */
 +typedef enum : uint8_t { PAUSE_NONE, PAUSE_MENU, PAUSE_CONTROLS, PAUSE_CREDITS } PauseScreen;
  typedef enum : uint8_t { TITLE_NONE, TITLE_SCREEN, TITLE_SETUP } TitleScreen;   /* TITLE_NONE: play */
 -enum { SETUP_STAGE, SETUP_PLAYERS, SETUP_CPU, SETUP_ROWS };    /* setup screen rows */
@@ -68,13 +69,15 @@ diff --git a/core/game.h b/core/game.h
  
  typedef struct {
      Body body;                  /* position; falls while dropped */
-@@ -212,6 +212,10 @@ typedef struct {
+@@ -212,6 +212,12 @@ typedef struct {
      PauseScreen paused;
      uint8_t menu_sel;               /* pause menu cursor, MENU_* */
      uint8_t title_sel;              /* setup screen row, SETUP_* */
-+    /* The port's pads (ports/capture/main.c). It sets both masks before each tick; none is hashed. */
++    /* The port's (ports/capture/main.c). It sets the first three before each picture; none is hashed. */
 +    uint8_t humans;                 /* the places (bit per player) with a pad; the computer plays the others */
 +    uint8_t gone;                   /* the places whose pad was pulled out during the match */
++    uint8_t pad[MAX_PLAYERS];       /* the number of each place's pad, from 1 */
++    bool quiet;                     /* MUSIC OFF, in the pause menu */
 +    bool swap;                      /* TEAMS was changed in this tick: the port swaps places 2 and 3 */
      uint8_t stage, stage_count;     /* level picked (index in the platform's level list), of how many;
                                         game_init sets 0 of 1, the platform sets both */
@@ -113,7 +116,7 @@ diff --git a/platform/common/scene.c b/platform/common/scene.c
      font_text(g, d, vx, y, value, FONT_MEDIUM, sel ? TINT_GOLD : TINT_DIM, 0);
      if (!sel || choices < 2)
          return;
-@@ -567,6 +570,21 @@ static void title_row(const Game *g, const DrawApi *d, int x, int y, const char
+@@ -567,6 +570,22 @@ static void title_row(const Game *g, const DrawApi *d, int x, int y, const char
                       side ? 0 : FLIP_X, TINT_GOLD);
  }
  
@@ -125,17 +128,18 @@ diff --git a/platform/common/scene.c b/platform/common/scene.c
 +    font_text(g, d, x + font_width("CIRCLE", FONT_SMALL), 10, " BACK", FONT_SMALL, TINT_WHITE, 0);
 +}
 +
-+/* What player i is called: "P1" to "P4", or "CPU" when the computer plays it. */
++/* What player i is called: "P" and its controller's number, the PS3 has 7, or "CPU" when the computer plays it. A place's
++ * own number would not show who changes places in TEAMS. */
 +static const char *player_name(const Game *g, int i)
 +{
-+    static const char *const names[MAX_PLAYERS] = {"P1", "P2", "P3", "P4"};
-+    return g->humans & (1u << i) ? names[i] : "CPU";
++    static const char *const names[] = {"CPU", "P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8"};
++    return names[g->humans & (1u << i) ? g->pad[i] : 0];
 +}
 +
  static void draw_title(const Game *g, const DrawApi *d)
  {
      dim(d);
-@@ -583,19 +601,30 @@ static void draw_title(const Game *g, const DrawApi *d)
+@@ -583,19 +602,30 @@ static void draw_title(const Game *g, const DrawApi *d)
          font_center(g, d, 170, "PRESS START", FONT_MEDIUM, TINT_WHITE, 0);
  }
  
@@ -174,7 +178,7 @@ diff --git a/platform/common/scene.c b/platform/common/scene.c
      /* Stage: the level's name up to its extension, upper case. */
      char stage[24];
      const char *n = g->lv.name ? g->lv.name : "ARENA";
-@@ -603,19 +632,31 @@ static void draw_setup(const Game *g, const DrawApi *d)
+@@ -603,19 +633,31 @@ static void draw_setup(const Game *g, const DrawApi *d)
      for (; n[k] && n[k] != '.' && k < (int)sizeof stage - 1; k++)
          stage[k] = (char)(n[k] >= 'a' && n[k] <= 'z' ? n[k] - 'a' + 'A' : n[k]);
      stage[k] = 0;
@@ -194,33 +198,33 @@ diff --git a/platform/common/scene.c b/platform/common/scene.c
  static void draw_pause(const Game *g, const DrawApi *d)
  {
 -    static const char *const items[MENU_COUNT] = {"RESUME", "CONTROLS", "RESTART", "QUIT TO TITLE"};
-+    static const char *const items[MENU_COUNT] = {"RESUME", "CONTROLS", "RESTART", "CREDITS",
-+                                                    "QUIT TO TITLE"};
++    const char *const items[MENU_COUNT] = {"RESUME", "CONTROLS", "RESTART", g->quiet ? "MUSIC OFF" : "MUSIC ON",
++                                           "CREDITS", "QUIT TO TITLE"};
      dim(d);
 -    font_center(g, d, 44, "PAUSED", FONT_LARGE, TINT_GOLD, 0);
-+    font_center(g, d, 40, "PAUSED", FONT_LARGE, TINT_GOLD, 0);
++    font_center(g, d, 30, "PAUSED", FONT_LARGE, TINT_GOLD, 0);
 +    if (g->gone) {                  /* "P2 P4: CONTROLLER OFF" */
 +        char off[40];
 +        int k = 0;
 +        for (int i = 0; i < g->player_count; i++)
 +            if (g->gone & (1u << i))
-+                k += snprintf(off + k, sizeof off - (size_t)k, "%sP%d", k ? " " : "", i + 1);
++                k += snprintf(off + k, sizeof off - (size_t)k, "%sP%d", k ? " " : "", g->pad[i]);
 +        snprintf(off + k, sizeof off - (size_t)k, ": CONTROLLER OFF");
-+        font_center(g, d, 78, off, FONT_SMALL, 0xff9a60, 0);
++        font_center(g, d, 68, off, FONT_SMALL, 0xff9a60, 0);
 +    }
      /* Items left-aligned in a centered column; the cursor nudges right and
       * back on the selected one. */
      int w = 0;
-@@ -626,7 +667,7 @@ static void draw_pause(const Game *g, const DrawApi *d)
+@@ -626,7 +668,7 @@ static void draw_pause(const Game *g, const DrawApi *d)
      }
      int x = (VIEW_W - w) / 2, cursor_w = font_width("> ", FONT_MEDIUM);
      for (int i = 0; i < MENU_COUNT; i++) {
 -        int y = 100 + i * (font_h(FONT_MEDIUM) + 8);
-+        int y = 96 + i * (font_h(FONT_MEDIUM) + 4);
++        int y = 82 + i * (font_h(FONT_MEDIUM) + 3);
          bool sel = i == g->menu_sel;
          if (sel)
              font_text(g, d, x - cursor_w + ((g->frame >> 3) & 1) * 4, y, ">", FONT_MEDIUM,
-@@ -635,7 +676,7 @@ static void draw_pause(const Game *g, const DrawApi *d)
+@@ -635,7 +677,7 @@ static void draw_pause(const Game *g, const DrawApi *d)
      }
  }
  
@@ -229,7 +233,7 @@ diff --git a/platform/common/scene.c b/platform/common/scene.c
   * from its parts to two-line labels (part, action), and tips below, over
   * the dimmed game (scene_draw). */
  #define PAD_X 204               /* picture's top-left, sim px */
-@@ -644,7 +685,6 @@ static void draw_pause(const Game *g, const DrawApi *d)
+@@ -644,7 +686,6 @@ static void draw_pause(const Game *g, const DrawApi *d)
  #define PAD_PIC_H 108
  #define LABEL_GAP 16            /* picture edge to labels */
  #define TINT_PART 0xd0d4e0
@@ -237,7 +241,7 @@ diff --git a/platform/common/scene.c b/platform/common/scene.c
  
  typedef struct {
      int8_t ax, ay, r;           /* part center and radius, art px (tools/controls.py) */
-@@ -655,13 +695,13 @@ typedef struct {
+@@ -655,13 +696,13 @@ typedef struct {
  } Callout;
  
  static const Callout callouts[] = {
@@ -258,7 +262,7 @@ diff --git a/platform/common/scene.c b/platform/common/scene.c
  };
  
  /* A light line with a dark edge, horizontal or vertical, between two points. */
-@@ -681,18 +721,15 @@ static void leader(const DrawApi *d, int x0, int y0, int x1, int y1)
+@@ -681,18 +722,15 @@ static void leader(const DrawApi *d, int x0, int y0, int x1, int y1)
  void scene_draw_controls(const Game *g, const DrawApi *d)
  {
      static const char *const tips[] = {
@@ -283,7 +287,7 @@ diff --git a/platform/common/scene.c b/platform/common/scene.c
      for (unsigned i = 0; i < sizeof callouts / sizeof callouts[0]; i++) {
          const Callout *c = &callouts[i];
          int px = PAD_X + c->ax * 2, py = PAD_Y + c->ay, y = c->y;
-@@ -717,6 +754,39 @@ void scene_draw_controls(const Game *g, const DrawApi *d)
+@@ -717,6 +755,41 @@ void scene_draw_controls(const Game *g, const DrawApi *d)
          font_center(g, d, 162 + (int)i * 13, tips[i], FONT_SMALL, TINT_DIM, 0);
  }
  
@@ -298,9 +302,11 @@ diff --git a/platform/common/scene.c b/platform/common/scene.c
 +        {102, TINT_WHITE, "(@ARKSDIGITAL), CC BY 4.0, CHANGED"},
 +        {114, TINT_DIM, "ARKS.ITCH.IO/DINO-CHARACTERS"},
 +        {126, TINT_DIM, "CREATIVECOMMONS.ORG/LICENSES/BY/4.0"},
-+        {150, TINT_WHITE, "ROCKY ROADS BY ESSSSAM, CC0"},
-+        {162, TINT_DIM, "ESSSSAM.ITCH.IO/ROCKY-ROADS"},
-+        {186, TINT_WHITE, "PS3 PORT BY PS3-HOMEBREW"},
++        {144, TINT_WHITE, "ROCKY ROADS BY ESSSSAM, CC0"},
++        {156, TINT_DIM, "ESSSSAM.ITCH.IO/ROCKY-ROADS"},
++        {174, TINT_WHITE, "MUSIC: NAPPING ON A CLOUD"},
++        {186, TINT_WHITE, "BY CONGUSBONGUS, CC0"},
++        {204, TINT_WHITE, "PS3 PORT BY PS3-HOMEBREW"},
 +    };
 +    font_text(g, d, SAFE_X, 6, "CREDITS", FONT_MEDIUM, TINT_GOLD, 0);
 +    draw_back(g, d);
@@ -323,7 +329,7 @@ diff --git a/platform/common/scene.c b/platform/common/scene.c
  /* Round countdown over the arena: 3, 2, 1, then GO! into play. */
  static void draw_countdown(const Game *g, const DrawApi *d)
  {
-@@ -821,7 +891,8 @@ void scene_draw(const Game *g, const DrawApi *d, bool debug)
+@@ -821,7 +894,8 @@ void scene_draw(const Game *g, const DrawApi *d, bool debug)
          draw_setup(g, d);
          return;
      }
@@ -333,7 +339,7 @@ diff --git a/platform/common/scene.c b/platform/common/scene.c
      if (g->winner)
          draw_winner(g, d);
      else if (g->paused == PAUSE_CONTROLS) {
-@@ -831,8 +902,14 @@ void scene_draw(const Game *g, const DrawApi *d, bool debug)
+@@ -831,8 +905,14 @@ void scene_draw(const Game *g, const DrawApi *d, bool debug)
          else
              scene_draw_controls(g, d);
      }
