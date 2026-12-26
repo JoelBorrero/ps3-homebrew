@@ -47,7 +47,7 @@ The checks are the test lanes. A plan names the lanes its ticket must pass, in i
   Nothing removes old ones: delete them by hand.
 - While working, run one test at a time: `bash tools/lanes-container.sh 'bash tools/host-lane.sh tests/host/<test>'`.
   A whole lane needs `--whole`: one such run at a time on a machine, the next one waits.
-- `bash tests/tools/run.sh` tests `tools/` itself, in the lanes container. `tools/checks.sh` runs it too.
+- `bash tests/tools/run.sh [<name>_test.sh ...]` tests `tools/` itself, in the lanes container. `tools/checks.sh` runs each file as a job of its own.
 - Checks only a person can do (screens, sound, controllers, a real console) go in the plan's "Checks for the owner".
   Their results go in the implementation report. Until they are in, the ticket stays In review.
 
@@ -65,6 +65,8 @@ Details, hosts and versions: [docs/toolchain.md](docs/toolchain.md), [docs/cross
 ## Packages for the owner
 - A package for the owner is made only with `bash tools/package.sh <program>`, never with `make pkg`. The coordinator (the main
   session) makes it at the hand-over, one at a time, after `git fetch`. An implementer or a reviewer never does.
+- `tools/checks.sh` builds its packages with `tools/package.sh --build`, which gives no version. Any agent may run such a command when a
+  failed run prints it. What it makes is never handed over.
 - Commit and push its row in `apps/versions.txt` at once, before the next package. The report and the message to the owner name the
   version.
 - When two rows conflict in a merge, the higher version wins.

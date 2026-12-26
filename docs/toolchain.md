@@ -131,6 +131,8 @@ git commit -m "chore(apps): hand over Starfall 01.01" apps/versions.txt && git p
   package, and the table is as before. It also stops when the commit or the list of changed files is another one after the build: leave
   the folder alone meanwhile.
 - **Plain `make pkg`** always gives 01.00, the SDK's default. That means "not handed over".
+- **`tools/checks.sh`** builds its packages with the same code, `tools/package.sh --build --keep <folder>`, so a build that fails only here fails
+  there too. That part gives no version and says 01.00 as well.
 - **A new program** gets a row with 01.00.
 - **Going back to an older version:** RPCS3 may refuse a package with a lower version than the installed one. Then the game must be
   uninstalled first, which may delete what it saved. Copy the folder `dev_hdd0/game/<APPID>/USRDIR/save` before.

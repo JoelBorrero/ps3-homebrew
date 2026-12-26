@@ -10,7 +10,8 @@
 # It runs where git works, on bash 3.2 too. With the SDK installed it builds here; without it, in the lanes container.
 # Environment: PACKAGE_OUT (the output folder, default build/packages in the repo, which git ignores), PS3DEV_PREFIX (as
 # in tools/ps3dev-env.sh), DEVKITPRO.
-# `package.sh --build` is the part that runs in the container. It is not for people.
+# `package.sh --build` is the part that runs in the container. It gives no version. tools/checks.sh builds its packages with it, and prints
+# such a command after a failure, to run it alone. Never hand over what it makes.
 set -u
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
@@ -18,9 +19,17 @@ repo=$(cd "$here/.." && pwd -P)
 TABLE=apps/versions.txt
 die() { echo "package: $*" >&2; exit 1; }
 
-# --- The build: package.sh --build <results folder> <version> <APPID> <program> <title> [VARIABLE=value ...]
-# Writes <program>.pkg, <program>.gnpdrm.pkg and facts.txt in the results folder, or fails.
+# --- The build: package.sh --build [--keep <folder>] <results folder> <version> <APPID> <program> <title> [VARIABLE=value ...]
+# Writes <program>.pkg, <program>.gnpdrm.pkg and facts.txt in the results folder, or fails. With --keep it prints all that
+# make says, and after a good build the build folder becomes <folder>, which must not be there before. It is for reading only: its
+# Makefile names a path that is gone.
 build() {
+  local keep=
+  if [ "${1:-}" = --keep ]; then
+    keep=${2:-}
+    [ -n "$keep" ] && [ ! -e "$keep" ] && [ ! -L "$keep" ] || die "--keep needs a folder that is not there: '$keep'"
+    shift 2
+  fi
   local out=$1 version=$2 appid=$3 program=$4 title=$5 content dir make_rc f i all less
   shift 5
   content=UP0001-${appid}_00-0000000000000000
@@ -63,7 +72,8 @@ build() {
     "$PS3DEV/bin/sfo.xml" > "$B/sfo.xml" || die "cannot write sfo.xml"
   make_rc=0
   make_here -j3 pkg ${@+"$@"} SFOXML="$B/sfo.xml" > "$B/make.log" 2>&1 || make_rc=$?
-  if [ "$make_rc" != 0 ]; then tail -n 40 "$B/make.log" >&2; die "the build failed (make: $make_rc)"; fi
+  if [ -n "$keep" ]; then cat "$B/make.log"; fi
+  if [ "$make_rc" != 0 ]; then [ -n "$keep" ] || tail -n 40 "$B/make.log" >&2; die "the build failed (make: $make_rc)"; fi
   for f in elf pkg gnpdrm.pkg; do [ -s "$dir/$program.$f" ] || die "the build made no $program.$f"; done
 
   # What is in the package, not what was asked for.
@@ -105,6 +115,7 @@ P
   f=$(sha256sum "$dir/$program.elf") && printf 'content id: %s\nELF SHA-256: %s\n' "$content" "${f%% *}" >> "$out/facts.txt" \
     || die "cannot write the facts"
   cp "$dir/$program.pkg" "$dir/$program.gnpdrm.pkg" "$out/" || die "cannot copy the packages"
+  [ -z "$keep" ] || mv "$dir" "$keep" || die "cannot move the build folder to $keep"
 }
 if [ "${1:-}" = --build ]; then shift; build "$@"; exit 0; fi
 

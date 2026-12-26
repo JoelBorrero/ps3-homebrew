@@ -60,12 +60,15 @@ echo 'int video;' > engine/video.c
 echo 'echo made > tests/translator/generated/one.c' > tests/translator/regenerate.sh
 echo made > tests/translator/generated/one.c
 echo out > tests/translator/expected/one.txt
-cat > tests/tools/run.sh <<'X'
-cd tests/tools; n=0
-for t in *_test.sh; do echo "=== $t"; n=$((n + 1)); done
-echo "tools tests: $n passed, 0 failed"
+cp "$here/run.sh" tests/tools/
+echo 'echo "fake test: 1 passed, 0 failed"' | tee tests/tools/one_test.sh > tests/tools/two_test.sh
+# In the place of the real script, which needs the SDK (package_test.sh tests that one): the same arguments, and a make that runs side by side.
+cat > tools/package.sh <<'X'
+test "$1 $2 $5" = '--build --keep 01.00' && test "$#" = 8 && test ! -e "$3" && test -d "$4" || { echo "bad arguments: $*"; exit 9; }
+echo "asked for $6 $7 $8"
+dir=$(mktemp -d) && printf 'include %s/apps/%s/Makefile\n' "$PWD" "$7" > "$dir/Makefile" && make -j3 -C "$dir" pkg || exit 1
+mv "$dir" "$3"
 X
-touch tests/tools/{one,two}_test.sh
 for t in host/a host/b big-endian/a; do echo pass > tests/$t.c; echo out > tests/$t.expected; done
 echo pass > tests/host/bare.c
 for t in switch-host/xlat_x switch-host/xlat_nxhello switch-ps3-emulator/x_frames switch-ps3-emulator/nxhello_frames ps3-emulator/p ps3-emulator/q; do
@@ -141,9 +144,10 @@ case_jobs() {
   echo no-pass > tests/switch-ps3-emulator/x_frames/how; echo no-count > tests/switch-ps3-emulator/nxhello_frames/how
   echo pass-exit-1 > tests/switch-host/xlat_x/how; echo empty-code > tests/big-endian/a.c; echo fail > tests/host/a.c
   check 1 'regenerate.sh failed' 'host: 2 passed (3 + 0), 1 by exit code only' 'switch-host: 1 passed (2 + 0)' 'big-endian: 0 passed' \
-    '--- to run it alone: HOST_TIMEOUT=60 bash tools/host-lane.sh tests/host/a.c' || return 1
+    '--- to run it alone: HOST_TIMEOUT=60 bash tools/host-lane.sh tests/host/a.c' \
+    '--- to run it alone: PS3_TIMEOUT=300 bash tools/ps3-emulator-lane.sh tests/ps3-emulator/p' || return 1
   grep -qx 'the reason' ../out && grep -qx 'the reason' ../logs/checks/host.a.c.log || { echo "the job's log is not shown or kept"; return 1; }
-  fails 'tests-tools: exit 1' 'regenerate: exit 1' 'ps3-emulator/p: exit 255' 'ps3-emulator/q: no exit code: it was killed or never ran' \
+  fails tests-tools/{one,two}_test.sh': exit 1' 'regenerate: exit 1' 'ps3-emulator/p: exit 255' 'ps3-emulator/q: no exit code: it was killed or never ran' \
     'switch-ps3-emulator/x_frames: exit 0, but no PASS line' "switch-ps3-emulator/nxhello_frames: the lane does not end '1 passed, 0 failed'" \
     'switch-host/xlat_x: exit 1' 'big-endian/a.c: no exit code: it was killed or never ran' 'host/a.c: exit 1'
 }
@@ -170,11 +174,14 @@ case_tests() {
 }
 # Runs that pass
 case_green() {
+  local line
   sed -i "s/^PACKAGES=.*/PACKAGES=('pack:PACK00001:Pack it')/; s/^ticket_before.*/ticket_before() { echo 'before runs'; }/" "$C"
   after 'test -s "$LOGS/host.a.c.log" \&\& test -s "$PACKAGE_DIR/pack/pack.pkg" || bad "no logs or package"'
   sed -i 's/\\&/\&/g' "$C"
-  CHECK_JOBS=9 check 0 'before runs' ' 6 jobs at once' 'host: 3 passed (3 + 0), 1 by exit code only' 'switch-host: 2 passed (2 + 0)' 'big-endian: 1 passed (1 + 0)' \
-    'ps3-emulator: 2 passed (2 + 0)' 'switch-ps3-emulator: 2 passed (2 + 0)' 'real-ps3: for the owner' 'scope: engine/* tests/* (2 files changed)' 'slowest: '
+  CHECK_JOBS=9 check 0 'before runs' ' 6 jobs at once' 'real-ps3: for the owner' 'scope: engine/* tests/* (2 files changed)' 'slowest: ' || return 1
+  # Whole lines: the name of one lane can be the end of another's.
+  for line in 'host: 3 passed (3 + 0), 1 by exit code only' 'switch-host: 2 passed (2 + 0)' 'big-endian: 1 passed (1 + 0)' 'ps3-emulator: 2 passed (2 + 0)' \
+    'switch-ps3-emulator: 2 passed (2 + 0)' 'tools tests: 2 passed (2 on the disk)'; do grep -qxF "$line" ../out || { echo "no line: $line"; return 1; }; done
 }
 # Changes that the ticket names, files that every ticket may change, a link, and a PS3 test left out
 case_named_changes() {
@@ -218,7 +225,7 @@ case_repo() {
     'docs/translator.md does not hold the output of recomp.py --nx-list' 'docs/translator.md does not hold the output of recomp.py --lib-list' \
     'recomp.py --lib-list prints nothing' 'recomp.py --vector-list failed'
 }
-# Packages: a program for each fault, and one that is right and keeps no stats.txt
+# Packages: a program for each fault, one that is right and keeps no stats.txt, and one with a title that a shell could misread
 case_packages() {
   local list='' n change
   lanes none
@@ -237,14 +244,21 @@ stats s/unsupported: 0/unsupported: 2/
 inc s/int main;/rt_unsupported(UINT64_C(0x10), 0x1u);/; /stats.txt/d
 noc /int main/d
 broken s/echo self.*/false/
+jonly s/^\tmkdir/\t@case "$(MAKEFLAGS)" in *j*) exit 1 ;; esac\n&/
 X
+  mkdir apps/odd && sed "s/pack\\b/odd/g; s/printf 'TITLE.0Pack it\(.*\)' >/printf \"TITLE\\\\0It's; it\1\" >/" apps/pack/Makefile > apps/odd/Makefile
+  list+=" \"odd:PACK00001:It's; it\""
   sed -i "s/^PACKAGES=.*/PACKAGES=($list )/" "$C"; echo "SCOPE+=('apps/*')" >> "$C"
   check 1 && fails "package title: the title is not 'Pack it'" \
     'package ids: ids.pkg does not have the content id of PACK00001' 'package ids: ids.gnpdrm.pkg does not have the content id of PACK00001' \
     'package gid: gid.gnpdrm.pkg does not have the content id of PACK00001' 'package noself: the build made no noself.self' \
     'package nopkg: the build made no nopkg.pkg' 'package nopkg: nopkg.pkg does not have the content id of PACK00001' \
     'package nognp: the build made no nognp.gnpdrm.pkg' 'package nognp: nognp.gnpdrm.pkg does not have the content id of PACK00001' \
-    "package stats: stats.txt does not say 'unsupported: 0'" 'package inc: unsupported instructions in its C' 'package noc: no translated C' 'package/broken: exit 2'
+    "package stats: stats.txt does not say 'unsupported: 0'" 'package inc: unsupported instructions in its C' 'package noc: no translated C' 'package/broken: exit 1' 'package/jonly: exit 1' || return 1
+  grep -qxF "asked for PACK00001 odd It's; it" ../logs/checks/package.odd.log || { echo "the odd title did not arrive"; return 1; }
+  # The printed command works by itself, when the folders of the run are gone.
+  sed -n 's/^--- to run it alone: \(.*jonly.*\)/\1/p' ../out > ../alone; sed -i '/@case/d' apps/jonly/Makefile
+  mkdir ../alone.d && PACKAGE_DIR=$PWD/../alone.d bash ../alone > /dev/null && test -s ../alone.d/jonly/jonly.pkg || { echo "the printed command does not work: $(cat ../alone)"; return 1; }
 }
 # New tests in a lane that the plan does not name, also with names that git puts in quotes; a test of the base with such a
 # name that is gone; and a lane whose tests are all gone
@@ -276,13 +290,51 @@ case_nested_run() {
   lanes host
   { echo 'env | grep -E "^(made|made_memory|WORK|L|JOBS|CHECKS_LOGS|CHECKS_MEMORY|PRIVATE_WORDS)=" && exit 9'
     echo 'for a in "" 900-fake; do bash tools/checks.sh $a; test "$?" = 2 || exit 8; done'
-    echo 'bash "$PWD/tests/tools/run_all.sh"'; } > run
+    echo 'bash "$PWD/tests/tools/run_all.sh" "$@"'; } > run
   mv tests/tools/run.sh tests/tools/run_all.sh; mv run tests/tools/run.sh
   check 0 'host: 3 passed'
 }
-case_tools_tests() { # run.sh leaves one out
-  lanes none; sed -i 's/\*_test/one_test/' tests/tools/run.sh
-  check 1 && fails 'tests-tools: run.sh did not run two_test.sh' "tests-tools: run.sh does not end 'tools tests: 2 passed, 0 failed'"
+case_tools_tests() { # each way a file can fail, and a run.sh that takes another file or none
+  lanes none
+  local ok='echo "fake test: 1 passed, 0 failed"' end="run.sh does not end 'tools tests: 1 passed, 0 failed'" no="it does not end '<name> test: <n> passed, 0 failed'"
+  cd tests/tools || return 1
+  echo "$ok" > 'a b_test.sh'; : > empty_test.sh; echo 'echo "fake test: 0 passed, 0 failed"' > nothing_test.sh; echo "$ok; exit 3" > three_test.sh
+  echo 'echo "fake test: 1 passed, 1 failed"' > mixed_test.sh
+  # The job's own shell is killed, by the fake lane.
+  echo 'echo kill > "$TMPDIR/how"; bash ../../tools/host-lane.sh "$TMPDIR/how"' > kill_test.sh
+  # run.sh takes another file for two_test.sh and none for four_test.sh: only its lines say so.
+  echo "$ok" > four_test.sh
+  sed -i '/^cd /a case $1 in two*) set -- one_test.sh ;; four*) echo "=== $1"; echo "tools tests: 0 passed, 0 failed"; exit 0 ;; esac' run.sh
+  cd ../..
+  check 1 'tools tests: 2 passed (9 on the disk)' '--- to run it alone: TEST_JOBS=1 bash tests/tools/run.sh three_test.sh' || return 1
+  fails 'tests-tools/two_test.sh: run.sh did not run it' "tests-tools/four_test.sh: $end" "tests-tools/empty_test.sh: $no" "tests-tools/nothing_test.sh: $no" "tests-tools/mixed_test.sh: $no" \
+    'tests-tools/three_test.sh: exit 1' 'tests-tools/kill_test.sh: no exit code: it was killed or never ran'
+}
+case_no_tools_tests() {
+  lanes none; rm tests/tools/*_test.sh; echo 'REMOVED_TESTS=(tests/tools/{one,two}_test.sh)' >> "$C"
+  check 1 'tools tests: 0 passed (0 on the disk)' && fails 'no tests in tests/tools'
+}
+# Jobs that never get into the queue: the end asks the disk and the ticket, not the queue.
+case_not_in_the_queue() {
+  sed -i "s/^PACKAGES=.*/PACKAGES=('pack:PACK00001:Pack it')/" "$C"; echo 'SCOPE+=(tools/checks.sh) PS3_TESTS=(p)' >> "$C"
+  sed -i 's|^folders=(|queue=(tests-tools/one_test.sh host/a.c switch-host/xlat_nxhello switch-ps3-emulator/nxhello_frames); &|' tools/checks.sh
+  check 1 'tools tests: 1 passed (2 on the disk)' 'ps3-emulator: 0 passed (2 + 0); left out by PS3_TESTS: q' || return 1
+  fails {tests-tools/two_test.sh,regenerate,package/pack,host/b.c,host/bare.c,switch-host/xlat_x,big-endian/a.c,ps3-emulator/p,switch-ps3-emulator/x_frames}': no job of this run passed it'
+}
+case_no_command() { # for one job
+  lanes none; echo 'SCOPE+=(tools/checks.sh)' >> "$C"; sed -i 's/^printf .*xargs -0 -I{} -P/: > "$WORK\/commands\/tests-tools.two_test.sh"\n&/' tools/checks.sh
+  check 1 && fails 'tests-tools/two_test.sh: exit 1'
+}
+case_run_sh() { # the names that run.sh takes
+  local n
+  echo 'echo two; exit 1' > tests/tools/two_test.sh
+  test "$(bash tests/tools/run.sh one_test.sh)" = $'=== one_test.sh\nfake test: 1 passed, 0 failed\ntools tests: 1 passed, 0 failed' || { echo "one name"; return 1; }
+  bash tests/tools/run.sh > ../out && { echo "a failed file passed"; return 1; }
+  test "$(tail -n 1 ../out)" = 'tools tests: 1 passed, 1 failed' || return 1
+  for n in none_test.sh run.sh ../tools/one_test.sh ''; do
+    bash tests/tools/run.sh one_test.sh "$n" > ../out && { echo "the name '$n' passed"; return 1; }
+    test "$(tail -n 1 ../out)" = 'tools tests: 1 passed, 1 failed' || return 1
+  done
 }
 case_word_list_broken() { # a pattern that grep refuses
   lanes none; printf 'zebra\n[\n' > ../broken
@@ -299,11 +351,11 @@ ticket_plant() { # <body of ticket_before> <body of ticket_after>
   sed -i '/^ticket_/d' "$C" && printf 'ticket_before() { %s; }\nticket_after() { %s; }\n' "$1" "$2" >> "$C"
 }
 ticket_fault() { ticket_plant "$1" "$2"; shift 2; check 1 && fails "$@"; } # <the two bodies> <failure> ...
-case_ticket_sets_fail() { ticket_fault 'bad "one reason"; bad "two reasons"; true' 'fail=0; failures=0; failed_jobs=(); true' 'tests-tools: exit 1' 'ticket_before: one reason' 'ticket_before: two reasons'; }
-case_ticket_exits() { ticket_fault 'echo "$NOT_SET"; true' 'exit 0' 'tests-tools: exit 1' ticket_{before,after}' did not come to its end: it called exit, or a variable is not set'; }
-case_ticket_returns_1() { ticket_fault 'kill -9 $$' 'return 1' 'tests-tools: exit 1' 'ticket_before did not come to its end: it called exit, or a variable is not set' 'ticket_after returned 1'; }
+case_ticket_sets_fail() { ticket_fault 'bad "one reason"; bad "two reasons"; true' 'fail=0; failures=0; failed_jobs=(); true' tests-tools/{one,two}_test.sh': exit 1' 'ticket_before: one reason' 'ticket_before: two reasons'; }
+case_ticket_exits() { ticket_fault 'echo "$NOT_SET"; true' 'exit 0' tests-tools/{one,two}_test.sh': exit 1' ticket_{before,after}' did not come to its end: it called exit, or a variable is not set'; }
+case_ticket_returns_1() { ticket_fault 'kill -9 $$' 'return 1' tests-tools/{one,two}_test.sh': exit 1' 'ticket_before did not come to its end: it called exit, or a variable is not set' 'ticket_after returned 1'; }
 # After this only the count in checks.sh itself still knows of the first two.
-case_ticket_empties_failures() { ticket_plant false ': > "$LOGS/failures"'; check 1 'FAIL: tests-tools: exit 1' 'FAIL: ticket_before returned 1' && test ! -s ../logs/checks/failures; }
+case_ticket_empties_failures() { ticket_plant false ': > "$LOGS/failures"'; check 1 'FAIL: tests-tools/one_test.sh: exit 1' 'FAIL: ticket_before returned 1' && test ! -s ../logs/checks/failures; }
 # Before the run: one short run for each fault
 case_start_git() {
   (git_without rev-parse; dies 'git rev-parse failed: planted') || return 1

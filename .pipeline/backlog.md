@@ -290,7 +290,6 @@ Findings deferred at ticket close, and questions for later tickets. Add the tick
 
 ## From 053
 - The owner's checks are open (053's summary). They decide the strength of the computer players and the volume of the effects.
-- `tools/checks.sh` builds packages with `make pkg`, `tools/package.sh` with `make -j3 pkg`: a build that fails only under `-j` passes the complete run. Let both use the same command.
 - `ports/starfall`'s `generate.sh`: with an output folder inside a Git repo `git apply` changes nothing and says nothing; 053's stops with a message.
 - No test: another pad gets a pulled-out place first, a pad pulled out on the winner's screen, old textures not freed at a stage change, the attack downwards one row off.
 - The speed reserve in `translator/runtime/sdl.c` (rows copied whole, clear pixels skipped): its own ticket, after the owner's time lines from a PS3.
@@ -298,7 +297,6 @@ Findings deferred at ticket close, and questions for later tickets. Add the tick
 
 ## From 055
 - The switch-ps3-emulator lane tests nothing of `tools/rpcs3-run.sh` that the ps3-emulator lane does not: one of its tests is enough for a ticket that changes only that script.
-- `tests/tools/small_tools_test.sh` adds about 70 s to the tools' tests, the slowest job of a complete run. Split that job, so that a run ends sooner.
 - No real screenshot with 3 viewports exists, so the grey quadrant was checked only on made pictures.
 
 ## From 056
@@ -307,6 +305,12 @@ Findings deferred at ticket close, and questions for later tickets. Add the tick
 - A console whose disk needs over 45 ms for a file could have a gap in the music at a stage change. The mixer's limit has no test.
 - The names P4 to P8 are in no checked picture.
 - Four people cannot choose P1 and P4 against P2 and P3 in TEAMS; they must join in another order. Take it up if the owner misses it.
+
+## From 057
+- Put a package that takes long, such as `capture`, first in `PACKAGES` of a ticket's `checks.sh`: it saved 76 s in a simulation of 057's run. The template could say so.
+- `starfall_frames` beside two packages built with `-j3` was not measured: look at its time in the next ticket that runs the lane switch-ps3-emulator.
+- A setting like `PS3_TESTS` for that lane, for tickets that need only one of its tests.
+- No run with the tools' tests ends before `package_test.sh`, 620 s beside other jobs.
 
 ## Decided
 - 001 (decided at 003's close): the owner gives check results in the chat; the main session writes them into the
