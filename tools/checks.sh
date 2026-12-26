@@ -295,23 +295,28 @@ mkdir "$WORK/packages" || die "cannot write to $WORK"
 ticket ticket_before
 
 # --- The queue: one job per test, package and script
-program_makefile() { # <program>: a Makefile for a folder outside the repo
-  local r=${repo// /\\ }
-  if test -f "apps/$1/Makefile"; then printf 'include %s/apps/%s/Makefile\n' "$r" "$1"
-  else printf 'SDLRENDER_PROGRAM := %s\ninclude %s/apps/sdlrender/Makefile\n' "$1" "$r"; fi
-}
-command_of() { # <job>: the command that runs it alone, from the repo's root
-  local q
+command_of() { # <job>: prints the command that runs it alone, from the repo's root. It names no folder of this run.
+  local q p name id title
   printf -v q %q "tests/$1"
   case $1 in
     host/* | switch-host/*) echo "HOST_TIMEOUT=60 bash tools/host-lane.sh $q" ;;
     big-endian/*) echo "bash tools/big-endian-lane.sh $q" ;;
     *ps3-emulator/*) echo "PS3_TIMEOUT=300 bash tools/ps3-emulator-lane.sh $q" ;;
-    package/*) q=${1#*/}
-      echo "( source tools/ps3dev-env.sh && d=\${PACKAGE_DIR:-\$(mktemp -d)}/$q && mkdir \"\$d\" && echo $(program_makefile "$q" | base64 -w 0) | base64 -d > \"\$d/Makefile\" && make -C \"\$d\" pkg )" ;;
+    package/*) # what tools/package.sh builds the owner's packages with
+      for p in "${PACKAGES[@]}"; do
+        IFS=: read -r name id title <<< "$p"
+        test "package/$name" = "$1" || continue
+        printf '( d=${PACKAGE_DIR:-$(mktemp -d)}/%s && mkdir "$d.results" && bash tools/package.sh --build --keep "$d" "$d.results" 01.00 %s %s %q )\n' "$name" "$id" "$name" "$title"
+      done ;;
     regenerate) echo "bash tests/translator/regenerate.sh && git diff --stat -- tests   # writes in the repo" ;;
-    tests-tools) echo "TEST_JOBS=1 bash tests/tools/run.sh" ;;
+    tests-tools/*) printf 'TEST_JOBS=1 bash tests/tools/run.sh %q\n' "${1#*/}" ;;
   esac
+}
+tools_tests() { # sets "tests" to a job for each file on the disk that looks like a test of the tools
+  shopt -s nullglob
+  tests=(tests/tools/*_test.sh)
+  shopt -u nullglob
+  tests=(${tests[@]+"${tests[@]/#tests\/tools\//tests-tools/}"})
 }
 regenerate() { # <work folder>: in a copy of the repo's files, compared with the committed ones
   local d=$TMPDIR/copy
@@ -323,7 +328,9 @@ job() { # <job> <log folder> <work folder> <repo> <folder on the memory disk>: w
   local n=${1//\//.} logs=$2 work=$3 repo=$4 t=$SECONDS rc=0
   export TMPDIR=$work/jobs/$n PACKAGE_DIR=$work/packages
   if test "$1" = ps3-emulator/saves_disk; then TMPDIR=$5; fi
-  if test "$1" = regenerate; then regenerate "$work"; else ( eval "$(command_of "$1")" ); fi > "$logs/$n.log" 2>&1 < /dev/null || rc=$?
+  if test "$1" = regenerate; then regenerate "$work"
+  elif test ! -s "$work/commands/$n"; then echo "the job has no command"; false
+  else ( eval "$(< "$work/commands/$n")" ); fi > "$logs/$n.log" 2>&1 < /dev/null || rc=$?
   # Its temporary files, if it left any.
   if compgen -G "$TMPDIR/*" > /dev/null || compgen -G "$TMPDIR/.[!.]*" > /dev/null; then rm -rf "$TMPDIR"; fi
   echo "$((SECONDS - t)) $1" > "$logs/$n.seconds"
@@ -331,21 +338,24 @@ job() { # <job> <log folder> <work folder> <repo> <folder on the memory disk>: w
   echo "$1: exit $rc after $((SECONDS - t)) s"
 }
 # The folders are arguments, not exported: a job may start a checks.sh of its own, which must not get them.
-export -f program_makefile command_of regenerate job
+export -f regenerate job
 named_files "$WORK/regenerate"
 others=() packages=() late=()
 for q in ${queue[@]+"${queue[@]}"}; do case $q in big-endian/* | host/*) late+=("$q") ;; *) others+=("$q") ;; esac; done
 for p in ${PACKAGES[@]+"${PACKAGES[@]}"}; do packages+=("package/${p%%:*}"); done
-# The long jobs first. The tools' own tests are one long job. It runs one case at a time (TEST_JOBS=1): more would take
-# processors from the emulator jobs beside it, which then meet their time limit.
-queue=(tests-tools ${others[@]+"${others[@]}"} regenerate ${packages[@]+"${packages[@]}"} ${late[@]+"${late[@]}"})
+# The long jobs first. Each file of the tools' own tests is one long job, so that the end does not wait for all of them in a row. It
+# runs one case at a time (TEST_JOBS=1): more would take processors from the emulator jobs beside it, which then meet their time limit.
+tools_tests
+test "${#tests[@]}" -gt 0 || bad "no tests in tests/tools"
+queue=(${tests[@]+"${tests[@]}"} ${others[@]+"${others[@]}"} regenerate ${packages[@]+"${packages[@]}"} ${late[@]+"${late[@]}"})
 folders=("${queue[@]//\//.}")
-mkdir "${folders[@]/#/$WORK/jobs/}" || die "cannot write to $WORK"
+mkdir "$WORK/commands" "${folders[@]/#/$WORK/jobs/}" || die "cannot write to $WORK"
+for q in "${queue[@]}"; do command_of "$q" > "$WORK/commands/${q//\//.}" || die "cannot write to $WORK"; done
 # The inner parentheses: a job whose shell is killed must not stop xargs, and neither must an exit code of 255.
 printf '%s\0' "${queue[@]}" | xargs -0 -I{} -P "$JOBS" bash -c '( job "$@" ); exit 0' _ {} "$L" "$WORK" "$repo" "$made_memory" || bad "the queue stopped before its end"
 
 # --- The jobs' results
-failed_jobs=()
+failed_jobs=() passed_jobs=()
 declare -A passed
 job_failed() { failed_jobs+=("$1"); bad "$1: $2"; } # <job> <reason>
 for q in "${queue[@]}"; do
@@ -356,23 +366,29 @@ for q in "${queue[@]}"; do
   if test "$rc" != 0; then job_failed "$q" "exit $rc"; continue; fi
   mapfile -t log < "$L/$n.log"
   if test "${#log[@]}" -gt 0; then last=${log[-1]}; fi
-  if test "$q" = tests-tools; then
-    count=0
-    for t in tests/tools/*_test.sh; do
-      count=$((count + 1))
-      has "=== ${t##*/}" ${log[@]+"${log[@]}"} || job_failed "$q" "run.sh did not run ${t##*/}"
-    done
-    test "$last" = "tools tests: $count passed, 0 failed" || job_failed "$q" "run.sh does not end 'tools tests: $count passed, 0 failed'"
+  if test "$lane" = tests-tools; then
+    t=${q#*/}
+    if ! has "=== $t" ${log[@]+"${log[@]}"}; then job_failed "$q" "run.sh did not run it"; continue; fi
+    if test "$last" != 'tools tests: 1 passed, 0 failed'; then job_failed "$q" "run.sh does not end 'tools tests: 1 passed, 0 failed'"; continue; fi
+    if ! [[ ${log[-2]} =~ ^.+\ test:\ [1-9][0-9]*\ passed,\ 0\ failed$ ]]; then job_failed "$q" "it does not end '<name> test: <n> passed, 0 failed'"; continue; fi
   fi
-  has "$lane" "${ALL_LANES[@]}" || continue
+  if ! has "$lane" "${ALL_LANES[@]}"; then passed_jobs+=("$q"); continue; fi
   case $lane in switch-host) label=host ;; switch-ps3-emulator) label=ps3-emulator ;; *) label=$lane ;; esac
   if ! has "PASS tests/$q" ${log[@]+"${log[@]}"}; then job_failed "$q" "exit 0, but no PASS line"; continue; fi
   if test "$last" != "$label lane: 1 passed, 0 failed"; then job_failed "$q" "the lane does not end '1 passed, 0 failed'"; continue; fi
   passed[$lane]=$((${passed[$lane]:-0} + 1))
 done
+# What had to run is asked of the disk and of the ticket, not of the queue: a job that never got into it has no result above.
+tools_tests
+tools_passed=0 names=()
+for p in ${PACKAGES[@]+"${PACKAGES[@]}"}; do names+=("${p%%:*}"); done
+for q in ${tests[@]+"${tests[@]}"} regenerate ${names[@]+"${names[@]/#/package/}"}; do
+  if has "$q" ${passed_jobs[@]+"${passed_jobs[@]}"}; then if [[ $q == tests-tools/* ]]; then tools_passed=$((tools_passed + 1)); fi
+  elif ! has "$q" ${failed_jobs[@]+"${failed_jobs[@]}"}; then bad "$q: no job of this run passed it"; fi
+done
 for p in ${PACKAGES[@]+"${PACKAGES[@]}"}; do
   IFS=: read -r name id title <<< "$p"
-  ! has "package/$name" ${failed_jobs[@]+"${failed_jobs[@]}"} || continue
+  has "package/$name" ${passed_jobs[@]+"${passed_jobs[@]}"} || continue
   d=$WORK/packages/$name
   for f in self pkg gnpdrm.pkg; do test -s "$d/$name.$f" || bad "package $name: the build made no $name.$f"; done
   for f in pkg gnpdrm.pkg; do grep -aqF "UP0001-${id}_00-0000000000000000" "$d/$name.$f" 2> /dev/null || bad "package $name: $name.$f does not have the content id of $id"; done
@@ -469,6 +485,7 @@ for q in ${failed_jobs[@]+"${failed_jobs[@]}"}; do
 done
 echo "scope: ${SCOPE[*]} ($changed files changed)"
 echo "slowest: $(cat "$L"/*.seconds 2> /dev/null | sort -rn | head -n 3 | awk '{s = $1; sub(/^[0-9]+ /, ""); printf "%s%s %d s", (NR > 1 ? ", " : ""), $0, s}')"
+echo "tools tests: $tools_passed passed (${#tests[@]} on the disk)"
 for lane in ${LANES[@]+"${LANES[@]}"}; do
   line="$lane: ${passed[$lane]:-0} passed (${base_count[$lane]} + ${new_count[$lane]})"
   test "${bare_count[$lane]}" = 0 || line+=", ${bare_count[$lane]} by exit code only"

@@ -1,8 +1,8 @@
 ---
-status: draft
+status: approved
 ticket: 057
 base_sha: a4e30fadef205b59918e6d3f8882e9bbb39f6498
-lanes: host
+lanes: host, ps3-emulator
 round: 1
 ---
 # 057: Faster complete runs, and packages checked as they are made
@@ -57,8 +57,11 @@ share the time in those runs is taken from that measurement (about 3 to 7).
 ## Acceptance criteria (testable)
 - [ ] The queue has one job `tests-tools/<file>` for each `tests/tools/*_test.sh` on the disk. The log of each says `=== <file>` and ends `tools tests: 1 passed, 0 failed`.
 - [ ] A file that `run.sh` leaves out, that fails, that is killed or that has no such last line fails the run, and the failure names the file. No file at all is a failure.
+- [ ] At the end the files on the disk are the truth, not the queue: a tools' test without a job that passed fails the run (M1). So does a program of `PACKAGES`, and a
+  missing `regenerate`. The end says `tools tests: 4 passed (4 on the disk)`.
+- [ ] A test file that prints no `<name> test: <n> passed, 0 failed` before the last line, such as an empty one, fails.
 - [ ] `bash tests/tools/run.sh` without arguments runs every file, as today. With names it runs those. An unknown name is a failure.
-- [ ] A package whose build fails only under `make -j` fails the run. With 053's old `generate.sh` planted, `package/capture` fails.
+- [ ] A package whose build fails only under `make -j` fails the run, and `package_test.sh` fails when `package.sh` loses its `-j3` (m1). With 053's old `generate.sh` planted, `package/capture` fails.
 - [ ] `checks.sh` holds no `make ... pkg` of its own. `$PACKAGE_DIR/<program>/` holds what it holds today: the `.self`, both packages, `build/pkg` and `build/gen`.
 - [ ] "To run it alone" prints a command that works for a tools' test and for a package.
 - [ ] All cases of today's four test files are there and pass. No case lost a check.
@@ -67,23 +70,30 @@ share the time in those runs is taken from that measurement (about 3 to 7).
 
 ## Files in scope
 - `tools/checks.sh` - the jobs of the tools' tests and their results; the package job.
-- `tools/package.sh` - `--build --keep <folder>`: after a good build, the build folder is moved there. Nothing else changes.
+- `tools/package.sh` - `--build --keep <folder>`: after a good build, the build folder is moved there. It refuses a folder that is there (m4), and prints all of
+  `make.log`, also after a failure (m3). Nothing else changes.
 - `tests/tools/run.sh` - file names as arguments.
 - `tests/tools/checks_test.sh`, `tests/tools/package_test.sh` - the cases below.
-- `AGENTS.md`, `docs/toolchain.md` - only lines that name the old job or command.
+- `.pipeline/templates/checks.sh` - one line: `$PACKAGE_DIR` is for reading only, a kept folder cannot be built again (m5).
+- `AGENTS.md`, `docs/toolchain.md` - only lines that name the old job or command, and that an agent may run the printed `--build` command.
 
 ## Steps
 1. Keep the base's `checks.sh` in a scratch folder for step 5.
 2. `run.sh`: with arguments, only those files.
 3. `checks.sh`: the queue takes `tests-tools/<file>` from the disk. The result check is today's, for one file. An empty list is `bad`.
-4. `package.sh --keep` and `checks.sh`: the main shell writes each package's command, with its APPID and title, into a file of the work folder. The job and "to run it
-   alone" both read that file, so quotes in a title are handled in one place. The jobs' folder names stay flat (`/` becomes `.`).
+   After the results it goes through the disk and `PACKAGES` again (M1).
+4. `package.sh --keep` and `checks.sh`: the main shell writes each job's command into a file of the work folder, a package's with its APPID and title. The job runs that
+   file, and "to run it alone" prints the same text, which names no path of the work folder. A missing command is a failure. The results folder of `--build` is
+   `$PACKAGE_DIR/<program>.results`, beside the kept folder (m4). `program_makefile` goes. The jobs' folder names stay flat (`/` becomes `.`).
 5. Tests, each also run against the base's script, where the ones marked * must fail:
-   - `checks_test.sh`: a tools' test that fails, one that is killed*, one that `run.sh` leaves out, none on the disk; the failure names the file*. The fake repo gets
+   - `checks_test.sh`: a tools' test that fails, one that is killed*, one that `run.sh` leaves out, one for which it runs another file (m2), an
+     empty one, one that is not in the queue (M1), none on the disk; the failure names the file*. The fake repo gets
      a stand-in for `package.sh` that takes the same arguments and runs `make -j3 pkg`. The eleven package faults stay, and a twelfth fails only under `-j`*.
-   - `package_test.sh`: `--keep` holds the program's files after a good build, and is not there after a failed one*.
+   - `package_test.sh`: `--keep` holds the program's files after a good build, and is not there after a failed one*. A build that fails
+     only under `-j` (m1).
 6. Faults to plant by hand in the new `checks.sh`, each of which must fail `checks_test.sh`: skip one file of the queue; ignore a job's exit code; do not look at the
-   last line; `make pkg` without `-j3`; one package's command for all packages.
+   last line; do not look at the `===` line; do not go through the disk at the end; one package's command for
+   all packages. In `package.sh`: `make pkg` without `-j3`.
 7. Run the four files at the same time in a small container, and write down the time and the memory.
 
 ## Edge cases
@@ -93,12 +103,17 @@ share the time in those runs is taken from that measurement (about 3 to 7).
   first part, all together, at 384 MB; Capture with `-j3` at 403 MB, nearly all of it one compiler on one large file. 046 measured 2.6 of 3.9 GB for six jobs.
   Estimate for the new first minutes: the four files and two emulator jobs, about 2 GB.
 - **Time limits:** a package job now has up to three compilers at once, so the jobs beside it get less. The limits near emulators are the 300 s of a program's
-  run; the largest whole emulator job in 054 and 055 was 254 s, build included. If one meets a limit, lower `JOBS` and find the reason. Do not raise the limit.
+  run; the largest whole emulator job in 054 and 055 was 254 s, build included. It has happened: in 046 `saves_disk` and
+  `lane_selftest` met the limit with three cases of the tools' tests at once, hence `TEST_JOBS=1`. In 053 `starfall_frames` ran beside two package builds.
+  The report says how close each emulator job came. If one comes near its limit, the package jobs get fewer compilers. The limit stays.
+  `starfall_frames` beside two `-j3` packages stays open, for the next ticket that runs its lane.
 - `package.sh` builds in `/var/tmp`, where the work folder is, so `--keep` is a rename and takes no second copy.
 
 ## Lanes and checks
-- host: `PRIVATE_WORDS=<word list> bash tools/lanes-container.sh --whole 'bash tools/checks.sh 057-faster-checks'` ends ALL CHECKS PASSED. `PACKAGES`: `hello`, `kart`
+- host, ps3-emulator: `PRIVATE_WORDS=<word list> bash tools/lanes-container.sh --whole 'bash tools/checks.sh 057-faster-checks'` ends ALL CHECKS PASSED. `PACKAGES`: `hello`, `kart`
   and `capture`. Capture is the program that failed under `-j`, and the largest.
+  `PS3_TESTS`: `kart_frames`, `kart_packs_frames` and `kart_rivals_frames`, which run beside the tools' tests and the packages (M2).
+- The complete run is made once, after the code review, with `main` merged in.
 - The other lanes are not run: their jobs' commands and scripts do not change, and `lanes_test.sh` runs all five.
 
 ## Checks for the owner

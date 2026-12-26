@@ -19,7 +19,8 @@ PS3_TESTS=()
 
 # Both functions run from the repo's root in a shell of their own, write nothing in the repo, and must return 0. A failure is reported
 # with bad "<reason>". A command that fails in the middle is not noticed: write <command> || bad "<reason>".
-# They have $BASE (base_sha), $T (the ticket's folder), $LOGS (<lane>.<test>.log for each job) and $PACKAGE_DIR (<program>/).
+# They have $BASE (base_sha), $T (the ticket's folder), $LOGS (<lane>.<test>.log for each job) and $PACKAGE_DIR (<program>/, for
+# reading only: make cannot build there again).
 ticket_before() { # before the lanes start
   return 0
 }

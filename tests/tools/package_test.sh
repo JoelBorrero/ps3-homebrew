@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tests tools/package.sh: the numbers it gives, and that a failure leaves no package and no changed row.
-#   bash tests/tools/package_test.sh          in the lanes container, with ps3dev-opt at /opt; 2 to 4 minutes with 3 processors
+#   bash tests/tools/package_test.sh          in the lanes container, with ps3dev-opt at /opt; about 11 minutes of processor time
 # Each case has its own copy of a small repo: the real apps/hello/Makefile and apps/versions.txt, with a program of one
 # line, so nothing is written in this repo. Its last line is "package test: <n> passed, <m> failed".
 # Environment: TEST_JOBS (cases at once, default 4).
@@ -233,6 +233,36 @@ case_changed_meanwhile() { # files, and then the commit, while the package is bu
   grep -q 'changed during the build' "$C/log" && test ! -e "$O" && grep -q '^HBKR00010 *01\.00 ' "$R/$T" || { cat "$C/log"; bad "another reason, or something is left"; }
   sed -i 's/echo new > .*new\.c$/git -C $(HELLO_DIR) -c user.name=test -c user.email=test commit -q --allow-empty -m new/' "$R/$H"
   fails 'changed during the build'
+}
+
+# --- The part that tools/checks.sh uses
+build_only() { # <kept folder> <title>
+  rm -rf "$C/results" && mkdir "$C/results" || bad "the test cannot make a folder"
+  bash "$R/tools/package.sh" --build --keep "$1" "$C/results" 01.00 HBKR00010 hello "$2" > "$C/log" 2>&1
+}
+case_keep() { # the build folder stays after a good build only, and the log has all that make said
+  copy
+  local f before
+  before=$(state)
+  build_only "$C/kept" 'Hello PS3' || { cat "$C/log"; bad "no package"; }
+  for f in hello.self hello.pkg hello.gnpdrm.pkg build/pkg/PARAM.SFO; do test -s "$C/kept/$f" || bad "no $f in the kept folder"; done
+  cmp "$C/kept/hello.pkg" "$C/results/hello.pkg" || bad "the kept package is another one"
+  grep -q '^make: Leaving directory' "$C/log" || { cat "$C/log"; bad "the log does not have what make said"; }
+  echo mine > "$C/kept/mine"
+  build_only "$C/kept" 'Hello PS3' && bad "it built into a folder that is there"
+  grep -q 'needs a folder that is not there' "$C/log" && test -s "$C/kept/mine" && test ! -e "$C/kept/hello" || { cat "$C/log"; bad "another reason, or the folder changed"; }
+  build_only "$C/other" 'Hello PS4' && bad "it passed with another title"
+  grep -q "not 'Hello PS4'" "$C/log" && test ! -e "$C/other" || { cat "$C/log"; bad "another reason, or a kept folder"; }
+  test "$(state)" = "$before" || bad "a build changed the table, the repo or the output folder"
+  after_pkg 'echo the reason; seq 100; exit 1'
+  build_only "$C/other" 'Hello PS3' && bad "a failed build passed"
+  grep -qx 'the reason' "$C/log" && grep -q 'the build failed' "$C/log" && test ! -e "$C/other" || { cat "$C/log"; bad "the reason is not in the log, or a kept folder"; }
+}
+case_only_under_j() { # as Capture the Flag once: a build that fails only when make runs side by side
+  copy
+  after_pkg 'case "$$MAKEFLAGS" in *-j*) echo only under -j; exit 1 ;; esac'
+  fails 'the build failed'
+  grep -qx 'only under -j' "$C/log" || { cat "$C/log"; bad "another reason"; }
 }
 
 # --- Faults in the build
