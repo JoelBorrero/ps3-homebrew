@@ -1,5 +1,5 @@
 ---
-status: ready-for-review
+status: done
 round: 1
 ---
 # Implementation report
@@ -16,7 +16,7 @@ round: 1
 - [x] No build command for packages in `checks.sh`. The kept folder holds the same files: `keep`; the ticket's `ticket_after` looks for `build/gen` of Capture.
 - [x] The printed command works alone: `packages` runs the one of a package after the run's folders are gone. The one of a tools' test is only compared as text.
 - [x] All cases are there: `checks_test.sh` 28 (24 + 4), `package_test.sh` 34 (32 + 2). `lanes_test.sh` and `small_tools_test.sh` did not change.
-- [ ] The ticket's own run: after the code review, by the coordinator.
+- [x] The ticket's own run: `ALL CHECKS PASSED`, see "Lanes run".
 
 ## Deviations from plan (and why)
 - Every job's command is written to a file, not only a package's: one way for all, and a missing command is a failure (`no_command`).
@@ -54,6 +54,45 @@ round: 1
 13 are in `checks.sh` and `run.sh`, 4 in `package.sh`.
 
 ## Lanes run
+**The complete run**, `tools/checks.sh 057-faster-checks` on e0b2b94, with 6 processors, 6 jobs and no other container beside it: `ALL CHECKS PASSED`, exit 0, 702 s in all, 696 s of them the queue.
+
+```
+tools tests: 4 passed (4 on the disk)
+host: 69 passed (69 + 0), 18 by exit code only
+ps3-emulator: 3 passed (15 + 0); left out by PS3_TESTS: basics3d_frames heap_budget hello_frames input_frames lane_selftest saves_disk split_frames sprites_frames ticker_thread triangle_frames xlat_cthreads xlat_cthreads_lse
+switch-ps3-emulator: NOT RUN, the plan's lanes: line does not name it (15 tests)
+switch-host: NOT RUN, the plan's lanes: line does not name it (18 tests)
+big-endian: NOT RUN, the plan's lanes: line does not name it (46 tests)
+ALL CHECKS PASSED
+```
+
+| Tools' file | | Package | | Emulator job, with its build | |
+|---|---|---|---|---|---|
+| `checks_test.sh` | 309 s | `hello` | 29 s | `kart_frames` | 231 s |
+| `lanes_test.sh` | 374 s | `kart` | 98 s | `kart_packs_frames` | 223 s |
+| `package_test.sh` | 620 s | `capture` | 387 s | `kart_rivals_frames` | 260 s |
+| `small_tools_test.sh` | 85 s | | | | |
+
+**The emulator's own time was not measured in this run.** I sampled the container's processes from outside, and the sampler wrote nothing. The lane's logs do not hold the time. What is
+certain: it is below the time of the whole job, so below 231, 223 and 260 s of 300. In trial 2 it was 52, 38 and 41 s, with 3 processors and two package builds beside it.
+
+**The gain is there, but smaller than planned.** The plan said 300 s for 054 and 315 s for 055.
+- Measured: 702 s, against 852 s for 054, the most similar run (host, 4 emulator tests, 2 packages): 150 s less, though this run had 13% more work (3,625 against 3,197 job seconds).
+  055 took 1,260 s, but with 15 emulator tests and 163 s in its own `ticket_after`, so it does not compare. 052 (16 minutes) also ran the big-endian lane.
+- Like for like, by the simulation of the plan, which gives the queue of this run to the second (696 s), with the tools' times of today:
+
+| Queue of | One job, measured | One job a file, simulated | Gain | Planned gain |
+|---|---|---|---|---|
+| 054 | 843 s | 621 s | about 210 s | 300 s |
+| 055 | 1,093 s | 826 s | about 265 s | 315 s |
+
+- Why it is less: beside other jobs the tools' tests take more seconds than planned. Without `small_tools_test.sh` they are 1,303 s now, against 829 s as one job in 054; six new cases are
+  a small part of that. The six jobs are now busy nearly to the end: all job seconds divided by 6 are 612 s for 054 and 815 s for 055, so another order or more splitting saves about 10 s there.
+- This run lost 76 s more at its end, where only `package/capture` still ran, because it is the last in `PACKAGES`. With it first there, the simulation gives 620 s. That is only an
+  order in the ticket's file; I did not change it.
+
+**Before it**, while working:
+
 In a small container with 2 processors, beside 056's complete run:
 - `TEST_JOBS=1 bash tests/tools/run.sh checks_test.sh`: 28 passed, 0 failed, 290 s.
 - `TEST_JOBS=1 bash tests/tools/run.sh package_test.sh`: 34 passed, 0 failed, 639 s, at the same time.
@@ -74,15 +113,14 @@ In a small container with 2 processors, beside 056's complete run:
   None comes near its limit, so `-j3` stays and no limit changed. In that time Kart was built 8 times (71 to 107 s) and Capture once (621 s, against 307 s alone); the
   two builds that were running at the end were stopped by the trial. Peak memory 1,353 MB with the page cache. Another session's package container ran for a part of
   the time, which can only make these times longer.
-- The whole lanes host and ps3-emulator, and the ticket's own `checks.sh`: not run. They belong to the complete run after the code review. `.pipeline/057-faster-checks/checks.sh`
+- The whole lanes host and ps3-emulator, and the ticket's own `checks.sh`: not run then. They belong to the complete run after the code review. `.pipeline/057-faster-checks/checks.sh`
   has only passed `bash -n`.
 
 ## Known gaps / doubts
-- All four tools' files at once, with 6 jobs, are first seen in the complete run. Trial 1 had 2 jobs.
-- The emulator times are from 3 processors with one emulator and two package builds. The complete run has 6 processors and up to 6 jobs; its emulator times are not measured yet.
+- The emulator times are from 3 processors with one emulator and two package builds. In the complete run (6 processors, 6 jobs) only the whole jobs were measured, see above.
 - `starfall_frames` beside two `-j3` packages stays open, for the next ticket that runs the lane switch-ps3-emulator.
 - Closed in round 1 (see below): a lane's test that is lost between the list and the queue was seen only in the count at the end.
-- The gain in time is an estimate until the complete run.
+- For the backlog: the template could say that a package that takes long, such as `capture`, stands first in `PACKAGES`. No run with the tools' tests can end before `package_test.sh`, 620 s here.
 
 ## Owner's checklist and results
 none
@@ -112,4 +150,4 @@ Each fault failed for its own reason; I read the logs. All in one small containe
 - `TEST_JOBS=1 bash tests/tools/run.sh package_test.sh`: 34 passed, 0 failed.
 - `ticket_before` of the ticket's `checks.sh`, by hand: returns 0 and reports nothing.
 
-Not run after these fixes: `lanes_test.sh`, `small_tools_test.sh`, the real lanes and the complete run. The check of the lanes at the end has so far only seen the fake repo.
+Not run after these fixes: `lanes_test.sh`, `small_tools_test.sh`, the real lanes and the complete run. The complete run came later and passed all of them that the plan names ("Lanes run").
