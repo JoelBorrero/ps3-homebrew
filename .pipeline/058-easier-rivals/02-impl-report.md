@@ -40,7 +40,23 @@ Each on a copy, then taken back.
 - `docs/kart.md` also says what easy and normal are for, and corrects the lines the review named.
 
 ## Lanes run
-Kart tests only, in the lanes container on 2 processors, with two other workers on the Mac. No complete run, as ordered.
+### Complete run
+`bash tools/lanes-container.sh --whole 'bash tools/checks.sh 058-easier-rivals'` with the word list, on `2da03bd`, 6 jobs at once: `ALL CHECKS PASSED` at the first try, 17 min 12 s. Two other containers ran on the Mac when it started.
+```
+tools tests: 4 passed (4 on the disk)
+host: 69 passed (69 + 0), 18 by exit code only
+big-endian: 46 passed (46 + 0), 7 by exit code only
+ps3-emulator: 3 passed (15 + 0); left out by PS3_TESTS: basics3d_frames heap_budget hello_frames input_frames lane_selftest saves_disk split_frames sprites_frames ticker_thread triangle_frames xlat_cthreads xlat_cthreads_lse
+switch-ps3-emulator: NOT RUN, the plan's lanes: line does not name it (15 tests)
+switch-host: NOT RUN, the plan's lanes: line does not name it (18 tests)
+ALL CHECKS PASSED
+```
+- Slowest jobs: `tests-tools/package_test.sh` 929 s, `tests-tools/lanes_test.sh` 684 s, `tests-tools/checks_test.sh` 543 s. The package of the kart racer took 152 s.
+- Emulator jobs, side by side, build included: `kart_frames` 447 s, `kart_rivals_frames` 445 s, `kart_packs_frames` 440 s. The limit of 300 s counts the emulator alone, and none met it. All three took 191 to 287 s longer than one at a time (below), also the two whose
+  program does the same work as before, so the load is the likely reason and not the ticket.
+
+### Before the review
+Kart tests only, in the lanes container on 2 processors, with two other workers on the Mac.
 - host: `bash tools/host-lane.sh tests/host/kart_*_test.c tests/host/kart_default_pack` - 15 passed, 0 failed, 55 s (big-endian ran beside it)
 - big-endian: `bash tools/big-endian-lane.sh tests/big-endian/kart_*.c` - 5 passed, 0 failed, 27 s
 - ps3-emulator: `PS3_TIMEOUT=300 bash tools/ps3-emulator-lane.sh tests/ps3-emulator/<test>`, one at a time, build included, 300 s as in `tools/checks.sh`:
@@ -48,7 +64,7 @@ Kart tests only, in the lanes container on 2 processors, with two other workers 
   - `kart_frames` - 1 passed, 0 failed, 256 s
   - `kart_packs_frames` - 1 passed, 0 failed, 206 s
 - The normal build, `make -C apps/kart` on a copy: exit 0, no warning, 80 s.
-- `checks.sh`: `ticket_before` passes. `ticket_after` needs the logs of a complete run and has not run.
+- `checks.sh`: `ticket_before` passes.
 - Not lanes: the changed tests also pass natively with Apple clang, `-Wall -Wextra -Werror`; `kart_lineup_test` and `kart_levels_track2_test` pass with the address and undefined sanitizers.
 
 ## Round 1 fixes
@@ -61,7 +77,7 @@ The fix plan of `04-triage.md`. No limit, expected file or game code changed; `l
 Run natively: both levels tests print their expected files, and `ticket_before` passes. Planted on a copy: "Up is easier" and "no level in high views", each caught by its new line. No lane and no complete run.
 
 ## Known gaps / doubts
-- The other host, big-endian and emulator tests and the switch lanes did not run: they read no changed file.
+- The other 12 emulator tests and the switch lanes did not run: they read no changed file.
 - The texts were seen in pictures from the real layout code, not on an RSX. No lane sees them.
 - The real select was compiled and its step ran with simulated pads, but nobody has used it with a real controller.
 - `docs/kart.md` says that 2 of 130,872 thumps were missed in 480 races. That was measured in 052 with the old table and not again.
