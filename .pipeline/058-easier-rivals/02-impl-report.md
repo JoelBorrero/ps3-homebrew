@@ -51,6 +51,15 @@ Kart tests only, in the lanes container on 2 processors, with two other workers 
 - `checks.sh`: `ticket_before` passes. `ticket_after` needs the logs of a complete run and has not run.
 - Not lanes: the changed tests also pass natively with Apple clang, `-Wall -Wextra -Werror`; `kart_lineup_test` and `kart_levels_track2_test` pass with the address and undefined sanitizers.
 
+## Round 1 fixes
+The fix plan of `04-triage.md`. No limit, expected file or game code changed; `lineup.h` has a comment wrapped again.
+- `docs/kart.md` and check 5: a beginner is third or last on normal, and third is usual for one who always wins on easy.
+- The headers of both levels tests and check 2: another table may need new limits.
+- `checks.sh`: a line for up and down, and one for the level in high views of the select. Checks 1 and 4 have the two new things to look at.
+- The nits in `docs/kart.md`: the date of the thumps, `lineup.c` in the file table, 1 race in 20, and when the 139 s do not hold.
+
+Run natively: both levels tests print their expected files, and `ticket_before` passes. Planted on a copy: "Up is easier" and "no level in high views", each caught by its new line. No lane and no complete run.
+
 ## Known gaps / doubts
 - The other host, big-endian and emulator tests and the switch lanes did not run: they read no changed file.
 - The texts were seen in pictures from the real layout code, not on an RSX. No lane sees them.
@@ -60,19 +69,20 @@ Kart tests only, in the lanes container on 2 processors, with two other workers 
 
 ## Owner's checklist and results
 RPCS3 with the keyboard is enough.
-1. The first select says RIVALS EASY. Down stays on EASY.
+1. The first select says RIVALS EASY. Down stays on EASY, Up gives NORMAL.
    Result:
    Log or screenshot:
 2. One whole race on EASY on each track, without practice: place and time. Is a rival near you, or is it lonely?
    1st or 2nd on both: the table stays. 3rd or worse on both: a slower table. A win with nobody in sight for most of the race: a milder one, paces 23.7, 21.2 and 19.0 with swing 3.0.
+   Another table also means new limits in the two levels tests.
    Result:
    Log or screenshot:
 3. Do the slowest rivals look like drivers, or silly?
    Result:
    Log or screenshot:
-4. The level is seen in the countdown and in the results, and is not in the way.
+4. The level is seen in the countdown and in the results, and is not in the way. After the race the select still shows the level you chose.
    Result:
    Log or screenshot:
-5. After an easy win, one race on NORMAL. 3rd is what the table expects there, not a sign that it is too hard. Not hopeless?
+5. After an easy win, one race on NORMAL. A beginner is 3rd or last there, and 3rd is usual for one who always wins on EASY: neither is a sign that it is too hard. Not hopeless?
    Result:
    Log or screenshot:

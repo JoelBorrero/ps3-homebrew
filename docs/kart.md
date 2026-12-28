@@ -103,7 +103,7 @@ screen, 2 top and bottom, 3 or 4 in quadrants (with 3 the fourth quadrant is gre
   back); then by player number.
 - **Race over:** when every kart has finished, or 60 s after the first finisher, player or rival. From the first finish
   on, a player who still drives sees `TIME LEFT <seconds>`. Against rivals that is about 139 s after GO on easy, 124 s on
-  normal and 119 s on hard (the mean time of the first rival, plus 60 s). START goes back to the driver select as soon as
+  normal and 119 s on hard (the mean time of the first rival, plus 60 s), and earlier when a player finishes first, as is common on easy. START goes back to the driver select as soon as
   every player has finished.
 - **Pause:** no logic runs and the timer stops.
 
@@ -218,11 +218,11 @@ COPPER QUARRY:
 | Beginner, slips of 0.5 s every 8 s | 102.9 | 2, 38, 20, 0 | 0, 0, 0, 60 | 0, 0, 0, 60 |
 | Beginner, slips of 0.75 s every 5 s | 130.7 | 0, 0, 5, 55 | 0, 0, 0, 60 | 0, 0, 0, 60 |
 
-Easy is for a first race: a beginner wins it or comes second. Normal is for a player who always wins on easy, and third place is usual there at first.
+Easy is for a first race: a beginner wins it or comes second. Normal is for a player who always wins on easy, who is usually third there at first; a beginner is third or last.
 
 A slow player is cut off more often on COPPER QUARRY: its race is 18 % longer, and the 60 s after the first finisher are the same. Races of 60 that the
 last model did not finish: 1 on easy, 23 on normal and 29 on hard; on HAYFIELD 0, 4 and 12. On easy the third rival can be the one without a time: on COPPER QUARRY
-in about 1 race of 15 when the player drives like the expert.
+in about 1 race of 20 when the player drives like the expert.
 
 The models are scripts that imitate a person (`tests/kart/models.h`). Trust their order more than their seconds: one real
 first race is measured, 1:16.53 on HAYFIELD, and the beginner takes 76.7 s. Slips are moments in which the model holds its last input. A model's time is the mean of
@@ -244,7 +244,7 @@ PowerPC and the PS3 give the same bits.
 | `race.c` | countdown, racing, finishing, race over; laps, checkpoints, progress, places; events for the sounds |
 | `replay.c` | replay playback and `race_hash`, a 64-bit FNV-1a over every field, each written as 4 little-endian bytes by shifts |
 | `bot.c` | the rivals (above); `struct bots` is apart from `struct race`, so `race_hash` does not see it |
-| `lineup.c` | who drives which kart: players, pads, drivers, a pad that joins, who may change the track; apart from the program so that the host can test it |
+| `lineup.c` | who drives which kart: players, pads, drivers, a pad that joins, who may change the track and the rivals' level; apart from the program so that the host can test it |
 | `trig_table.c` | the sine table, written by `tools/kart-trig.py` (do not edit) |
 
 Off the track's asphalt (on no segment's, the whole track checked) a kart is on the grass. When a kart cuts across
@@ -278,7 +278,7 @@ play once, and 10 loops.
 - **Square in the select** turns the music off and on.
 - **Loudness:** gains get lower with more players, so that all sounds at once stay below full scale: 86 % with 1 player, 96 % with 4.
 - **Limits:** the race says that karts touched, not which ones. `sound.c` finds them by their distance after the tick. When a third kart pushes the two apart in the same tick, the thump is missed: 2 of
-  130,872 touches in 480 races. A touch that goes on is one thump.
+  130,872 touches in 480 races, measured in 052 with the level table of that time. A touch that goes on is one thump.
 - **The thread:** sound is written 75 ms ahead. In the normal build a thread does it every 4 ms (`engine/ps3/extra/ticker.c`), so a long frame makes no gap. `main.c` holds its lock around every call of
   `sound.c`, and prints nothing while it does. When the thread cannot be made, each frame writes the sound, as before. The test builds have no thread.
 - The replay build also prints a hash of all its samples, the same as in `tests/host/kart_sound_test.expected`.

@@ -4,7 +4,8 @@
  *   with a casual player (a model, tests/kart/models.h): easy is slower than normal and normal than hard, no rival is
  *     too fast, and karts do not touch all the time;
  *   with a player parked on the grid: the rivals pass each other.
- * What it checks holds for any sensible table. The numbers it prints, in kart_levels_test.expected, change with the
+ * The beginner's checks, "every rival finished" and the contacts are close to today's table: another table, also a sensible
+ * one, may need new limits, so look at them when it changes. The rest holds for any sensible table. The numbers it prints, in kart_levels_test.expected, change with the
  * table; tests/kart/levels.c prints more of them. KART_TEST_TRACK is the track, the first one by default. 108 races, for
  * the lane's 10 seconds. Integers only; exits 0 only when all pass. */
 #include <stdint.h>

@@ -44,6 +44,9 @@ ticket_before() {
   grep -qF 'add_centred(t, "START: RACE AGAIN", cx, cy + 8, 2, white);' "$main" || bad "$main does not make room for the level in the results"
   grep -qF '"%s\nRIVALS\n%s", ready[p] ? "" : "UP/DN", level_names[level]' "$main" &&
     grep -qxF '      add_text(t, line, cx + SELECT_PORTRAIT / 2 + 8, y + 74, 2, white);' "$main" || bad "$main does not show the level in low views of the select"
+  grep -qF '"%sRIVALS %s", ready[p] ? "" : "UP DOWN: ", level_names[level]' "$main" &&
+    grep -qxF '      add_centred(t, line, cx, y + 40 + SELECT_PORTRAIT + 156, 2, white);' "$main" || bad "$main does not show the level in high views of the select"
+  grep -qxF '    harder[p] = press[p] == LINEUP_UP ? 1 : press[p] == LINEUP_DOWN ? -1 : 0;' "$main" || bad "up is not harder and down not easier in $main"
   # A second call for a pad in one frame returns the centre: one call, in the loop that fills the array.
   test "$(grep -cF 'direction_press(' "$main")" -eq 2 || bad "$main reads a pad's direction more than once a frame"
   return 0

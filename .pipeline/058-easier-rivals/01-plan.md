@@ -121,12 +121,13 @@ ticket of its own. Each start on EASY also suits a console that several people u
 
 ## Checks for the owner
 RPCS3 with the keyboard is enough.
-1. The first select says RIVALS EASY. Down stays on EASY.
+1. The first select says RIVALS EASY. Down stays on EASY, Up gives NORMAL.
 2. One whole race on EASY on each track, without practice: place and time. Is a rival near you, or is it lonely?
    1st or 2nd on both: the table stays. 3rd or worse on both: a slower table. A win with nobody in sight for most of the race: a milder one, paces 23.7, 21.2 and 19.0 with swing 3.0.
+   Another table also means new limits in the two levels tests.
 3. Do the slowest rivals look like drivers, or silly?
-4. The level is seen in the countdown and in the results, and is not in the way.
-5. After an easy win, one race on NORMAL. 3rd is what the table expects there, not a sign that it is too hard. Not hopeless?
+4. The level is seen in the countdown and in the results, and is not in the way. After the race the select still shows the level you chose.
+5. After an easy win, one race on NORMAL. A beginner is 3rd or last there, and 3rd is usual for one who always wins on EASY: neither is a sign that it is too hard. Not hopeless?
 
 ## Decisions for the owner
 None before the start. Check 2 decides whether the table stays.

@@ -1,8 +1,8 @@
 /* Who drives which kart (game/kart/src/lineup.c): the players and their pads, each kart's driver, a pad that joins, and
- * two questions that the program asks during a race, and who may change the track and the rivals' level. Karts 0 to players - 1 are the
- * players', in this order, and the rest are rivals (bot.h). Drivers and pads are plain numbers here: an index in the
- * program's list of drivers, and a pad from 0. Portable C11, integers only; it is apart from the program so that the
- * host can test it, since the emulator lane has no pads.
+ * two questions that the program asks during a race, and who may change the track and the rivals' level. Karts 0 to
+ * players - 1 are the players', in this order, and the rest are rivals (bot.h). Drivers and pads are plain numbers here:
+ * an index in the program's list of drivers, and a pad from 0. Portable C11, integers only; it is apart from the program
+ * so that the host can test it, since the emulator lane has no pads.
  * Byte order: plain integers in the machine's own order. */
 #ifndef KART_LINEUP_H
 #define KART_LINEUP_H
