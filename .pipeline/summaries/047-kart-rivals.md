@@ -34,7 +34,7 @@ rounds: 1 of 3
 
 ## Owner's checks and results
 Open at the close, as in 044. Handed over 2026-12-24: Kart Racer 01.02. RPCS3 with the keyboard is enough for 1 to 5.
-1. Before any practice, one race on easy: place and time:
+1. Before any practice, one race on easy: place and time: the first race ran on NORMAL, the preset level: 4th of 4 in 1:16.53 on HAYFIELD, the rivals in 1:01.76, 1:05.26 and 1:09.51. A race on easy on COPPER QUARRY was left in lap 2. The owner says: easy is too hard (2026-12-28, 01.05, RPCS3). Ticket 058.
 2. In the select, up and down change the level, and the line can be read:
 3. One race on each level: which is close, do karts pass each other, do they look like drivers:
 4. Stand still, then drive the wrong way: rivals get round, and `TIME LEFT` counts down:

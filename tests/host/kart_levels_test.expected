@@ -1,6 +1,6 @@
 ok   track_init
-easy: mean 4921 ticks, fastest 4055, contacts 897 with a casual player; 19 passes in 12 races
-normal: mean 3958 ticks, fastest 3555, contacts 2253 with a casual player; 19 passes in 12 races
+easy: mean 5493 ticks, fastest 4375, contacts 1011 with a casual player; 27 passes in 12 races
+normal: mean 4196 ticks, fastest 3624, contacts 1286 with a casual player; 16 passes in 12 races
 hard: mean 3622 ticks, fastest 3458, contacts 2608 with a casual player; 21 passes in 12 races
 ok   every rival finished
 ok   easy is slower than normal by 3 s or more
@@ -8,4 +8,10 @@ ok   normal is slower than hard by 3 s or more
 ok   no rival is faster than 57 s
 ok   rivals pass each other once a race or more, on each level
 ok   200 contacts a race or fewer
+beginner on level 0: places 9 3 0 0
+beginner, slips of 0.5 s every 8 s on level 0: places 0 10 2 0
+beginner on level 1: places 0 0 5 7
+ok   a beginner wins 6 of 12 races or more on easy
+ok   with slips a beginner is first or second in 6 of 12 or more on easy
+ok   a beginner is not last in 3 of 12 races or more on normal
 kart_levels: all passed

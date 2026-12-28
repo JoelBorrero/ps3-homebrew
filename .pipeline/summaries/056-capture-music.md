@@ -32,13 +32,13 @@ rounds: 1 of 3
 ## Owner's checks and results
 Open at the close. Handed over 2026-12-26: Capture the Flag 01.02.
 1. The two tunes fit: yes, use both as they are (2026-12-26, from the sound files). After ten minutes of play:
-2. The effects are clear over the music, on the TV's own speakers too:
-3. No crackle and no gap: at a stage change, at the start of a match, after the PS menu. The log says `audio closed after <n> gaps`:
+2. The effects are clear over the music, on the TV's own speakers too: "sound is good" in RPCS3 (2026-12-28). A TV: open.
+3. No crackle and no gap: at a stage change, at the start of a match, after the PS menu. The log says `audio closed after <n> gaps`: 1 gap in 5,407 pictures; the owner heard nothing wrong (2026-12-28, RPCS3).
 4. The music ends well when a match is won, and is right in the pause:
 5. MUSIC OFF, leave the game, start it again: it stays silent, and MUSIC ON brings it back:
 6. PS3 with three or four pads: the names in TEAMS match the lights on the pads:
 7. The start is not noticeably longer than before the music:
-8. The work-time lines from the log:
+8. The work-time lines from the log: RPCS3 on the owner's Mac: mean 3.5 to 3.9 ms after the start; largest 40.7 ms in the first 600 pictures, then at most 9.9 ms. A PS3: open.
 
 ## Plan doc update
 The online doc gets the same changes as `docs/plan.md`: this ticket's row and "Where we are".

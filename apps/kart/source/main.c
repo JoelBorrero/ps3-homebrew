@@ -36,7 +36,7 @@
  * tests/host/kart_props_test.expected). It skips the select, uses the default pack's drivers 1 to 4, and neither scans
  * for packs nor prints pack lines.
  * KART_RIVALS_TEST=1, together with KART_REPLAY=1 (the emulator lane's rivals test), runs four races in place of the
- * replay, with 1, 2 and 3 players against easy, normal and hard rivals, at 48 ticks a frame, and prints each race's
+ * replay, with 1, 2 and 3 players against easy, normal and hard rivals, at 54 ticks a frame, and prints each race's
  * hash; the fourth is the second one again on the second track. The players' inputs are made as pads would make them,
  * before tick, by a second struct bots with another seed; the second player of races 2 and 4 joins during the
  * countdown. The hashes are those of tests/host/kart_bot_test.c and kart_bot_track2_test.c.
@@ -90,7 +90,7 @@
 #include "video.h" /* engine/ps3/video.h */
 
 #ifdef KART_RIVALS_TEST
-#define KART_REPLAY_TICKS_PER_FRAME 48
+#define KART_REPLAY_TICKS_PER_FRAME 54 /* at most GO_SHOWN_TICKS, so that every number of the countdown is drawn */
 #define RIVALS_TEST_RACES 4
 #define RIVALS_TEST_TRACK2 4 /* this race is race 2 again, on the second track */
 #define RIVALS_TEST_PLAYERS_SEED 1000 /* as in tests/host/kart_bot_test.c */
@@ -193,7 +193,7 @@ static struct kart prev_karts[RACE_MAX_KARTS]; /* the karts before the last tick
 static struct input_player pads[INPUT_PLAYERS];
 static struct lineup lineup; /* the players, their pads, and every kart's driver (an index in packs_drivers) */
 static struct bots rivals;   /* they drive karts lineup.players to 3 */
-static int level = BOTS_NORMAL; /* the rivals', for all players; kept between races */
+static int level = BOTS_EASY; /* the rivals', for all players: a first race can be won; kept between races */
 static const char *const level_names[BOTS_LEVELS] = {"EASY", "NORMAL", "HARD"};
 static int paused;
 #ifndef KART_REPLAY
@@ -479,12 +479,18 @@ static void add_results(text_buffer *t, int p, int cx, int y) {
 }
 
 /* Every view's HUD (portrait, driver name, lap, time, position), the countdown, the seconds left, the pause and
- * race-over messages with the results, and the frame counter, into one buffer. */
+ * race-over messages with the results, and the frame counter, into one buffer. The rivals' level, when there are any,
+ * stands under the countdown and in the results. */
 static void layout_text(text_buffer *t, const char *counter) {
   const int players = lineup.players;
   const int done = race.state == RACE_OVER || lineup_all_finished(&race, players);
   const int left = lineup_seconds_left(&race);
-  char line[96], time[16];
+  char line[96], time[16], level_line[24];
+  const char *rivals_text = NULL;
+  if (players < RACE_MAX_KARTS) {
+    snprintf(level_line, sizeof level_line, "RIVALS %s", level_names[level]);
+    rivals_text = level_line;
+  }
   const struct kart_texture *tex[PORTRAITS];
   int px[PORTRAITS], py[PORTRAITS];
   for (int p = 0; p < players; p++) {
@@ -509,15 +515,16 @@ static void layout_text(text_buffer *t, const char *counter) {
     add_text(t, line, tx, ty + 20, 2, white);
     const int cx = r->x + r->w / 2, cy = r->y + r->h / 2;
     const int number = race_countdown_number(&race);
-    if (number > 0) {
-      snprintf(line, sizeof line, "%d", number);
+    if (number > 0 || (race.state == RACE_RACING && race.timer < GO_SHOWN_TICKS)) {
+      if (number > 0) snprintf(line, sizeof line, "%d", number);
+      else snprintf(line, sizeof line, "GO");
       add_centred(t, line, cx, cy - 64, 8, yellow);
-    } else if (race.state == RACE_RACING && race.timer < GO_SHOWN_TICKS) {
-      add_centred(t, "GO", cx, cy - 64, 8, yellow);
+      if (rivals_text) add_centred(t, rivals_text, cx, cy + 12, 2, white);
     }
     if (done) {
       add_centred(t, race.state == RACE_OVER ? "RACE OVER" : "FINISHED", cx, cy - 40, 3, yellow);
-      add_centred(t, "START: RACE AGAIN", cx, cy, 2, white);
+      if (rivals_text) add_centred(t, rivals_text, cx, cy - 12, 2, white);
+      add_centred(t, "START: RACE AGAIN", cx, cy + 8, 2, white);
       add_results(t, p, cx, cy + 32);
     } else if (paused) {
       add_centred(t, "PAUSED", cx, cy - 40, 3, yellow);
@@ -661,8 +668,8 @@ static void draw_frame(const char *counter, int buffer, int alpha) {
 #ifndef KART_REPLAY
 /* The driver select: one panel per player, in its view, with the portrait, "< name >" in the driver's colour, the
  * pack's name, the driver's number of all, whether the player has confirmed, the track with a small map, whether the
- * music is on, and the rivals' level when there are any. In a view lower than a panel there is no map, and the track's
- * name takes the pack's line; the lines below it may not fit. */
+ * music is on, and the rivals' level when there are any. In a view lower than a panel the level takes the map's place, and
+ * the track's name the pack's line; the lines below it may not fit. */
 static void layout_select(text_buffer *t, const char *counter) {
   const int players = lineup.players;
   char line[64];
@@ -692,7 +699,11 @@ static void layout_select(text_buffer *t, const char *counter) {
     /* Without the colon the longest name still fits a quadrant at 720x480. */
     snprintf(line, sizeof line, "%s%s", ready[p] ? "" : low ? "TRIANGLE " : "TRIANGLE: ", track_names[track]);
     add_centred(t, line, cx, y + 40 + SELECT_PORTRAIT + (low ? 48 : 132), 2, white);
-    if (players < RACE_MAX_KARTS) {
+    if (players < RACE_MAX_KARTS && low) {
+      /* Three lines right of the portrait, as wide as those on its left; the first is empty when ready. */
+      snprintf(line, sizeof line, "%s\nRIVALS\n%s", ready[p] ? "" : "UP/DN", level_names[level]);
+      add_text(t, line, cx + SELECT_PORTRAIT / 2 + 8, y + 74, 2, white);
+    } else if (players < RACE_MAX_KARTS) {
       snprintf(line, sizeof line, "%sRIVALS %s", ready[p] ? "" : "UP DOWN: ", level_names[level]);
       add_centred(t, line, cx, y + 40 + SELECT_PORTRAIT + 156, 2, white);
     }
@@ -861,12 +872,15 @@ static int select_step(void) {
     for (int p = before; p < lineup.players; p++) ready[p] = 0;
     set_layout(lineup.players);
   }
-  int triangle[RACE_MAX_KARTS] = {0}, square[RACE_MAX_KARTS] = {0};
+  int triangle[RACE_MAX_KARTS] = {0}, square[RACE_MAX_KARTS] = {0}, press[RACE_MAX_KARTS] = {0}, harder[RACE_MAX_KARTS] = {0};
   for (int p = 0; p < lineup.players; p++) {
     triangle[p] = (pads[lineup.pad[p]].pressed & INPUT_TRIANGLE) != 0;
     square[p] = (pads[lineup.pad[p]].pressed & INPUT_SQUARE) != 0;
+    press[p] = direction_press(lineup.pad[p]); /* once a frame: it remembers the stick */
+    harder[p] = press[p] == LINEUP_UP ? 1 : press[p] == LINEUP_DOWN ? -1 : 0;
   }
   track = lineup_next_track(track, TRACKS, lineup.players, ready, triangle);
+  level = lineup_next_level(level, BOTS_LEVELS, lineup.players, ready, harder);
   ticker_lock();
   kart_sound_select(&sound, track);
   kart_sound_music(&sound, kart_sound_press(sound.music_on, lineup.players, square));
@@ -874,14 +888,9 @@ static int select_step(void) {
   int all = lineup.players > 0;
   for (int p = 0; p < lineup.players; p++) {
     const struct input_player *pl = &pads[lineup.pad[p]];
-    const int press = direction_press(lineup.pad[p]);
     if (!ready[p]) {
-      const int move = press == LINEUP_LEFT ? -1 : press == LINEUP_RIGHT ? 1 : 0;
+      const int move = press[p] == LINEUP_LEFT ? -1 : press[p] == LINEUP_RIGHT ? 1 : 0;
       lineup.choice[p] = (lineup.choice[p] + move + packs_driver_count) % packs_driver_count;
-      if (lineup.players < RACE_MAX_KARTS) {
-        const int harder = press == LINEUP_UP ? 1 : press == LINEUP_DOWN ? -1 : 0;
-        level = (level + harder + BOTS_LEVELS) % BOTS_LEVELS;
-      }
     }
     if (pl->pressed & INPUT_CROSS) ready[p] = 1;
     if (pl->pressed & INPUT_CIRCLE) ready[p] = 0;

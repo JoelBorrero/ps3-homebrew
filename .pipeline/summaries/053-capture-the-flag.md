@@ -34,10 +34,10 @@ rounds: 1 of 3
 
 ## Owner's checks and results
 Open at the close. Handed over 2026-12-25: Capture the Flag 01.01. In RPCS3 with the keyboard as one pad, then on the PS3 with up to four pads:
-1. Title, match menu, one match against the computer to the winner screen, and a second match. Is it fun, and is the computer too strong?
+1. Title, match menu, one match against the computer to the winner screen, and a second match. Is it fun, and is the computer too strong? The game "works perfect". The computer is hard: it almost never falls when it climbs (2026-12-28, 01.02, RPCS3). Ticket 059.
 2. The picture: right shape, black bars at the sides, sharp pixels, nothing cut off on the TV:
 3. All seven stages: movement stays smooth, and the dark blue player 4 is easy to see on Desert, Lava and Factory:
-4. Effects sound at the right moment and at a good volume:
+4. Effects sound at the right moment and at a good volume: "sound is good" (2026-12-28, 01.02).
 5. PS3 only: two to four pads join; one switched off pauses the game and names its player; Cross takes the place back. Two people together against the computer (TEAMS):
 6. CONTROLS and CREDITS are readable from the sofa. SELECT on the title goes back to the XMB:
 7. The work-time lines from the log:

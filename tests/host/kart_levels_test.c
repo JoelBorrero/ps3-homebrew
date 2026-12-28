@@ -1,9 +1,12 @@
 /* Host test for the rivals' three levels (the table in game/kart/src/bot.c), over 12 fixed seeds each:
+ *   with a beginner (a model, tests/kart/models.h): easy can be won, also with slips it is no lost race, and on normal the
+ *     beginner is not always last;
  *   with a casual player (a model, tests/kart/models.h): easy is slower than normal and normal than hard, no rival is
  *     too fast, and karts do not touch all the time;
  *   with a player parked on the grid: the rivals pass each other.
- * What it checks holds for any sensible table. The numbers it prints, in kart_levels_test.expected, change with the
- * table; tests/kart/levels.c prints more of them. KART_TEST_TRACK is the track, the first one by default. 72 races, for
+ * The beginner's checks, "every rival finished" and the contacts are close to today's table: another table, also a sensible
+ * one, may need new limits, so look at them when it changes. The rest holds for any sensible table. The numbers it prints, in kart_levels_test.expected, change with the
+ * table; tests/kart/levels.c prints more of them. KART_TEST_TRACK is the track, the first one by default. 108 races, for
  * the lane's 10 seconds. Integers only; exits 0 only when all pass. */
 #include <stdint.h>
 #include <stdio.h>
@@ -56,7 +59,7 @@ static struct result race_level(int level, int parked, uint32_t seeds) {
     int ahead[KARTS][KARTS] = {{0}};
     race_init(&r, &track, KARTS);
     bots_init(&b, &track, level, seed);
-    while (!(r.karts[1].finished && r.karts[2].finished && r.karts[3].finished) && r.tick < TOO_LONG) {
+    while (!(r.karts[1].finished && r.karts[2].finished && r.karts[3].finished) && r.state != RACE_OVER && r.tick < TOO_LONG) {
       if (!parked) in[0] = model_input(&models[MODEL_CASUAL], &hands, &b, &r, 0, seed);
       bots_drive(&b, &r, 1, in);
       race_step(&r, in);
@@ -81,6 +84,26 @@ static struct result race_level(int level, int parked, uint32_t seeds) {
   return res;
 }
 
+/* The places 1 to 4 of a model in 12 races on a level. */
+static void places(int level, int model, int count[KARTS]) {
+  for (int i = 0; i < KARTS; i++) count[i] = 0;
+  for (uint32_t seed = 0; seed < SEEDS; seed++) {
+    struct race r;
+    struct bots b;
+    struct model_hands hands = {{{0, 0, 0}}, {0, 0, 0}};
+    struct kart_input in[KARTS] = {{0, 0, 0}};
+    race_init(&r, &track, KARTS);
+    bots_init(&b, &track, level, seed);
+    while (!r.karts[0].finished && r.state != RACE_OVER && r.tick < TOO_LONG) {
+      in[0] = model_input(&models[model], &hands, &b, &r, 0, seed);
+      bots_drive(&b, &r, 1, in);
+      race_step(&r, in);
+    }
+    count[r.karts[0].place - 1]++;
+  }
+  printf("%s on level %d: places %d %d %d %d\n", models[model].name, level, count[0], count[1], count[2], count[3]);
+}
+
 int main(void) {
   static const char *const names[BOTS_LEVELS] = {"easy", "normal", "hard"};
   struct result casual[BOTS_LEVELS];
@@ -103,6 +126,13 @@ int main(void) {
   check(fair, FASTEST_TEXT);
   check(enough, PASSES_TEXT);
   check(contacts <= 200u * CASUAL_SEEDS * BOTS_LEVELS, "200 contacts a race or fewer");
+  int beginner[KARTS], slips[KARTS], normal[KARTS];
+  places(BOTS_EASY, MODEL_BEGINNER, beginner);
+  places(BOTS_EASY, MODEL_SLIPS, slips);
+  places(BOTS_NORMAL, MODEL_BEGINNER, normal);
+  check(beginner[0] >= 6, "a beginner wins 6 of 12 races or more on easy");
+  check(slips[0] + slips[1] >= 6, "with slips a beginner is first or second in 6 of 12 or more on easy");
+  check(normal[3] <= 9, "a beginner is not last in 3 of 12 races or more on normal");
   printf("kart_levels: %s\n", failures == 0 ? "all passed" : "FAILED");
   return failures == 0 ? 0 : 1;
 }

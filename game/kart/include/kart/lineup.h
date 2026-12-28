@@ -1,8 +1,8 @@
 /* Who drives which kart (game/kart/src/lineup.c): the players and their pads, each kart's driver, a pad that joins, and
- * two questions that the program asks during a race, and who may change the track. Karts 0 to players - 1 are the
- * players', in this order, and the rest are rivals (bot.h). Drivers and pads are plain numbers here: an index in the
- * program's list of drivers, and a pad from 0. Portable C11, integers only; it is apart from the program so that the
- * host can test it, since the emulator lane has no pads.
+ * two questions that the program asks during a race, and who may change the track and the rivals' level. Karts 0 to
+ * players - 1 are the players', in this order, and the rest are rivals (bot.h). Drivers and pads are plain numbers here:
+ * an index in the program's list of drivers, and a pad from 0. Portable C11, integers only; it is apart from the program
+ * so that the host can test it, since the emulator lane has no pads.
  * Byte order: plain integers in the machine's own order. */
 #ifndef KART_LINEUP_H
 #define KART_LINEUP_H
@@ -48,6 +48,11 @@ int lineup_seconds_left(const struct race *r);
  * the button and is not ready moves it to the next one, and from the last to the first. */
 int lineup_next_track(int track, int tracks, int players, const int ready[RACE_MAX_KARTS],
                       const int pressed[RACE_MAX_KARTS]);
+
+/* One frame of the select: the rivals' level (0 to levels - 1) after it. It is one for all players. Each player who is not
+ * ready moves it by step: 1 is harder, -1 easier, 0 nothing. It stops at both ends, so that easier on the easiest level
+ * never gives the hardest. With RACE_MAX_KARTS players there are no rivals, and it stays. */
+int lineup_next_level(int level, int levels, int players, const int ready[RACE_MAX_KARTS], const int step[RACE_MAX_KARTS]);
 
 /* A stick (-1000 to 1000, x right, y down) as one direction: only the larger axis counts, and it counts past edge. */
 enum { LINEUP_CENTRE = 0, LINEUP_LEFT, LINEUP_RIGHT, LINEUP_UP, LINEUP_DOWN };

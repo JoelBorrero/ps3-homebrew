@@ -76,6 +76,15 @@ int lineup_next_track(int track, int tracks, int players, const int ready[RACE_M
   return track;
 }
 
+int lineup_next_level(int level, int levels, int players, const int ready[RACE_MAX_KARTS], const int step[RACE_MAX_KARTS]) {
+  if (players >= RACE_MAX_KARTS) return level;
+  for (int p = 0; p < players; p++) {
+    const int next = level + step[p];
+    if (!ready[p] && next >= 0 && next < levels) level = next;
+  }
+  return level;
+}
+
 int lineup_stick(int x, int y, int edge) {
   const int across = x < 0 ? -x : x, along = y < 0 ? -y : y;
   if (across >= along) return across <= edge ? LINEUP_CENTRE : x < 0 ? LINEUP_LEFT : LINEUP_RIGHT;

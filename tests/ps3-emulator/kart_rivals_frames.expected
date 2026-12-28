@@ -6,12 +6,12 @@ kart: go
 kart: player 1 lap 2
 kart: frame 60
 kart: player 1 lap 3
-kart: player 1 finished 1ST 1:09.56
-kart: rival 3 finished 2ND 1:14.21
-kart: rival 4 finished 3RD 1:20.41
-kart: rival 2 finished 4TH 1:30.55
+kart: player 1 finished 1ST 1:16.38
+kart: rival 3 finished 2ND 1:19.26
+kart: rival 4 finished 3RD 1:29.86
+kart: rival 2 finished 4TH 1:42.30
 kart: race over
-kart: hash 7a3becfe23b20413
+kart: hash d7fe1f580123f082
 kart: players 1
 kart: rivals 3 NORMAL seed 2
 kart: players 2
@@ -22,44 +22,44 @@ kart: player 2 lap 2
 kart: player 1 lap 3
 kart: player 2 lap 3
 kart: frame 180
-kart: player 1 finished 1ST 0:59.46
-kart: rival 3 finished 2ND 1:05.36
-kart: player 2 finished 3RD 1:06.70
-kart: rival 4 finished 4TH 1:13.98
+kart: player 1 finished 1ST 1:00.60
+kart: rival 3 finished 2ND 1:08.98
+kart: player 2 finished 3RD 1:10.60
+kart: rival 4 finished 4TH 1:22.05
 kart: race over
-kart: hash ca11f7d19631ca81
+kart: hash cb575a0cebc32927
 kart: players 3
 kart: rivals 1 HARD seed 3
 kart: go
-kart: frame 240
 kart: player 3 lap 2
+kart: frame 240
 kart: player 1 lap 2
 kart: player 2 lap 2
 kart: player 3 lap 3
 kart: player 1 lap 3
 kart: player 2 lap 3
-kart: rival 4 finished 1ST 0:59.90
-kart: player 3 finished 2ND 1:00.13
-kart: player 1 finished 3RD 1:05.11
-kart: frame 300
-kart: player 2 finished 4TH 1:08.33
+kart: rival 4 finished 1ST 0:59.86
+kart: player 3 finished 2ND 1:01.06
+kart: player 1 finished 3RD 1:08.55
+kart: player 2 finished 4TH 1:14.76
 kart: race over
-kart: hash 8173dcdb95b4bc66
+kart: hash 3bdff866c8cc4b79
 kart: track COPPER QUARRY
 kart: players 1
 kart: rivals 3 NORMAL seed 2
+kart: frame 300
 kart: players 2
 kart: go
 kart: player 1 lap 2
 kart: player 2 lap 2
-kart: frame 360
 kart: player 1 lap 3
+kart: frame 360
 kart: player 2 lap 3
-kart: player 1 finished 1ST 1:11.56
-kart: rival 3 finished 2ND 1:18.53
-kart: player 2 finished 3RD 1:19.71
-kart: rival 4 finished 4TH 1:27.63
+kart: player 1 finished 1ST 1:12.66
+kart: rival 3 finished 2ND 1:22.86
+kart: player 2 finished 3RD 1:24.18
+kart: rival 4 finished 4TH 1:37.33
 kart: race over
-kart: hash 279c9cc39f34eff1
-kart: sounds finished 43
-kart: done after 418 frames
+kart: hash 13c1ee18ba4e6306
+kart: sounds finished 41
+kart: done after 411 frames

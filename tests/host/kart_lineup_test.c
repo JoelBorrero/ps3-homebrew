@@ -170,6 +170,37 @@ static void next_track(void) {
   expect(lineup_next_track(0, 9, 2, ready, all) == 2, "who is no player changes nothing");
 }
 
+/* Up and down in the select, for every number of players, every set of ready players and every step of each. */
+static void next_level(void) {
+  for (int players = 1; players <= KARTS; players++) {
+    int right = 1;
+    for (int code = 0; code < 16 * 81; code++)
+      for (int level = 0; level < 3; level++) {
+        int ready[KARTS], step[KARTS], want = level;
+        for (int p = 0, steps = code / 16; p < KARTS; p++, steps /= 3) {
+          ready[p] = code >> p & 1;
+          step[p] = steps % 3 - 1;
+          if (p >= players || players == KARTS || ready[p]) continue;
+          want += step[p];
+          if (want < 0) want = 0;
+          if (want > 2) want = 2;
+        }
+        right &= lineup_next_level(level, 3, players, ready, step) == want;
+      }
+    expect(right, "each player who is not ready moves the level by one, and it stops at the ends");
+  }
+  const int easier[KARTS] = {-1, 0, 0, 0}, harder[KARTS] = {1, 0, 0, 0}, both[KARTS] = {1, 1, 0, 0};
+  int ready[KARTS] = {0, 0, 0, 0};
+  expect(lineup_next_level(0, 3, 1, ready, easier) == 0, "easier on the easiest level is not the hardest");
+  expect(lineup_next_level(2, 3, 1, ready, harder) == 2, "harder on the hardest level is not the easiest");
+  expect(lineup_next_level(0, 3, 1, ready, harder) == 1, "harder is the next level");
+  expect(lineup_next_level(2, 3, 1, ready, easier) == 1, "easier is the one before");
+  expect(lineup_next_level(0, 3, 2, ready, both) == 2, "two players in one frame move two steps");
+  expect(lineup_next_level(0, 3, 4, ready, harder) == 0, "with 4 players there are no rivals, and nothing changes");
+  ready[0] = 1;
+  expect(lineup_next_level(0, 3, 1, ready, harder) == 0, "a player who has confirmed does not change the level");
+}
+
 static void stick(void) {
   expect(lineup_stick(0, 0, 600) == LINEUP_CENTRE, "the stick at rest");
   expect(lineup_stick(600, 0, 600) == LINEUP_CENTRE && lineup_stick(601, 0, 600) == LINEUP_RIGHT, "past the edge only");
@@ -192,6 +223,7 @@ int main(void) {
   drivers();
   questions();
   next_track();
+  next_level();
   stick();
   printf("kart_lineup: %d checks, %d failed\n", checks, failures);
   return failures == 0 ? 0 : 1;
