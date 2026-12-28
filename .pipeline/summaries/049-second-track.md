@@ -32,7 +32,7 @@ rounds: 1 of 3
 ## Owner's checks and results
 Open at the close, as in 044. Handed over 2026-12-25: Kart Racer 01.03. RPCS3 with the keyboard is enough for 1 to 4.
 1. In the select, Triangle changes the track, and the name and the map can be read:
-2. One race on COPPER QUARRY: does it feel different, are the two tight parts fun or too hard, is the rest dull:
+2. One race on COPPER QUARRY: does it feel different, are the two tight parts fun or too hard, is the rest dull: driven for one lap and a part of the second, nothing said about it (2026-12-28, 01.05, RPCS3).
 3. The road, the kerbs, all four karts with their dark tyres, and the text can be seen well:
 4. After the race the same track is chosen; HAYFIELD looks and drives as before; the frame time on both:
 5. Real PS3 (HEN), one race on the new track:
