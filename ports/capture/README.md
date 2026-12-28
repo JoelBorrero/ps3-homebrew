@@ -1,4 +1,4 @@
-# Capture the Flag port (tickets 053 and 056)
+# Capture the Flag port (tickets 053, 056 and 059)
 
 Brings Capture the Flag (`third_party/capture/`, C, for the Nintendo 64 and PCs) to the PS3 through the translator.
 [docs/capture.md](../../docs/capture.md) explains the game and the port.
@@ -60,6 +60,11 @@ that is meant to alter them, look at the pictures or listen, and make the list a
 ```sh
 cd <out dir of generate.sh>/romfs && find audio music sheets -type f | LC_ALL=C sort | xargs sha256sum > <repo>/ports/capture/romfs.sha256
 ```
+
+## Changing how well the computer plays
+
+The table `skills` in the patch's `core/bot.c` ([docs/capture.md](../../docs/capture.md), "How well the computer plays"). Play many matches
+with `tests/host/capture_levels` first, with more than one seed: one seed moves by 5 to 10 points. Then make the expected files again.
 
 ## Changing the patch
 

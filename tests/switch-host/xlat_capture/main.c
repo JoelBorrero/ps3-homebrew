@@ -1,4 +1,4 @@
-/* xlat_capture (tickets 053 and 056): Capture the Flag (third_party/capture, with ports/capture's patch and SDL2 part), built with
+/* xlat_capture (tickets 053, 056 and 059): Capture the Flag (third_party/capture, with ports/capture's patch and SDL2 part), built with
  * devkitA64 and devkitPro's SDL2 portlib and translated by generate.sh into capture.c, plays script.h's game on the host,
  * with the runtime's virtual clock and xlat_sdlaudio's simulated sound device. Its files (romfs:/) come from the folder
  * that generate.sh made, through apps/sdlrender's romfs.h, as on the PS3. At each checkpoint this prints "frame <n> hash
@@ -9,7 +9,8 @@
  * The game runs in a process of its own, with a folder made for this run, through apps/sdlrender's saves.h, as on the PS3. It
  * leaves the music off. A second process starts with that folder: it must be silent, turns the music on, and must delete the
  * file. Then it goes through pauses, RESTART and QUIT TO TITLE, and its sound must have script.h's CAPTURE_KEPT_HASH. That
- * prints a line only when it is wrong.
+ * prints a line only when it is wrong. The first one also saves NORMAL when its match starts. The second goes one step right from
+ * there, so it must save HARD. A third one starts with a broken file, which must mean EASY: one step right saves NORMAL.
  * ../xlat_capture_match/main.c includes this file with another script, CAPTURE_SCRIPT, whose capture_drawn says which frames'
  * copies into the game's own textures are made, when it defines CAPTURE_DRAWN. With
  * CAPTURE_SLOW_NS each file takes that long and more, and the number of gaps in the sound is printed. */
@@ -50,7 +51,7 @@ static int looks;            /* the program's sound has asked the device */
 static unsigned gaps;        /* times that it asked too late, after the first */
 static char save_root[600];
 #ifdef CAPTURE_KEPT_FRAMES
-static int kept;             /* this is the second process */
+static int kept;             /* 1: this is the second process, 2: the third */
 static int early, late;      /* it heard something before the first press, and with the music on */
 #endif
 
@@ -100,6 +101,8 @@ int rt_host_save_remove(const char *path)
 static void done(void)
 {
 #ifdef CAPTURE_KEPT_FRAMES
+  if (kept == 2)
+    return;
   if (kept) {
     if (early)
       printf("MUSIC OFF is not kept: the title is not silent\n");
@@ -129,7 +132,7 @@ int rt_sdl_host_pad(int index, rt_sdl_pad *pad)
 {
 #ifdef CAPTURE_KEPT_FRAMES
   if (kept)
-    return capture_kept_pad(frames, index, pad);
+    return kept == 1 ? capture_kept_pad(frames, index, pad) : capture_broken_pad(frames, index, pad);
 #endif
   return capture_script_pad(frames, index, pad);
 }
@@ -148,7 +151,7 @@ int rt_nx_host_running(void)
 {
 #ifdef CAPTURE_KEPT_FRAMES
   if (kept)
-    return frames < CAPTURE_KEPT_FRAMES;
+    return frames < (kept == 1 ? CAPTURE_KEPT_FRAMES : CAPTURE_BROKEN_FRAMES);
 #endif
   return capture_script_running(frames);
 }
@@ -218,6 +221,20 @@ static int run(const char *dir)
   return status == 0;
 }
 
+#ifdef CAPTURE_KEPT_FRAMES
+/* Whether the kept level is this digit, and nothing more. */
+static int level_kept(char digit, const char *when)
+{
+  uint8_t *data = NULL;
+  uint32_t size = 0;
+  const int ok = saves_load(save_root, "capture-level", &data, &size) == 1 && size == 1 && data[0] == digit;
+  if (!ok)
+    printf("%s, the kept level is not %c\n", when, digit);
+  free(data);
+  return ok;
+}
+#endif
+
 int main(void)
 {
   char dir[500];
@@ -229,11 +246,18 @@ int main(void)
   char file[700];
   snprintf(file, sizeof file, "%s/capture-music-off", save_root);
   kept = 1;
+  ok &= level_kept('1', "after the first start");
   if (access(file, F_OK) != 0)
     ok = 0, printf("MUSIC OFF saved nothing\n");
   ok &= run(dir);
   if (access(file, F_OK) == 0)
     ok = 0, printf("MUSIC ON left the file\n");
+  ok &= level_kept('0', "after the second start");
+  if (saves_store(save_root, "capture-level", (const uint8_t *)"x", 1) != 0)
+    ok = 0, printf("no broken level to start with\n");
+  kept = 2;
+  ok &= run(dir);
+  ok &= level_kept('1', "after a start with a broken file");
 #endif
   if (!processes_clean(dir)) {
     printf("%s is not empty\n", dir);

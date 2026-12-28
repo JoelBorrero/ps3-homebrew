@@ -7,8 +7,8 @@
  * - 20: pad 0 opens the match menu with START; 40: pad 1 joins as player 2 with Cross, which must not start the match; 46: pad 2
  *   joins as player 3.
  * - 66: TEAMS puts pad 1 in player 1's team, as player 3, and pad 2 in the other; 74: pad 2 is pulled out. 78 to 85: stick up, and
- *   PLAYERS below the number of people, so pad 1 is player 2 again; 88 to 95: TEAMS again; 98 to 105: the stage before the first,
- *   Factory; 110: START.
+ *   PLAYERS below the number of people, so pad 1 is player 2 again; 88 to 95: TEAMS again; 97 to 100: CPU from EASY to NORMAL (059);
+ *   101 to 105: the stage before the first, Factory, which must keep NORMAL; 110: START, which saves it.
  * - 112 to 330: 3, 2, 1, GO. Players 1 and 3 run, jump, dash and attack; the computer is player 2.
  * - 440: pad 2 is in again; 450: it takes player 2 over from the computer and goes on playing it.
  * - 560: pad 1 pauses; CONTROLS, Circle back; CREDITS (640), Circle back; MUSIC OFF (680); Circle
@@ -38,7 +38,8 @@ static inline int capture_script_pad(uint32_t frames, int index, rt_sdl_pad *pad
       {20, 24, 0, START, -1, 0},     {40, 44, 1, CROSS, -1, 0},    {46, 50, 2, SQUARE, -1, 0},   {50, 54, 0, DOWN, -1, 0},
       {58, 62, 0, DOWN, -1, 0},      {66, 70, 0, RIGHT, -1, 0},     {78, 81, 0, 0, 1, -32767},
       {83, 86, 0, LEFT, -1, 0},      {88, 91, 0, DOWN, -1, 0},      {93, 96, 0, RIGHT, -1, 0},
-      {98, 101, 0, DOWN, -1, 0},     {103, 106, 0, LEFT, -1, 0},    {110, 114, 0, START, -1, 0},   {335, 400, 0, RIGHT, -1, 0},
+      {97, 99, 0, DOWN, -1, 0},      {99, 101, 0, RIGHT, -1, 0},
+      {101, 103, 0, DOWN, -1, 0},    {103, 106, 0, LEFT, -1, 0},    {110, 114, 0, START, -1, 0},   {335, 400, 0, RIGHT, -1, 0},
       {345, 365, 0, CROSS, -1, 0},   {375, 379, 0, CROSS, -1, 0},   {385, 389, 0, CIRCLE, -1, 0},
       {400, 550, 0, LEFT, -1, 0},    {405, 409, 0, SQUARE, -1, 0},  {430, 450, 0, CROSS, -1, 0},
       {460, 464, 0, R1, -1, 0},      {500, 520, 0, CROSS, -1, 0},   {335, 420, 1, 0, 0, -32767},
@@ -82,23 +83,35 @@ static inline int capture_checkpoint(uint32_t frame) {
   return 0;
 }
 
-/* The second run of ../xlat_capture/main.c, which starts with what the first one saved: MUSIC OFF. Until the first press nothing may
+/* The second run of ../xlat_capture/main.c, which starts with what the first one saved: MUSIC OFF, and NORMAL. Until the first press nothing may
  * sound, after MUSIC ON the music must, and all its sound together has the hash CAPTURE_KEPT_HASH.
- * - 20: START; 28: another stage, which must not turn the music on; 36: START; 46: START pauses the countdown; 70: MUSIC ON, the
+ * - 20: START; 28: another stage, which must not turn the music on; 31: up to the last row, CPU; 34: one step right, from
+ *   NORMAL to HARD; 36: START, which saves it; 46: START pauses the countdown; 70: MUSIC ON, the
  *   fourth line; 100: START goes on.
  * - 340: a pause in play; 364: MUSIC OFF; 382: MUSIC ON, and the tune goes on where it stopped; 404: RESTART.
  * - 660: a pause in play; 674: QUIT TO TITLE, with the menu tune. */
 #define CAPTURE_KEPT_FRAMES 750u
-#define CAPTURE_KEPT_HASH UINT64_C(0xe580327d100270e1)
+#define CAPTURE_KEPT_HASH UINT64_C(0xcb8757b362f30439)
 #define CAPTURE_KEPT_PRESS 20u
 #define CAPTURE_KEPT_ON 90u
 
 static inline int capture_kept_pad(uint32_t frames, int index, rt_sdl_pad *pad) {
   enum { CROSS = 1, START = 10, UP = 13, RIGHT = 14, DOWN = 15 };
   static const struct { uint16_t from, button; } script[] = {
-      {CAPTURE_KEPT_PRESS, START}, {28, RIGHT}, {36, START}, {46, START}, {52, DOWN}, {58, DOWN},
+      {CAPTURE_KEPT_PRESS, START}, {28, RIGHT}, {31, UP}, {34, RIGHT}, {36, START}, {46, START}, {52, DOWN}, {58, DOWN},
       {64, DOWN}, {70, CROSS}, {100, START}, {340, START}, {346, DOWN}, {352, DOWN}, {358, DOWN}, {364, CROSS}, {382, CROSS},
       {398, UP}, {404, CROSS}, {660, START}, {668, UP}, {674, CROSS}};
+  for (unsigned i = 0; i < sizeof script / sizeof script[0]; i++)
+    if (index == 0 && frames >= script[i].from && frames < script[i].from + 3u) pad->buttons |= 1u << script[i].button;
+  return index == 0;
+}
+
+/* The third run: the kept level is broken, so it is EASY. 20: START; 28: up to the last row, CPU; 36: right, to NORMAL; 44: START. */
+#define CAPTURE_BROKEN_FRAMES 60u
+
+static inline int capture_broken_pad(uint32_t frames, int index, rt_sdl_pad *pad) {
+  enum { START = 10, UP = 13, RIGHT = 14 };
+  static const struct { uint16_t from, button; } script[] = {{20, START}, {28, UP}, {36, RIGHT}, {44, START}};
   for (unsigned i = 0; i < sizeof script / sizeof script[0]; i++)
     if (index == 0 && frames >= script[i].from && frames < script[i].from + 3u) pad->buttons |= 1u << script[i].button;
   return index == 0;

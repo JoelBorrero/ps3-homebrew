@@ -1,8 +1,8 @@
 # Capture the Flag
 
-Written by ticket 053, with the music by 056. Capture the Flag, an open-source game in C for the Nintendo 64 and PCs (MIT,
-`third_party/capture/` at commit `98aa8a6`), runs on the PS3 as "Capture the Flag" (`HCTF00053`): 1 to 4 players on one screen, red
-against blue, seven stages. The computer plays every place without a controller.
+Written by ticket 053, with the music by 056 and the computer's levels by 059. Capture the Flag, an open-source game in C for the Nintendo
+64 and PCs (MIT, `third_party/capture/` at commit `98aa8a6`), runs on the PS3 as "Capture the Flag" (`HCTF00053`): 1 to 4 players on one
+screen, red against blue, seven stages. The computer plays every place without a controller.
 
 It is built for the Switch with devkitA64 and devkitPro's SDL2, translated to C by `translator/recomp.py`, and run by
 `apps/sdlrender`'s program ([sdlrender.md](sdlrender.md)), which `apps/capture/Makefile` includes. The rules, the computer players and
@@ -23,13 +23,15 @@ Carrying a flag you cannot dash or attack.
 | START | pause | start, go on |
 | SELECT | - | on the title: quits |
 
-- **Who plays.** A controller gets a place with its first press. In a match it takes a place over from the computer, and that press
-  already counts. The match menu's TEAMS row shows who is red and who is blue; left and right swap two places, so two people can
-  play against each other or together against the computer. "P1" is the first controller, the number of its light, wherever its player stands;
-  "CPU" is the computer. With four people TEAMS has two settings, P1 P3 against P2 P4 and P1 P2 against P3 P4; for P1 and P4 against P2 and P3
-  they join in another order. The names stand over the heads until GO is gone.
+- **Who plays.** A controller gets a place with its first press. In a match it takes a place over from the computer, and that press already
+  counts. The match menu's TEAMS row shows who is red and who is blue; left and right swap two places, so two people can play against each
+  other or together against the computer. "P1" is the first controller, the number of its light, wherever its player stands; "CPU" is the
+  computer. With four people TEAMS has two settings, P1 P3 against P2 P4 and P1 P2 against P3 P4; for P1 and P4 against P2 and P3 they join
+  in another order. The names stand over the heads until GO is gone.
 - **A controller that is pulled out** or switched off pauses the game, and the pause names the player. After RESUME the computer plays
   that place until the controller is back and a button is pressed. Another controller without a place can take it over too.
+- **CPU**, the match menu's last row, says how well the computer plays: EASY, NORMAL or HARD (below). It is for all computer players, on
+  both sides.
 - The pause menu has CONTROLS, CREDITS and MUSIC, which Cross turns off and on. The choice is kept, also when the game is left. MUSIC is
   only there, so who wants it back starts a match first.
 
@@ -37,13 +39,55 @@ Carrying a flag you cannot dash or attack.
 
 - `ports/capture/capture.patch` changes upstream's files, in build folders only; its header lists what and why. The rules are not
   changed: upstream's 33 recorded matches still end on upstream's hashes.
-- Upstream's CPU row, how many places the computer plays, is TEAMS here.
+- Upstream's CPU row, how many places the computer plays, is TEAMS here. The CPU row here is new: upstream's computer has one strength,
+  which is HARD.
 - All ground tiles and backdrops come from one source, Rocky Roads. The two night stages, Lava and Factory, are lighter, so that player
   4's dark blue can be seen.
 - Small letters come from `engine/src/font8x8.c`, and the controller on the CONTROLS screen is our own drawing.
 - **The picture.** Upstream's coordinates are 640x240, where a pixel is half as wide as tall. The port draws 320x240 and copies that, 3
   times larger, to the middle 960x720 of the screen, between two black bars. The PS3's RSX does the scaling
   ([translator.md](translator.md), "The picture hook (042)"). Steps of half a pixel to the side are lost.
+
+## How well the computer plays
+
+| | EASY | NORMAL | HARD |
+|---|---|---|---|
+| Jumps that it misses on purpose, of 100 (into the goal) | 70 (70) | 40 (45) | 5 (35) |
+| Longer pause before a jump, at random | up to 1 s | up to 1 s | none |
+| Sees that a flag of its own was taken | after 30 to 90 s | after 10 to 30 s | at once |
+
+- The table is `skills` in `core/bot.c`, which `ports/capture/capture.patch` adds; the pauses there are in pictures, 60 a second. Another
+  strength is another number there. The tests' expected files then change.
+- HARD is upstream's computer, bit for bit. It is number 0, so upstream's recorded matches play it.
+- On EASY and NORMAL the computer never misses more than two jumps in a row on purpose. It does not pause longer at a moving platform, which
+  would leave, or on a conveyor belt, which would carry it off.
+- A flag of its own that it has not seen go still looks at home to it. It touches such a flag as anybody does.
+- **The choice is kept** in `capture-level`, in the folder of saved files, as one digit: 0 is HARD, 1 NORMAL, 2 EASY. Everything else, and
+  no file, is EASY. It is written when a match starts with another choice than the kept one. When it cannot be written, the game goes on.
+- With four people the row changes nothing, until a controller is pulled out and the computer plays that place.
+
+How the levels do, without a person. **p3** and **p6** are models of a player: HARD whose presses come 0 to 3, or 0 to 6, pictures late.
+They know every route by heart, so they put the levels in order and do not say how often a person wins. These are rounds, the first side's
+first, on six stages (Forest has Arena's routes) with 6 times 14 matches each. A match ends after three rounds or ten minutes.
+
+| Pair | Arena | Desert | Snow | Lava | Sky | Factory | The other side wins |
+|---|---|---|---|---|---|---|---|
+| EASY - p3 | 15:202 | 11:169 | 60:129 | 28:140 | 0:41 | 16:179 | 87% |
+| EASY - p6 | 40:84 | 29:69 | 102:70 | 59:44 | 7:7 | 116:43 | 47% |
+| NORMAL - p3 | 63:43 | 57:38 | 178:44 | 116:23 | 15:3 | 149:7 | 21% |
+| HARD - p3 | 252:0 | 252:0 | 252:0 | 252:0 | 183:0 | 252:0 | 0% |
+| EASY - NORMAL | 9:245 | 5:225 | 28:232 | 14:237 | 0:85 | 6:251 | 95% |
+| NORMAL - HARD | 0:252 | 0:250 | 0:248 | 0:252 | 0:149 | 0:252 | 100% |
+
+EASY and NORMAL stand still with something to do for about 5% of the time, HARD for 1%. On Sky all levels score few flags.
+
+To play such matches, for example EASY against p3 and NORMAL against HARD, 14 a stage from seed 1, make an empty folder outside the repo. On
+a Mac, add `LEVELS_CC=cc`:
+
+```sh
+bash tests/host/capture_levels/generate.sh --build <empty folder>
+<empty folder>/matches ports/capture/levels 14 1 E3 NH
+```
 
 ## How it draws
 
@@ -99,13 +143,16 @@ As Starfall ([starfall.md](starfall.md), "Build"), with `capture` for `starfall`
   ticket's checks also ran it on a big-endian CPU under QEMU.
 - `tests/switch-host/xlat_capture` (x86-64) and `tests/switch-ps3-emulator/capture_frames` (RPCS3) play the same scripted game of
   889 pictures, `xlat_capture/script.h`: title, a second and a third controller, PLAYERS and TEAMS, another stage, the countdown,
-  play, a controller that joins in play, pause, CONTROLS, CREDITS, MUSIC OFF, a controller pulled out and back, and quitting. They
+  play on NORMAL, a controller that joins in play, pause, CONTROLS, CREDITS, MUSIC OFF, a controller pulled out and back, and quitting. They
   print the hashes of 26 pictures and of the sound. Every picture must come through the picture hook, or the test fails.
-- `tests/switch-host/xlat_capture_match` (x86-64 only) plays a whole match of 4,500 pictures to the winner's screen and the menu.
+- `tests/switch-host/xlat_capture_match` (x86-64 only) plays a whole match of 4,500 pictures on HARD to the winner's screen and the menu.
   Every step of the game runs, but only the 20 pictures up to each checkpoint are drawn in full, to save time. Every file comes
   slowly there, and the sound must not have a gap.
 - `xlat_capture` also starts the game a second time with the first one's saved files: it must be silent, and MUSIC ON must delete the
-  file. Then come pauses, RESTART and QUIT TO TITLE, with the music on.
+  file. Then come pauses, RESTART and QUIT TO TITLE, with the music on. The level must be kept too: the first start saves NORMAL, the
+  second finds it and saves HARD, and a third one that finds a broken file starts with EASY.
+- `tests/host/capture_levels` plays 2 matches a stage on each level, through `platform/common/cpu.c` as the game does, and compares rounds,
+  flags and a hash with its expected file. HARD must play as upstream's own `bot.c` does.
 - `tests/host/capture_music_test.c` checks the tunes' form: known codes, the limits, the end and the start again.
 
 The expected files of each pair are the same, so both machines draw and play exactly the same. The ticket's checks also compare all
@@ -113,7 +160,7 @@ sheets, sounds and tunes with `ports/capture/romfs.sha256`, because the tests do
 
 ## Cost
 
-An **estimate**: nothing here was timed on a PS3. The counts are exact, from `count/count.c` of 053's and 056's ticket folders on
+An **estimate**: nothing here was timed on a PS3. The counts are exact, from `count/count.c` of 053's, 056's and 059's ticket folders on
 x86-64; the time is by 040's method at its high end ([starfall.md](starfall.md), "Cost"): 5.64 PPU instructions for a guest
 instruction, 50 for a helper, 143 for a dispatch, 14 to 57 for a pixel, and 4 clock cycles for each. The low end is a third to a half of
 it. The copy to the RSX is not in it, about 1 ms. A picture has 16.7 ms.
