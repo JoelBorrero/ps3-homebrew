@@ -44,13 +44,13 @@ building with another value.
 
 Before each race every player picks a driver, from all packs (the built-in default pack first, then the installed
 ones by folder name), and the players choose the track and the rivals' level together. Each player has a panel in its own view: the driver's portrait, `< name >` in the driver's
-colour, the pack's name, `DRIVER n/N`, `CROSS: READY` or `READY  CIRCLE: CHANGE`, `TRIANGLE: HAYFIELD`, and with 1 to 3 players `UP DOWN: RIVALS NORMAL`. Beside the portrait is a small map
+colour, the pack's name, `DRIVER n/N`, `CROSS: READY` or `READY  CIRCLE: CHANGE`, `TRIANGLE: HAYFIELD`, and with 1 to 3 players `UP DOWN: RIVALS EASY`. Beside the portrait is a small map
 of the track, 72 dots with the finish line in yellow.
 
 | Button | Does |
 |---|---|
 | Left and right (D-pad or left stick) | previous or next driver, across all packs (wraps round) |
-| Up and down (D-pad or left stick) | the rivals' level: easy, normal or hard, one for all players, kept between races |
+| Up and down (D-pad or left stick) | the rivals' level: easy, normal or hard, one for all players; easy at first, kept between races. It stops at both ends: down on easy stays on easy |
 | Square | the music off or on for all players, also after confirming; on at first, kept between races. Two players in one frame change it twice. Left of the portrait stands `SQUARE MUSIC ON` or `OFF` |
 | Triangle | the next track, one for all players, also with 4 players; HAYFIELD at first, kept between races |
 | Cross | confirm |
@@ -64,7 +64,7 @@ select with each player on its last choice, nobody confirmed. A pad that connect
 next player with the first driver; one that connects during the countdown joins too (see Players below). Rivals get the
 first drivers that no player and no other rival has. With 3 or 4 views the select and the results need 720p: at 720x480 a
 quadrant is too narrow for them. In a view under 340 pixels high (720x480 or 720x576 with 2 to 4 views) the
-select has no map and the track's name takes the pack's line. At 720x480 the lines below it do not fit; at 720x576 the
+select has no map, the level stands in its place (`UP/DN RIVALS EASY`), and the track's name takes the pack's line. At 720x480 the lines below it do not fit; at 720x576 the
 driver's number still fits, and the lines from Cross on do not. The
 driver changes only the kart's mesh and texture, the HUD portrait and the name: every kart drives the same.
 
@@ -102,15 +102,15 @@ screen, 2 top and bottom, 3 or 4 in quadrants (with 3 the fourth quadrant is gre
   length plus the distance since the line (negative behind the line, so a kart that reverses over the line drops
   back); then by player number.
 - **Race over:** when every kart has finished, or 60 s after the first finisher, player or rival. From the first finish
-  on, a player who still drives sees `TIME LEFT <seconds>`. Against rivals that is about 133 s after GO on easy, 122 s on
+  on, a player who still drives sees `TIME LEFT <seconds>`. Against rivals that is about 139 s after GO on easy, 124 s on
   normal and 119 s on hard (the mean time of the first rival, plus 60 s). START goes back to the driver select as soon as
   every player has finished.
 - **Pause:** no logic runs and the timer stops.
 
 The HUD in each view shows the driver's 64x64 portrait, then `P<n>` and the driver's name in its colour,
 `LAP <n>/3`, `TIME m:ss.cc` and `POS 1ST` (or `FINISHED 2ND`); the countdown and GO
-are big in the middle of each view; when every player has finished, or the race is over, each view lists the 4 places with
-driver and time (`-:--.--` for a kart that has not finished); the bottom-right corner of the screen shows the frame time (`FRAME 16.7 MS`).
+are big in the middle of each view, with `RIVALS EASY` under them; when every player has finished, or the race is over, each view lists the 4 places with
+driver and time (`-:--.--` for a kart that has not finished) under the rivals' level. With 4 players there are no rivals, and the level is not shown; the bottom-right corner of the screen shows the frame time (`FRAME 16.7 MS`).
 
 ## Tracks
 
@@ -181,48 +181,51 @@ contacts as players. They never slow down or speed up because of where a player 
   the race, and the TTY prints it. The same seed, level and inputs give the same race.
 
 The level table is at the top of `bot.c`, and it is the only place to tune. After a change, record the expected outputs of
-`kart_bot_test`, `kart_levels_test`, `kart_bot`, the same three with `_track2` and `kart_rivals_frames` again, and print these tables with
+`kart_bot_test`, `kart_levels_test`, `kart_bot`, the same three with `_track2`, `kart_sound_test`, `kart_sound` and `kart_rivals_frames` again, and print these tables with
 `gcc -std=c11 -O2 tests/kart/levels.c -o /tmp/levels && /tmp/levels`. One table serves both tracks. Times in seconds, 60 races for each number.
 
 HAYFIELD:
 
 | Level | 1st, 2nd, 3rd rival, mean | Fastest to slowest | Flying laps |
 |---|---|---|---|
-| Easy | 73.0, 79.5, 90.5 | 67.7 to 99.5 | 21.5 to 34.5 |
-| Normal | 62.0, 65.1, 69.0 | 59.4 to 74.1 | 19.2 to 25.3 |
+| Easy | 78.6, 89.7, 101.3 | 72.9 to 114.3 | 22.6 to 41.2 |
+| Normal | 63.5, 68.5, 75.7 | 60.6 to 82.0 | 19.5 to 28.3 |
 | Hard | 59.0, 60.0, 61.4 | 57.6 to 64.1 | 18.9 to 21.7 |
 
 | Model of a player | Its race on easy | Places 1 to 4 on easy | on normal | on hard |
 |---|---|---|---|---|
 | Expert | 57.9 | 60, 0, 0, 0 | 60, 0, 0, 0 | 60, 0, 0, 0 |
-| Good | 60.0 | 60, 0, 0, 0 | 58, 2, 0, 0 | 15, 28, 15, 2 |
-| Casual | 64.3 | 60, 0, 0, 0 | 5, 37, 16, 2 | 0, 0, 1, 59 |
-| Beginner | 76.7 | 7, 44, 9, 0 | 0, 0, 0, 60 | 0, 0, 0, 60 |
-| Beginner, slips of 0.5 s every 8 s | 86.5 | 0, 4, 43, 13 | 0, 0, 0, 60 | 0, 0, 0, 60 |
-| Beginner, slips of 0.75 s every 5 s | 110.7 | 0, 0, 0, 60 | 0, 0, 0, 60 | 0, 0, 0, 60 |
+| Good | 60.0 | 60, 0, 0, 0 | 60, 0, 0, 0 | 15, 28, 15, 2 |
+| Casual | 64.3 | 60, 0, 0, 0 | 16, 43, 1, 0 | 0, 0, 1, 59 |
+| Beginner | 76.7 | 40, 20, 0, 0 | 0, 0, 17, 43 | 0, 0, 0, 60 |
+| Beginner, slips of 0.5 s every 8 s | 86.8 | 4, 41, 14, 1 | 0, 0, 2, 58 | 0, 0, 0, 60 |
+| Beginner, slips of 0.75 s every 5 s | 111.1 | 0, 0, 6, 54 | 0, 0, 0, 60 | 0, 0, 0, 60 |
 
 COPPER QUARRY:
 
 | Level | 1st, 2nd, 3rd rival, mean | Fastest to slowest | Flying laps |
 |---|---|---|---|
-| Easy | 86.9, 94.2, 107.2 | 80.8 to 117.4 | 25.2 to 41.6 |
-| Normal | 74.3, 77.5, 81.9 | 71.4 to 87.7 | 23.1 to 30.3 |
+| Easy | 93.5, 106.2, 120.1 | 87.0 to 135.3 | 26.3 to 49.6 |
+| Normal | 75.9, 81.4, 89.9 | 72.5 to 97.3 | 23.4 to 34.3 |
 | Hard | 71.0, 72.0, 73.4 | 69.7 to 76.5 | 22.8 to 26.2 |
 
 | Model of a player | Its race on easy | Places 1 to 4 on easy | on normal | on hard |
 |---|---|---|---|---|
 | Expert | 69.6 | 60, 0, 0, 0 | 60, 0, 0, 0 | 60, 0, 0, 0 |
 | Good | 71.5 | 60, 0, 0, 0 | 60, 0, 0, 0 | 25, 26, 8, 1 |
-| Casual | 76.4 | 60, 0, 0, 0 | 6, 39, 14, 1 | 0, 0, 3, 57 |
-| Beginner | 90.6 | 8, 44, 8, 0 | 0, 0, 0, 60 | 0, 0, 0, 60 |
-| Beginner, slips of 0.5 s every 8 s | 102.9 | 0, 3, 44, 13 | 0, 0, 0, 60 | 0, 0, 0, 60 |
-| Beginner, slips of 0.75 s every 5 s | 130.9 | 0, 0, 0, 60 | 0, 0, 0, 60 | 0, 0, 0, 60 |
+| Casual | 76.4 | 60, 0, 0, 0 | 27, 32, 1, 0 | 0, 0, 3, 57 |
+| Beginner | 90.5 | 47, 13, 0, 0 | 0, 0, 25, 35 | 0, 0, 0, 60 |
+| Beginner, slips of 0.5 s every 8 s | 102.9 | 2, 38, 20, 0 | 0, 0, 0, 60 | 0, 0, 0, 60 |
+| Beginner, slips of 0.75 s every 5 s | 130.7 | 0, 0, 5, 55 | 0, 0, 0, 60 | 0, 0, 0, 60 |
+
+Easy is for a first race: a beginner wins it or comes second. Normal is for a player who always wins on easy, and third place is usual there at first.
 
 A slow player is cut off more often on COPPER QUARRY: its race is 18 % longer, and the 60 s after the first finisher are the same. Races of 60 that the
-last model did not finish: 1 on easy, 20 on normal and 29 on hard; on HAYFIELD 1, 6 and 12.
+last model did not finish: 1 on easy, 23 on normal and 29 on hard; on HAYFIELD 0, 4 and 12. On easy the third rival can be the one without a time: on COPPER QUARRY
+in about 1 race of 15 when the player drives like the expert.
 
-The models are scripts that imitate a person (`tests/kart/models.h`). Trust their order, not their seconds: nobody has
-measured a real beginner. Slips are moments in which the model holds its last input. A model's time is the mean of
+The models are scripts that imitate a person (`tests/kart/models.h`). Trust their order more than their seconds: one real
+first race is measured, 1:16.53 on HAYFIELD, and the beginner takes 76.7 s. Slips are moments in which the model holds its last input. A model's time is the mean of
 the races it finished. The fastest race that a search found
 on HAYFIELD is 56.9 s.
 
@@ -310,10 +313,10 @@ finished, there is no `kart: race over`.
 | big-endian | `tests/big-endian/kart_replay.c` | the replay test built for big-endian PowerPC: the same hash |
 | ps3-emulator | `tests/ps3-emulator/kart_frames` | the replay build in RPCS3: 4 views drawn every frame, the same race hash and sound hash, the same things beside the road as on the host, about 530 frames |
 | host, big-endian | `tests/host/kart_bot_test.c`, `tests/big-endian/kart_bot.c` | whole races with 1 to 3 scripted players and their hashes; rivals finish against players who stand still, reverse, drive the wrong way, block or hunt them, from any place, and pushed |
-| host | `tests/host/kart_levels_test.c` | easy, normal and hard are apart, no rival is too fast, rivals pass each other, few contacts |
+| host | `tests/host/kart_levels_test.c` | easy, normal and hard are apart, a beginner can win on easy and is not always last on normal, no rival is too fast, rivals pass each other, few contacts |
 | host, big-endian | `tests/host/kart_bot_track2_test.c`, `tests/host/kart_levels_track2_test.c`, `tests/big-endian/kart_bot_track2.c` | the same on COPPER QUARRY, shorter |
-| host | `tests/host/kart_lineup_test.c` | pads, players and drivers in the select and the countdown, for every case; the seconds left; who may change the track; the stick |
-| ps3-emulator | `tests/ps3-emulator/kart_rivals_frames` | the races of `kart_bot` in RPCS3 with 1, 2 and 3 views, one player joining in the countdown, and the second race again on COPPER QUARRY: the same hashes, 418 frames |
+| host | `tests/host/kart_lineup_test.c` | pads, players and drivers in the select and the countdown, for every case; the seconds left; who may change the track and the level; the stick |
+| ps3-emulator | `tests/ps3-emulator/kart_rivals_frames` | the races of `kart_bot` in RPCS3 with 1, 2 and 3 views, one player joining in the countdown, and the second race again on COPPER QUARRY: the same hashes, 411 frames |
 | host, big-endian | `tests/host/kart_pack_test.c`, `tests/big-endian/kart_pack.c` | the pack reader ([packs.md](packs.md)) |
 | ps3-emulator | `tests/ps3-emulator/kart_packs_frames` | pack discovery under `/dev_hdd0/game`, skip lines, the select screen and karts drawn from packs |
 

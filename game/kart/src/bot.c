@@ -27,8 +27,8 @@ struct bot_level {
 
 /* Tune the rivals here, and only here. docs/kart.md has the times these give, and what to record again. */
 static const struct bot_level bot_levels[BOTS_LEVELS] = {
-    {{TENTHS(245), TENTHS(225), TENTHS(200)}, {40, 20, 0}, TENTHS(20), TENTHS(20), KART_Q(11)},
-    {{TENTHS(285), TENTHS(272), TENTHS(260)}, {70, 45, 20}, TENTHS(20), TENTHS(15), KART_Q(12)},
+    {{TENTHS(230), TENTHS(200), TENTHS(180)}, {30, 15, 0}, TENTHS(40), TENTHS(20), KART_Q(11)},
+    {{TENTHS(280), TENTHS(258), TENTHS(236)}, {60, 40, 20}, TENTHS(25), TENTHS(15), KART_Q(12)},
     {{TENTHS(305), TENTHS(298), TENTHS(290)}, {95, 80, 60}, TENTHS(15), TENTHS(10), KART_Q(12)},
 };
 

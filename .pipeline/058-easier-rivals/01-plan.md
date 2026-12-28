@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 ticket: 058
 base_sha: 0fed76b1b2ccf505d565c25639f6c8e64c7ddb40
 lanes: host, big-endian, ps3-emulator
@@ -16,7 +16,8 @@ there is only known to about a second: 31 s after GO.
 
 **The same races with the models (measured, native runs on copies).**
 - The modelled beginner with the first race's seed also finishes 4th, in 76.53 s. The owner drives like that model, whose mean is 76.7 s.
-- With the second race's seed the beginner ends lap 1 after 31.5 s, 2.6 s behind the first rival, and finishes 2nd, 6.6 s behind. So the owner was not last on easy, but was losing.
+- With the second race's seed the beginner ends lap 1 after 31.5 s, 2.6 s behind the first rival, and finishes 2nd, 6.6 s behind.
+  That is the model. The owner ended lap 1 after 30 to 32.5 s, 2nd or 3rd against that seed's rivals (28.8, 31.5, 35.7 s), and the place at leaving is unknown. The owner has not finished a race on EASY yet.
 - On today's easy the beginner wins 7 of 60 races and is 2nd in 44. With slips of 0.5 s it is 3rd or 4th in 56 of 60. "Easy is too hard" is right, apart from the wrong preset.
 
 **Three levels are enough.** The new easy is slower. Normal moves down, or a player who always wins on easy would be last on normal. Hard stays.
@@ -84,11 +85,14 @@ ticket of its own. Each start on EASY also suits a console that several people u
 1. `kart_levels_test`: end the loop on `RACE_OVER`. Today it runs for ever when the 60 s cut a rival off (seen with a slower table), so the lane would only say timeout. Add the three checks and see them fail on the old table.
 2. Change the table. Run `levels.c` and compare with the criteria.
 3. `lineup_next_level` with its test, then `main.c`:
-   - The select, low views: `UP/DN`, `RIVALS`, `EASY` in three lines right of the portrait (x = middle + 72, y = panel + 74), where the map is in high views; it mirrors `SQUARE MUSIC ON`. The old line below, which lies outside such
+   - The select reads each pad's direction once a frame into an array, also for players who are ready, and uses it for the driver and for the level: `direction_press` keeps the stick's last direction, so a second call in a frame
+     returns the centre.
+   - The select, low views: `UP/DN`, `RIVALS`, `EASY` in three lines right of the portrait (x = middle + 72, y = panel + 74), where the map is in high views; it mirrors `SQUARE MUSIC ON`.
+     For a player who is ready the first of the three is empty, as `UP DOWN: ` goes away in high views. The old line below, which lies outside such
      a view, goes away there. High views stay as they are.
    - Countdown: `RIVALS EASY`, scale 2, centred at cy + 12, under the number, until GO disappears. Nothing new during the race.
    - Results: `RIVALS EASY`, scale 2, at cy - 12, between the heading and `START: RACE AGAIN`, which moves to cy + 8. The four places stay at cy + 32.
-4. 54 ticks a frame in the rivals test: about 413 frames, estimated from native tick counts. The emulated ticks grow by 11 %.
+4. 54 ticks a frame in the rivals test: about 411 frames, estimated from native tick counts; the numbers and GO last 60 ticks each, so 60 is the most it may be. The emulated ticks grow by 11 %.
 5. Record the outputs, update the docs, run the lanes one at a time.
 
 **Can be done while the owner's test runs:** steps 1 to 3 with native runs, and the docs. **Must wait for the coordinator's word:** every container: the PS3 build, the big-endian and emulator lanes, the complete run.
@@ -98,12 +102,12 @@ ticket of its own. Each start on EASY also suits a console that several people u
 2. The old normal row: `kart_levels_test`, beginner on normal.
 3. Easy's swing back at 2.0 with 17.0 as the slowest pace: the passes.
 4. `lineup_next_level` goes round, or ignores `ready`, or works with 4 players: `kart_lineup_test`.
-5. The preset NORMAL, and a text left out of `main.c`: `checks.sh`.
+5. The preset NORMAL; the level left out of the countdown only, of the results only, and of low views; the directions read twice: `checks.sh`.
 
 ## Edge cases
 - A player joins in the countdown: with the 4th, the level's line goes away.
 - Two players press up and down in one frame: player by player, stopping at each end.
-- An expert on easy at COPPER QUARRY can leave the third rival without a time (`-:--.--`), in about 1 race of 12. START works as always.
+- On easy at COPPER QUARRY the third rival can be left without a time (`-:--.--`): in 8 of 120 races for the expert, 5 for the good model, 1 for the casual one. START works as always.
 - The table is whole numbers, so all machines have the same race. Byte order: nothing new.
 - The replay has no rivals: `kart_frames.expected`, its race hash and its sound hash must not change.
 
@@ -111,17 +115,18 @@ ticket of its own. Each start on EASY also suits a console that several people u
 `checks.sh` has the ticket's own checks. Complete run: `PRIVATE_WORDS=<word list> bash tools/lanes-container.sh --whole 'bash tools/checks.sh 058-easier-rivals'`, pass: `ALL CHECKS PASSED`.
 - host: `bash tools/host-lane.sh`, 0 failed.
 - big-endian: `bash tools/big-endian-lane.sh`, 0 failed.
-- ps3-emulator: the three kart tests, 0 failed. The seconds of `kart_rivals_frames` go in the report beside the base's; they are not measured yet.
+- ps3-emulator: the three kart tests, 0 failed. The seconds of `kart_rivals_frames` go in the report beside the base's (189 to 275 s in earlier runs, build included).
 - The switch lanes compile no changed file.
 - No lane sees the texts. The implementer computes the text boxes for 1 to 3 views at both sizes in a scratch program and reports that none overlap.
 
 ## Checks for the owner
 RPCS3 with the keyboard is enough.
 1. The first select says RIVALS EASY. Down stays on EASY.
-2. One whole race on EASY on each track, without practice: place and time. Winning or 2nd is the aim. Is a rival near you, or is it lonely?
+2. One whole race on EASY on each track, without practice: place and time. Is a rival near you, or is it lonely?
+   1st or 2nd on both: the table stays. 3rd or worse on both: a slower table. A win with nobody in sight for most of the race: a milder one, paces 23.7, 21.2 and 19.0 with swing 3.0.
 3. Do the slowest rivals look like drivers, or silly?
 4. The level is seen in the countdown and in the results, and is not in the way.
-5. After an easy win, one race on NORMAL: not hopeless?
+5. After an easy win, one race on NORMAL. 3rd is what the table expects there, not a sign that it is too hard. Not hopeless?
 
 ## Decisions for the owner
 None before the start. Check 2 decides whether the table stays.

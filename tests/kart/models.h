@@ -5,7 +5,7 @@
  * A model decides only every few ticks, its thumb is late, it follows its own share of the short way round and
  * wanders beside it. It knows where the kart will be when its input arrives, as a person learns to. With slips it
  * keeps its last input for a moment, now and then. These are guesses, not measured people: their order can be
- * trusted, their seconds cannot.
+ * trusted more than their seconds. One person is measured: a first race on HAYFIELD took 76.5 s, the beginner's 76.7.
  * Byte order: plain integers in the machine's own order. */
 #ifndef KART_TEST_MODELS_H
 #define KART_TEST_MODELS_H

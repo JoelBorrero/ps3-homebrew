@@ -39,8 +39,13 @@ ticket_before() {
   # What no lane can see.
   grep -qE '^static int level = BOTS_EASY;' "$main" || bad "the first level of $main is not easy"
   grep -qE '\blevel = lineup_next_level\(' "$main" || bad "$main does not use lineup_next_level"
-  test "$(grep -cF '"RIVALS %s"' "$main")" -ge 1 || bad "$main does not show the level in the countdown and the results"
-  grep -qF '"UP/DN\nRIVALS\n%s"' "$main" || bad "$main does not show the level in low views of the select"
+  grep -qxF '      if (rivals_text) add_centred(t, rivals_text, cx, cy + 12, 2, white);' "$main" || bad "$main does not show the level in the countdown"
+  grep -qxF '      if (rivals_text) add_centred(t, rivals_text, cx, cy - 12, 2, white);' "$main" || bad "$main does not show the level in the results"
+  grep -qF 'add_centred(t, "START: RACE AGAIN", cx, cy + 8, 2, white);' "$main" || bad "$main does not make room for the level in the results"
+  grep -qF '"%s\nRIVALS\n%s", ready[p] ? "" : "UP/DN", level_names[level]' "$main" &&
+    grep -qxF '      add_text(t, line, cx + SELECT_PORTRAIT / 2 + 8, y + 74, 2, white);' "$main" || bad "$main does not show the level in low views of the select"
+  # A second call for a pad in one frame returns the centre: one call, in the loop that fills the array.
+  test "$(grep -cF 'direction_press(' "$main")" -eq 2 || bad "$main reads a pad's direction more than once a frame"
   return 0
 }
 
