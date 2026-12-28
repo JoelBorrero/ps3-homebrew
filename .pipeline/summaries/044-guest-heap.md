@@ -36,7 +36,7 @@ rounds: 2 of 3
 ## Owner's checks and results
 Open at the close, as in 042. The packages are made with 045's `tools/package.sh`.
 1. `starfall.pkg` in RPCS3 with the firmware: starts, looks and plays as before:
-2. `kart.pkg` in RPCS3: 4 players, one full race, no missing or flickering parts:
+2. `kart.pkg` in RPCS3: 4 players, one full race, no missing or flickering parts: one player, one full race: "works good" (2026-12-28, 01.05, RPCS3). Four players: open.
 3. Both on a real PS3, when one is at hand: they start, and the start takes no visibly longer. If not, look in the log for `out of memory for guest memory`
    (make `RT_HEAP_SIZE` smaller), or `out of memory for the RSX host buffer` or `rsxInit failed` (4, then 16 MiB):
 4. `hello.pkg` and `sprites.pkg` in RPCS3: one look each, they draw as before:

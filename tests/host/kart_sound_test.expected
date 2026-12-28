@@ -4,14 +4,14 @@ thump 3ec5b169c7386e8f
 finish 3a2129e0d2ec8ff2
 tune of HAYFIELD 88879731f737af3d
 tune of COPPER QUARRY be55485cb2f68a1f
-race on HAYFIELD, 1 players: 1c00042f16f68a11
-race on COPPER QUARRY, 4 players: 10e030a499b4b225
+race on HAYFIELD, 1 players: c77bb04937e71199
+race on COPPER QUARRY, 4 players: dcdee3a2dc58f8cd
 replay: c1950ea16051af4d, 15 sounds finished
 1 players, everything at once: 86 % of full scale
 2 players, everything at once: 91 % of full scale
 3 players, everything at once: 95 % of full scale
 4 players, everything at once: 96 % of full scale
 seconds with a flat tone: at most 10 %
-4 races: 46 events, 4 thumps, highest sample 43 % of full scale
-weakest event with 1 to 4 players: 6030, 7245, 2885, 7234 thousandths of the rest's energy
+4 races: 46 events, 15 thumps, highest sample 42 % of full scale
+weakest event with 1 to 4 players: 6396, 8774, 3944, 7234 thousandths of the rest's energy
 kart_sound_test: 62 checks, 0 failed

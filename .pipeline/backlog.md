@@ -251,9 +251,9 @@ Findings deferred at ticket close, and questions for later tickets. Add the tick
 - The cases of `tools/lanes-container.sh` are run by hand; "older than 90 minutes" was tried only with a stand-in for docker.
 
 ## From 047
-- The owner's checks are open (047's summary). The place and time of the first race on easy decide the level table: a modelled beginner with many slips is
-  last on easy in all 60 races.
-- No lane compiles the select and the main loop of the normal build (`apps/kart/source/main.c`). The review ran them natively with simulated pads; a test of that kind could stay.
+- The owner's checks 3 to 7 are open (047's summary). 058 changed the level table after the first race; a modelled beginner with many slips is still last on easy in 9 of 10 races.
+- No lane compiles the select and the main loop of the normal build (`apps/kart/source/main.c`). The reviews of 047 and 058 ran them natively with simulated pads; a test of that kind could stay.
+  Of eight faults that 058's review planted there, six still pass every check.
 - A sign turned round where the rivals' line is read (`line_at` in `bot.c`) fails only by the recorded output.
 - A stick that trembles exactly at the edge of the centre can still press more than once in the select.
 
@@ -266,8 +266,8 @@ Findings deferred at ticket close, and questions for later tickets. Add the tick
 
 ## From 049
 - The owner's checks are open (049's summary): the pictures, the colours, the feel of COPPER QUARRY, the frame time.
-- The race ends 60 s after the first finisher. On the longer lap that cuts off a modelled beginner with many slips in 20 of 60 races on normal and 29 on hard
-  (HAYFIELD: 6 and 12). Decide after the owner's races.
+- The race ends 60 s after the first finisher. On the longer lap that cuts off a modelled beginner with many slips in 29 of 60 races on hard
+  (HAYFIELD: 12), and before 058 in 20 on normal. On easy nearly nobody is cut off.
 - If `main.c` drew HAYFIELD while the race runs on COPPER QUARRY, no lane would see it.
 
 ## From 051
@@ -311,6 +311,10 @@ Findings deferred at ticket close, and questions for later tickets. Add the tick
 - `starfall_frames` beside two packages built with `-j3` was not measured: look at its time in the next ticket that runs the lane switch-ps3-emulator.
 - A setting like `PS3_TESTS` for that lane, for tickets that need only one of its tests.
 - No run with the tools' tests ends before `package_test.sh`, 620 s beside other jobs.
+
+## From 058
+- The owner's checks are open (058's summary). They decide whether the easy table stays; another table may need new limits in the two levels tests.
+- The log of the owner's test shows 17 to 20 ms a picture for most of a race in RPCS3, on a loaded Mac that shared its screen. Measure on an idle one before anything is changed.
 
 ## Decided
 - 001 (decided at 003's close): the owner gives check results in the chat; the main session writes them into the
