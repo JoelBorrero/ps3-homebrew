@@ -1,7 +1,7 @@
 ---
 status: approved
 ticket: 060
-base_sha: 33bab7867e4a95068c9ecc782fc5bd14e6ab9c51
+base_sha: e30fae2
 lanes: host, switch-host, switch-ps3-emulator
 round: 1
 ---
