@@ -1,4 +1,4 @@
-/* Capture the Flag's SDL2 part for the PS3 (tickets 053 and 056; docs/capture.md), written for this project: files, pictures,
+/* Capture the Flag's SDL2 part for the PS3 (tickets 053, 056 and 059; docs/capture.md), written for this project: files, pictures,
  * pads, sounds and music around upstream's rules (core/) and scene (platform/common/), in place of upstream's SDL3 and N64
  * programs. It is built for the Switch with SDL2 and translated, as Starfall is.
  *
@@ -401,6 +401,29 @@ static bool kept_quiet(void)
     return there;
 }
 
+/* How well the computer plays is kept as one digit, 0 for HARD and 1 for NORMAL. Everything else, and no file, is EASY: a new
+ * player's first match. It is written when a match starts with another choice than the kept one, not at each press in the menu,
+ * because a save takes the disk's time. */
+#define SKILL_FILE "capture-level"
+
+static uint8_t kept_skill(void)
+{
+    FILE *f = fopen(SKILL_FILE, "rb");
+    int c = f ? fgetc(f) : EOF;
+    if (f)
+        fclose(f);
+    return c == '0' ? SKILL_HARD : c == '1' ? SKILL_NORMAL : SKILL_EASY;
+}
+
+static void keep_skill(uint8_t skill)
+{
+    FILE *f = fopen(SKILL_FILE, "wb");
+    if (f) {
+        fputc('0' + skill, f);
+        fclose(f);
+    }
+}
+
 /* ---- pads ---------------------------------------------------------------------- */
 
 /* Place i is player i + 1. A pad gets a place with its first press; the computer plays every other one. */
@@ -648,6 +671,7 @@ int main(int argc, char **argv)
     g.stage_count = (uint8_t)stage_count;
     game_title(&g);
     g.quiet = kept_quiet();
+    uint8_t kept = g.skill = kept_skill();
 
     for (bool running = true; running;) {
         SDL_Event e;
@@ -664,18 +688,22 @@ int main(int argc, char **argv)
         }
         if (!running)
             break;
-        bool quiet = g.quiet;
+        bool quiet = g.quiet, menu = g.title;
         tick(&g, check_pads(&g));
         if (g.quiet != quiet)
             keep_quiet(g.quiet);
+        if (menu && !g.title && g.skill != kept)
+            keep_skill(kept = g.skill);
         if (g.swap)
             swap_places(&g);
         if (g.title == TITLE_SETUP)
             fit_places(&g);
         if (level.name != stages[g.stage]) {
+            uint8_t skill = g.skill;
             load_stage(g.stage, &tuning);
             game_set_level(&g, &level);
             g.quiet = quiet;    /* game_set_level starts from an empty game */
+            g.skill = skill;
         }
         name_places(&g);
         play_sounds(dev, g.sfx);
