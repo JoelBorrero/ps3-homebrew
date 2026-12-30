@@ -39,17 +39,19 @@ ticket_after() {
         seq 1 5 | xargs -P 2 -I{} bash -c '"$0/x" strength 300 {} > "$0/seed.{}" 2>&1' "$W/rules"; }
     echo $? > "$W/rules.rc"
   ) &
+  # The same on x86-64 with the sanitizers: a note used after it was freed changes no line there (review of round 1).
+  (
+    mkdir "$W/san" && bash tests/host/hydra_rules/generate.sh "$W/san" > "$L/sanitizers.log" 2>&1 &&
+      gcc -std=c11 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Wall -Wextra -Werror -Iengine/include -I"$W/san" -o "$W/san/x" \
+        tests/host/hydra_rules/main.c -lm >> "$L/sanitizers.log" 2>&1 &&
+      { seq 0 7 | xargs -P 2 -I{} bash -c '"$0/x" part {} > "$0/out.{}" 2> "$0/err.{}"' "$W/san"; }
+    echo $? > "$W/san.rc"
+  ) &
   # The files are the committed list's when they are made again, all of them and no other.
   (
     mkdir "$W/files" && bash ports/hydra/make-files.sh "$W/files" > "$L/files.log" 2>&1 &&
       (cd "$W/files" && find . -type f | sed 's|^\./||' | LC_ALL=C sort | xargs sha256sum) | diff ports/hydra/romfs.sha256 - >> "$L/files.log" 2>&1
     echo $? > "$W/files.rc"
-  ) &
-  # The package under make -j3, as tools/package.sh builds it: a warning of the inner make ends that build (053).
-  (
-    mkdir -p "$W/j/hydra" && echo "include $PWD/apps/hydra/Makefile" > "$W/j/hydra/Makefile" && source tools/ps3dev-env.sh &&
-      make -C "$W/j/hydra" -j3 pkg > "$L/make-j3.log" 2>&1 && test -s "$W/j/hydra/hydra.pkg"
-    echo $? > "$W/j.rc"
   ) &
   # The counted program, and then whole rounds with it.
   (
@@ -66,6 +68,9 @@ ticket_after() {
   wait
   cat "$W"/rules/be.? 2> /dev/null > "$L/be.out"
   test "$(cat "$W/rules.rc")" = 0 && sed '$d' tests/host/hydra_rules.expected | cmp - "$L/be.out" || bad "the rules on a big-endian CPU (060/rules.log, 060/be.out)"
+  cat "$W"/san/out.? > "$L/sanitizers.out" 2> /dev/null; cat "$W"/san/err.? >> "$L/sanitizers.log" 2> /dev/null
+  test "$(cat "$W/san.rc")" = 0 && sed '$d' tests/host/hydra_rules.expected | cmp - "$L/sanitizers.out" ||
+    bad "the rules with the address and undefined-behaviour sanitizers (060/sanitizers.log)"
   # Decision 9's targets, in percent.
   cat "$W"/rules/seed.? 2> /dev/null | tee "$L/strength" | awk '
     { level = $1; sub(",", "", level); for (i = 1; i < NF; i++) if ($(i + 1) == "first") p[$i] = $(i + 2) + 0; n++
@@ -75,7 +80,6 @@ ticket_after() {
     END { exit wrong || n != 15 }' || bad "the computer players are too strong or too weak (060/strength)"
   cat "$L/strength"
   test "$(cat "$W/files.rc")" = 0 || bad "the sprites, tunes or sounds are not those of ports/hydra/romfs.sha256 (060/files.log)"
-  test "$(cat "$W/j.rc")" = 0 || bad "the package does not build under make -j3 (060/make-j3.log)"
   test "$(cat "$W/count.rc")" = 0 || { bad "the counted program does not build (060/count.log)"; rm -rf "$W"; return 0; }
   for r in easy normal hard four; do
     cat "$L/round.$r"

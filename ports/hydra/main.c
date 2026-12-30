@@ -426,7 +426,7 @@ static void draw_rules(void)
     draw_board(BOARD_MENU);
     centred(W / 2, 32, 1, GOLD, "HOW TO PLAY");
     text(38, 53, 0, WHITE, "HOLD UP OR DOWN: ROW");
-    text(38, 65, 0, WHITE, "CROSS: BITE");
+    text(38, 65, 0, WHITE, "CROSS: BITE AT LIPS, ON THE BEAT");
     draw_note(c, NOTES_TYPE_STANDARD, 34, 74);
     draw_note(PLAYER_MAX, NOTES_TYPE_STANDARD, 62, 74);
     text(100, 88, 0, WHITE, "YOUR COLOUR, OR WHITE: 1");

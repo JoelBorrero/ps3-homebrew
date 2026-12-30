@@ -3,7 +3,8 @@ copy with git apply -p1; the repo's copy of upstream stays as it is. ports/hydra
 
 - hydraharmonics.h: the game jam's core is ours (port.h), and with it rand().
 - hydra.c, hydra.h: a new round no longer loads the pictures again (hydra_reset); what a player presses comes from the port
-  (port_input); the steps of a head's animation are apart from its drawing (hydra_step).
+  (port_input); the steps of a head's animation are apart from its drawing (hydra_step); once a note is eaten and counted, a new bite
+  ends the chewing, where upstream's head chews to the end.
 - notes.c, notes.h: when a note comes and where it is, is the port's (round.c, from the tune), so the random spawning is gone and a
   note knows its beat; one random call a statement, because C leaves the order inside one open; the same seed gives the
   same round, whatever was played before.
@@ -49,7 +50,7 @@ diff --git a/code/hydraharmonics/hydra.c b/code/hydraharmonics/hydra.c
  	// Shuffle starting positions
  	for (i=0; i<PLAYER_MAX; i++) {
  		random = rand() % (PLAYER_MAX-i);
-@@ -239,56 +245,19 @@
+@@ -239,56 +245,27 @@
  }
  
  void hydra_move (void) {
@@ -79,7 +80,15 @@ diff --git a/code/hydraharmonics/hydra.c b/code/hydraharmonics/hydra.c
 -				hold_check[i] = true;
 -			} else {
 -				hold_check[i] = false;
-+		if (hydras[i].animation == HYDRA_ANIMATION_NONE) {
++		// Once its note is eaten and counted, a new bite ends the chewing
++		if (
++			hydras[i].animation == HYDRA_ANIMATION_NONE ||
++			(port_input[i].bite && (
++				hydras[i].animation == HYDRA_ANIMATION_OPEN_SUCCESS ||
++				hydras[i].animation == HYDRA_ANIMATION_CLOSE_SUCCESS ||
++				hydras[i].animation == HYDRA_ANIMATION_CHEW
++			))
++		) {
 +			if (port_input[i].bite) {
 +				audio_sfx_play(SFX_AAH_MIN + i);
 +				hydra_animate (i, HYDRA_ANIMATION_OPEN);
@@ -111,7 +120,7 @@ diff --git a/code/hydraharmonics/hydra.c b/code/hydraharmonics/hydra.c
  		}
  		// Adjust the Y position by moving it towards the selected row
  		if (hydras[i].y < PADDING_TOP+hydras[i].state*HYDRA_ROW_HEIGHT){
-@@ -399,6 +368,14 @@
+@@ -399,6 +376,14 @@
  	}
  }
  
@@ -126,7 +135,7 @@ diff --git a/code/hydraharmonics/hydra.c b/code/hydraharmonics/hydra.c
  void hydra_draw (void) {
  	// Draw bottom layer
  	for (uint8_t i=0; i<PLAYER_MAX; i++) {
-@@ -535,9 +512,6 @@
+@@ -535,9 +520,6 @@
  					&flair_parms
  				);
  			}

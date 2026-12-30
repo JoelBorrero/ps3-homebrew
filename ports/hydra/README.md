@@ -38,7 +38,8 @@ the sprites, tunes and sounds, builds and translates.
    - `tests/host/hydra_rules.expected`: all but the lines on the clock and on a device without sound;
    - `tests/switch-host/xlat_hydra.expected` and `tests/switch-ps3-emulator/hydra_frames.expected`, which are equal: the `audio` line and
      the pictures of play. With other notes the script (`xlat_hydra/script.h`) may miss them: look at the pictures.
-4. `ticket_after` in 060's `checks.sh` tells whether the computer players still have the right strength.
+4. `RESULT_PICTURE` in 060's `count/count.c`: the picture of one round's result. Its comment says how to look at it.
+5. `ticket_after` in 060's `checks.sh` tells whether the computer players still have the right strength.
 
 The game stops with "not the tune of the notes" when the length of `round.wav` is not that of `score.h`.
 

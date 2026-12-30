@@ -37,7 +37,8 @@ static int bad;
 
 /* ---- in place of the drawing, the scenery and the sound */
 
-static sprite_t no_sprite = {.width = 32, .height = 32};
+/* As wide as the notes' pictures, which stay until they are that far out of the picture. The rules ask for no other one's size. */
+static sprite_t no_sprite = {.width = 96, .height = 32};
 const int TRIFMT_TEX;
 
 sprite_t *sprite_load(const char *path)
@@ -320,6 +321,56 @@ static void press_round(int pos, int off, unsigned us, int eaten[2], int tried[2
     }
 }
 
+/* One round in which this head goes for every two notes on neighbouring beats of the fast part, with a press so many steps from each beat.
+ * It holds the second note's row as soon as it has the first one. */
+static void press_pairs(int pos, const int off[2], unsigned us, int *eaten, int *tried)
+{
+    round_start(1);
+    device_start();
+    int head = 0;
+    for (int i = 0; i < PLAYER_MAX; i++) {
+        if (hydras[i].pos == pos)
+            head = i;
+        round_human[i] = true;
+    }
+    int at = 0, before = 0;
+    for (unsigned i = 0; i < sizeof melody / sizeof *melody; at += melody[i++].steps) {
+        unsigned j = i + 1;
+        if (!melody[i].seen || at / 2 < LEAD_IN + CALM + RUSH || at / 2 < before)
+            continue;
+        while (j < sizeof melody / sizeof *melody && !melody[j].seen)
+            j++;
+        int next = at;
+        for (unsigned k = i; k < j; k++)
+            next += melody[k].steps;
+        if (j == sizeof melody / sizeof *melody || next != at + 2)
+            continue;
+        const int beat = at / 2, bite = beat + PLAYER_MAX - 1 - pos, rows[2] = {score_row(melody[i].pitch), score_row(melody[j].pitch)};
+        const int away = rows[0] != 0 && rows[1] != 0 ? 0 : rows[0] != 1 && rows[1] != 1 ? 1 : 2, score = scores_get((uint8_t)head);
+        before = beat + 4;
+        int done = 0;
+        while (ticks < (int)((uint64_t)starts[bite + 2] * ROUND_TICKS / SCORE_RATE) + 12) {
+            device_run(us);
+            device_fill(0);
+            if (done < 2 && heard() >= (int32_t)starts[bite + done] + off[done] * SCORE_RATE / ROUND_TICKS) {
+                round_press(head);
+                done++;
+            }
+            for (int n = round_clock(&device.tune); n > 0; n--) {
+                for (note_t *q = notes_get_first(); q; q = q->next) {
+                    q->player = PLAYER_MAX;
+                    q->type = NOTES_TYPE_STANDARD;
+                    q->state = q->beat == beat ? rows[0] : q->beat == beat + 1 ? rows[1] : away;
+                }
+                round_hold(head, rows[scores_get((uint8_t)head) > score]);
+                round_step();
+            }
+        }
+        *tried += 2;
+        *eaten += scores_get((uint8_t)head) - score;
+    }
+}
+
 static void check_presses(int r)
 {
     static const struct { const char *name; unsigned us; } rates[3] = {{"50", 20000}, {"59.94", 16683}, {"60", 16667}};
@@ -341,6 +392,14 @@ static void check_presses(int r)
         }
     printf("presses at %s: all bite from %d to %d steps when calm, from %d to %d when fast\n", rates[r].name, first[0], last[0],
            first[1], last[1]);
+    int eaten = 0, tried = 0;
+    for (int pos = 0; pos < PLAYER_MAX; pos++)
+        for (int k = 0; k < 9; k++) {
+            const int off[2] = {k / 3 * 6 - 6, k % 3 * 6 - 6};
+            press_pairs(pos, off, rates[r].us, &eaten, &tried);
+        }
+    printf("notes on neighbouring fast beats at %s, presses 6 steps early, on the beat or 6 late: %d of %d bites\n", rates[r].name, eaten, tried);
+    CHECK(eaten == tried && tried > 0, "a head that eats loses the next press");
 }
 
 /* ---- the pause, the end */
@@ -367,6 +426,28 @@ static void check_pause(void)
     CHECK(hydras[3].animation == HYDRA_ANIMATION_NONE, "a press before the start bites in the round");
 }
 
+/* Every result with scores from -2 to 2: who has the most wins, all of them when they are equal. */
+static void check_winners(void)
+{
+    int shared = 0;
+    for (int k = 0; k < 625; k++) {
+        int best = -2, heads = 0;
+        for (int i = 0, rest = k; i < PLAYER_MAX; i++, rest /= 5) {
+            scores[i] = (int16_t)(rest % 5 - 2);
+            best = scores[i] > best ? scores[i] : best;
+        }
+        scores_get_winner();
+        for (int i = 0; i < PLAYER_MAX; i++) {
+            heads += scores[i] == best;
+            CHECK(score_is_winner((PlyNum)i) == (scores[i] == best), "with %d %d %d %d head %d %s", scores[0], scores[1], scores[2], scores[3], i,
+                  scores[i] == best ? "does not win" : "wins");
+        }
+        shared += heads > 1;
+    }
+    scores_reset();
+    printf("winners: 625 results, %d of them shared\n", shared);
+}
+
 /* Everybody bites all the time, or the computer plays. */
 static void check_end(void)
 {
@@ -390,11 +471,12 @@ static void check_end(void)
     }
 }
 
-/* ---- how strong the computer players are, against models of people */
+/* ---- how strong the computer players are, against models of people, and against one who presses all the time, in any row */
 
 typedef struct { int first, last; } Place;
 static uint64_t hash;
 
+/* person NULL: the one who presses all the time. */
 static Place play_rounds(int level, const Skill *person, int rounds, uint32_t seed)
 {
     Place p = {0};
@@ -404,8 +486,11 @@ static Place play_rounds(int level, const Skill *person, int rounds, uint32_t se
             round_human[i] = i == 0;
         round_start(seed * 1000003u + (uint32_t)q * 7919u);
         do {
-            port_input_t in;
-            bot_think(0, person, &in);
+            port_input_t in = {.row = held[0], .bite = true};
+            if (person)
+                bot_think(0, person, &in);
+            else if (ticks % 25 == 0)       /* a fast beat */
+                in.row = rand() % STATE_COUNT;
             round_hold(0, in.row);
             if (in.bite)
                 round_press(0);
@@ -425,13 +510,13 @@ static Place play_rounds(int level, const Skill *person, int rounds, uint32_t se
 
 static void strength(int level, int rounds, uint32_t seed)
 {
-    static const struct { const char *name; Skill skill; } people[3] = {
-        {"clumsy", {45, 22, 15, 45, 15}}, {"average", {65, 16, 45, 25, 6}}, {"good", {93, 8, 90, 5, 0}}};
+    static const struct { const char *name; Skill skill; } people[4] = {
+        {"clumsy", {45, 22, 15, 45, 15}}, {"average", {65, 16, 45, 25, 6}}, {"good", {93, 8, 90, 5, 0}}, {"pressing", {0}}};
     static const char *const levels[3] = {"EASY", "NORMAL", "HARD"};
     hash = UINT64_C(14695981039346656037);
     printf("%s, %d rounds each, seed %u:", levels[level], rounds, (unsigned)seed);
-    for (int k = 0; k < 3; k++) {
-        const Place p = play_rounds(level, &people[k].skill, rounds, seed);
+    for (int k = 0; k < 4; k++) {
+        const Place p = play_rounds(level, k < 3 ? &people[k].skill : NULL, rounds, seed);
         printf(" %s first %d %%, last %d %%;", people[k].name, p.first * 100 / rounds, p.last * 100 / rounds);
     }
     printf(" scores %016llx\n", (unsigned long long)hash);
@@ -447,6 +532,7 @@ static void part(int k)
         check_beats();
         check_clock();
         check_pause();
+        check_winners();
     } else if (k < 4) {
         check_presses(k - 1);
     } else if (k == 4) {

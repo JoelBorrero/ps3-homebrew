@@ -4,8 +4,9 @@
  *   ROMFS=<folder> RUN=<easy, normal, hard or four> ./count
  * - easy, normal, hard: one player on that level, who bites all the time. four: four of them on HARD.
  * All play from the title through a whole round, with a pause in it, to the result, and begin a second round. It prints one line. It fails
- * when the first round does not end with the tune (with up to 240 steps for a last swap), when the second one does not begin, when a
- * picture after the first is over 12.5 ms, or when the mean in play is over 7.0 ms.
+ * when the first round does not end with the tune (with up to 240 steps for a last swap), when easy's result is not the picture that
+ * RESULT_PICTURE stands for (SHOT=<file> writes it, 320x240, as PPM), when the second round does not begin, when a picture after the
+ * first is over 12.5 ms, or when the mean in play is over 7.0 ms.
  * RUN=stop shows only 5 pictures, for the files that are missing or wrong. */
 #define RT_NX_HOST_HOOKS
 #define RT_NX_HOST_FRAMEBUFFER
@@ -37,6 +38,11 @@ static uint32_t tune(void)
     n += beat_samples(b);
   return (uint32_t)((uint64_t)n * 60 / SCORE_RATE);
 }
+
+/* The hash of the whole picture of RUN=easy's result, when the names, points and buttons are there: the order, the names, the star, and who
+ * grins. Another tune or other rules change it: look at the picture, then take the number that the run prints. */
+#define RESULT_PICTURE UINT64_C(0x7dbf8166c97a1290)
+#define RESULT_SEEN 200u        /* pictures after the result began */
 
 static uint32_t frames, result_at, again_at, last;
 static const char *run;
@@ -119,11 +125,11 @@ static double total(double *turned)
   return ppu * 4 / 3.2e6;
 }
 
-static uint64_t look(const rt_sdl_picture *p)
+static uint64_t look(const rt_sdl_picture *p, uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1)
 {
   uint64_t h = UINT64_C(14695981039346656037);
-  for (uint32_t y = 30; y < 46; y++)
-    for (uint32_t x = 210 * 4; x < 310 * 4; x++)
+  for (uint32_t y = y0; y < y1; y++)
+    for (uint32_t x = x0 * 4; x < x1 * 4; x++)
       h = (h ^ p->pixels[y * p->stride + x]) * UINT64_C(1099511628211);
   return h;
 }
@@ -139,6 +145,7 @@ void rt_sdl_host_picture(const rt_sdl_picture *p)
 {
   static double was, was_turned, sum, most, most_play, most_turned, turned;
   static uint32_t most_at, count;
+  static uint64_t result;
   double t;
   const double now = total(&t), ms = now - was, ms_turned = t - was_turned;
   was = now, was_turned = t;
@@ -157,9 +164,20 @@ void rt_sdl_host_picture(const rt_sdl_picture *p)
     if (ms_turned > most_turned)
       most_turned = ms_turned;
   }
-  const uint64_t l = look(p);
+  const uint64_t l = look(p, 210, 30, 310, 46);
   if (l == RESULT_LOOK && !result_at)
     result_at = frames;
+  if (result_at && frames == result_at + RESULT_SEEN) {
+    result = look(p, 0, 0, p->width, p->height);
+    if (getenv("SHOT")) { /* <file>: the picture, to look at */
+      FILE *f = fopen(getenv("SHOT"), "wb");
+      fprintf(f, "P6 %u %u 255\n", (unsigned)p->width, (unsigned)p->height);
+      for (uint32_t y = 0; y < p->height; y++)
+        for (uint32_t x = 0; x < p->width; x++)
+          fwrite(p->pixels + y * p->stride + 4 * x, 1, 3, f);
+      fclose(f);
+    }
+  }
   if (l == RESULT_LOOK)
     last = frames;
   else if (result_at && !again_at)
@@ -168,12 +186,15 @@ void rt_sdl_host_picture(const rt_sdl_picture *p)
   const int done = again_at && frames == again_at + SECOND;
   if (!done && frames < due + 1500)
     return;
-  printf("result %d pictures after the tune's end, again after %u; mean in play %.1f ms, slowest %.1f ms (picture %u), in play %.1f ms; turning: mean %.2f, most %.2f ms\n  ",
-         (int)result_at - (int)due, (unsigned)(again_at - result_at), sum / count, most, (unsigned)most_at, most_play, turned / count, most_turned);
+  printf("result %d pictures after the tune's end, again after %u; mean in play %.1f ms, slowest %.1f ms (picture %u), in play %.1f ms; turning: mean %.2f, most %.2f ms; the result's picture %016llx\n  ",
+         (int)result_at - (int)due, (unsigned)(again_at - result_at), sum / count, most, (unsigned)most_at, most_play, turned / count, most_turned,
+         (unsigned long long)result);
   if (!result_at || result_at < due - 10 || result_at > due + 250)
     finish(0, "the round does not end with the tune");
   if (!done || last > again_at)
     finish(0, "no second round");
+  if (!strcmp(run, "easy") && result != RESULT_PICTURE)
+    finish(0, "the result's picture is another one");
   finish(most <= SLOWEST && sum / count <= MEAN, "the time of a picture");
 }
 

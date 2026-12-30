@@ -18,7 +18,7 @@ and sounds. No complete run was made; it comes after the code review, with `main
 - [x] The rules give the committed results on x86-64, big-endian PowerPC and the Mac. Decision 9's targets hold on six seeds (table below).
 - [x] Every note is at each head's lips on its beat, at most 1 step off (300 passes).
 - [x] A press up to 6 steps before or after the heard beat is a bite, in both speeds, all four places and at 50, 59.94 and 60. The real window:
-  23 before to 11 after when fast, 23 before to 15 after when calm.
+  23 before to 11 after when fast, 23 before to 15 after when calm, for a head at rest. Two notes on neighbouring beats: "Round 1 fixes".
 - [x] Sound minus picture: -1 to 1 steps at 50, -2 to 0 at 59.94 and 60, the same after a pause. After a stop of 250 ms up to 13, and back to at most 1
   within 60 pictures. A dead device: 578 steps in 600 pictures, never more than 1 in one. When it comes back: 59 steps in 60 pictures.
 - [x] Speed: slowest 10.0 ms (limit 12.5), mean in play 6.9 ms (limit 7.0). See below.
@@ -45,6 +45,7 @@ These expected lines depend on the tune:
 | `ports/hydra/romfs.sha256` | `audio/round.wav`, `audio/menu.wav` (written by the command) |
 | `tests/host/hydra_rules.expected` | `tune`, `beats`, `presses`, `end`, and the three levels |
 | `tests/switch-host/xlat_hydra.expected`, `tests/switch-ps3-emulator/hydra_frames.expected` (equal) | `audio`, and the pictures from 360 to 818 |
+| `count/count.c` | `RESULT_PICTURE` |
 
 With other notes the short script may no longer hit any, so look at its pictures. The strength table must be checked again (`ticket_after` does).
 
@@ -58,9 +59,10 @@ First place, ties included, in percent: the least and the most of six seeds, 300
 
 | Modelled player | EASY | NORMAL | HARD |
 |---|---|---|---|
-| Clumsy | 64 to 66 (target 55 to 75) | 19 to 26 (15 to 30) | 0 |
-| Average | 94 to 96 | 62 to 65 (50 to 70) | 3 to 7 |
-| Good | 99 to 100 | 93 to 96 | 32 to 42 (under 50) |
+| Clumsy | 59 to 69 (target 55 to 75) | 17 to 24 (15 to 30) | 0 |
+| Average | 93 to 96 | 57 to 64 (50 to 70) | 3 to 7 |
+| Good | 100 | 94 to 97 | 32 to 39 (under 50) |
+| Presses all the time, in any row | 56 to 65 | 22 to 31 | 0 to 1 |
 
 ## Speed (estimate, 040's method at its high end)
 Milliseconds. All PASS.
@@ -68,9 +70,9 @@ Milliseconds. All PASS.
 | Whole round | Mean in play | Slowest in play | Slowest | Turning: mean, most |
 |---|---|---|---|---|
 | One player, EASY | 6.7 | 7.7 | 9.9 | 0.41, 1.09 |
-| One player, NORMAL | 6.9 | 8.6 | 10.0 | 0.49, 1.61 |
-| One player, HARD | 6.7 | 8.5 | 10.0 | 0.44, 1.68 |
-| Four players, HARD | 6.8 | 8.3 | 9.9 | 0.46, 1.53 |
+| One player, NORMAL | 6.9 | 8.3 | 10.0 | 0.52, 1.54 |
+| One player, HARD | 6.7 | 8.6 | 10.0 | 0.43, 1.82 |
+| Four players, HARD | 6.9 | 8.5 | 10.0 | 0.49, 1.67 |
 
 The slowest pictures are the first ones of a round, with the closed curtain. Each pixel that `SDL_RenderCopyEx` turns back counts 100 PPU instructions, a guess on the high
 side. Loading is 99 ms of work, without reading the files.
@@ -110,19 +112,69 @@ Single tests, in the lanes container. No complete run and no whole lane.
   1 passed, 0 failed, 272 s with the build
 - the same lane, `sdlcolours_frames`, because the shared `Makefile` and `main.c` changed: 1 passed, 0 failed, 79 s
 - `checks.sh`, by hand and not through `tools/checks.sh`: `ticket_before` (6 s) and `ticket_after` (418 s on 2 processors, partly beside that run) found nothing wrong.
-  `ticket_after` has the rules on a big-endian CPU, the strength with five seeds, four whole rounds, five stop cases, `make -j3 pkg`, and a package whose files are
+  `ticket_after` has the rules on a big-endian CPU, the strength with five seeds, four whole rounds, five stop cases, `make -j3 pkg` (gone since round 1), and a package whose files are
   those of a second build. The package itself was built once before with `make -j2 pkg` (288 s, 7.5 MB).
 - The other tests of the three lanes were not run.
 
 ## Known gaps / doubts
 - **No real PS3 and no ear.** Whether the tune is pleasant, the bites feel on the beat and nothing crackles is the owner's to say. The delay of a TV is not in the clock.
-- When all four heads bite and swap in the same moment the sound reaches full scale: 158 of 1.9 million samples clipped in a game where four scripted
-  pads press all the time, all within 0.4 s. Nobody should hear it.
+- The sound can reach full scale when several heads bite and swap in one moment: 4 of 1.9 million samples clipped in a game where four scripted pads
+  press all the time (158 before round 1's fixes). Nobody should hear it.
 - `hydra_frames` in RPCS3 plays the first process only. The second start with the saved file is tested on x86-64.
 - The strength is against models of people.
 - Colour is the only mark of whose note it is (m7): `docs/hydra.md` says so, and the next ticket has it.
 - `checks.sh` leaves `PS3_TESTS` empty, as the plan has no `ps3-emulator` lane.
 - The private word list was not at hand here.
+
+## Round 1 fixes
+The fix plan of `04-triage.md`, and nothing else. `bot_levels` and all limits are as they were. The tables above have the new numbers.
+
+1. **Chewing.** One condition in `hydra.patch` (`hydra_move`): once a note is eaten and counted, a press ends the chewing and starts the next bite. A miss, a stun, a swap
+   note and the own sour note last as long as before. The head also keeps its row until that press, as before.
+2. **Who wins:** the rules test sets all 625 results with scores from -2 to 2, 225 of them shared. The count program compares EASY's whole result picture (board, heads and signs), not the
+   board alone, so that the winner's grin is in it.
+3. The rules test's notes are 96 pixels wide.
+4. `ticket_after` builds no second package. It runs the x86-64 rules with the address and undefined-behaviour sanitizers too; the container's GCC has them.
+5. HOW TO PLAY: "CROSS: BITE AT LIPS, ON THE BEAT". "AT THE LIPS" came too near the board's frame.
+6. `docs/hydra.md`, the plan and this report say so. The stick is in the table as it works.
+
+**Before and after**, both with the new test, so also with the wide notes:
+
+| | Before | After |
+|---|---|---|
+| Two notes on neighbouring fast beats, each press 6 early, on the beat or 6 late, four places | 468 of 936 bites | 936 of 936, at 50, 59.94 and 60 |
+| Presses all the time, in any row, first place (6,000 rounds a level) | EASY 61.0, NORMAL 24.0, HARD 0 % | 60.0, 24.3, 0 % |
+| The same, but always in the row of its next note (2,000 rounds) | 99, 98, 58 % | 100, 98, 57 % |
+| Clumsy, first place (6,000 rounds) | EASY 64.3, NORMAL 20.0 % | 64.7, 20.0 % |
+| Average on NORMAL; good on HARD | 62.7; 34.3 % | 62.0; 34.7 % |
+
+So pressing all the time pays no more than before. Who does it and is always in the right row did well before too: the row is what counts.
+
+**Expected files**
+| File | What changed, and why |
+|---|---|
+| `tests/host/hydra_rules.expected` | new: `winners`, three lines on neighbouring beats, the player who presses all the time. The three levels have other rounds: wide notes, and the chewing. All other lines are the same |
+| `tests/switch-host/xlat_hydra.expected`, `tests/switch-ps3-emulator/hydra_frames.expected` | pictures 85 and 120: the new line in HOW TO PLAY. The other 23, and the sound, are the same: nobody presses in a chewing there |
+
+I looked at the 25 pictures, the four results and a round with four people. New in `deliver/`: `script.png`, `results.png`, `four-players-1.png`, `four-players-2.png` and
+`whole-game-with-sounds.wav`. The tunes and sounds did not change.
+
+**Planted faults**, each taken out again:
+
+| Fault | What caught it |
+|---|---|
+| the last one wins | `hydra_rules`: "with -1 -2 -2 -2 head 0 does not win"; the counted round on EASY: "the result's picture is another one" |
+| equal scores give one winner | `hydra_rules`: "with -2 -2 -2 -2 head 1 does not win" |
+| the chewing cannot be ended | `hydra_rules`: "a head that eats loses the next press", at all three rates |
+| a freed note used again | the sanitizers in `ticket_after`: heap-use-after-free. The plain build prints the committed lines, as the review says |
+| a grin for all (one more) | the counted round on EASY: "the result's picture is another one" |
+
+**Runs**, single tests, 3 processors:
+- `hydra_rules`: 1 passed, 0 failed. `xlat_hydra`: 1 passed, 0 failed, 62 s beside the package's build.
+- `hydra_frames` with `PS3_TIMEOUT=300`: 1 passed, 0 failed, 175 s with the build.
+- `ticket_before` (4 s) and `ticket_after` by hand: nothing wrong. `ticket_after` took 132 s with 3 processors; before it took 418 s with 2, about 290 s of that for the second package.
+  The package for it was built with `make -j2 pkg`, 165 s.
+- No complete run.
 
 ## Owner's checklist and results
 In RPCS3 with the keyboard, then on the PS3.

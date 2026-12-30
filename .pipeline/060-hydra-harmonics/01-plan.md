@@ -42,7 +42,7 @@ plays, rules, a round, the result and again, with computer players, sounds and o
    - `score.h` holds the melody and the chords. The host tool `synth.c` makes the WAV files from it, and the game reads the same table for its notes. So they cannot differ.
    - 136 beats, 69.2 s: 8 to start, 48 calm at 96 a minute, 8 that speed up, 64 fast at 144, 8 to end. 75 notes: 24 calm, 51 fast (M).
    - A note moves 48 pixels in a beat, the distance of two heads. So **each head's bite falls on a beat**: 1.28 and 1.92 pixels a step of 1/60 s; upstream has 1.25 and 2.
-   - The beat falls when the note reaches the lips, not the middle of the mouth (M1): `NOTE_FRONT_X` is 202. A press then counts from 21 steps before the beat to 11 after it when the tune is fast.
+   - The beat falls when the note reaches the lips, not the middle of the mouth (M1): `NOTE_FRONT_X` is 202. A press of a head at rest then counts from 21 steps before the beat to 11 after it when the tune is fast.
    - The row follows the melody's height. Colour and kind stay upstream's random rules.
    - The samples are made with whole numbers only. GCC on x86-64 and clang on the Mac made equal bytes (M, SHA-1 of the round `9696252e...`).
    - 9 sounds are made the same way. All sounds and tunes are 5.5 MB as plain WAV; no packing is needed.
@@ -100,7 +100,7 @@ plays, rules, a round, the result and again, with computer players, sounds and o
    | PAUSE | START goes on; Square: music; SELECT: menu |
    | HATS OFF TO, the four places | Cross or START: again; Circle: who plays |
 
-   - HOW TO PLAY says (M3, m4, m5): "HOLD UP OR DOWN: ROW", "YOUR SOUR: -1", the swap's point, and by level "BITING ANOTHER COLOUR: OUCH!" (EASY) or
+   - HOW TO PLAY says (M3, m4, m5): "HOLD UP OR DOWN: ROW", "CROSS: BITE AT LIPS, ON THE BEAT", "YOUR SOUR: -1", the swap's point, and by level "BITING ANOTHER COLOUR: OUCH!" (EASY) or
      "ANOTHER COLOUR IN YOUR ROW: OUCH!". It shows the colour of the player who opened it (m6).
    - A Cross that is pressed in a pause does not bite after it (m3).
    - One pad is enough, so the keyboard in RPCS3 plays the whole game. The other heads are the computer's.
@@ -142,7 +142,8 @@ plays, rules, a round, the result and again, with computer players, sounds and o
 - [ ] A whole translated round goes from the title to the result and to a second round, and ends at the tune's end, with one player who bites all the time.
 - [ ] The rules give the committed results on x86-64 and on big-endian PowerPC. Decision 9's targets hold on five seeds.
 - [ ] Every note reaches the front head's lips on its beat, within one step.
-- [ ] A press up to 6 steps before or after the heard beat is a bite, in both speeds and all four places.
+- [ ] A press up to 6 steps before or after the heard beat is a bite, in both speeds and all four places. In the fast part also for two notes on neighbouring
+      beats: once a note is eaten and counted, a new press ends the chewing (code review, `04-triage.md`).
 - [ ] With simulated 50, 59.94 and 60 pictures a second the sound stays within 3 steps of the picture, also after a pause. A stop of 250 ms is made up for. A dead device does not
       stop the round, and one that comes back makes no jump.
 - [ ] The speed check passes: slowest 12.5 ms, mean in play 7.0 ms.

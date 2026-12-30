@@ -23,7 +23,8 @@ on the beat. A round is one tune of 69 seconds. Who has the most points at its e
 
 | PS3 | In play | In menus |
 |---|---|---|
-| D-pad or left stick | up, down: the row, while it is held | left, right: the computer's level |
+| D-pad | up, down: the row, while it is held | left, right: the computer's level |
+| Left stick | up, down: the row, while it is held | - |
 | Cross | bite | join, go on |
 | START | pause | play, go on |
 | Square | in a pause: MUSIC | MUSIC |
@@ -31,6 +32,8 @@ on the beat. A round is one tune of 69 seconds. Who has the most points at its e
 | Circle | - | back |
 | SELECT | in a pause: the menu | on the title: leaves the game |
 
+- **Biting again.** Once a note is eaten and counted, the next press ends the chewing and bites again. After a miss, a swap note or your sour
+  one the head first finishes, and a stunned head waits a second.
 - The front head gets the first chance at white notes, so places matter.
 - **Who plays.** A controller joins with Cross or START, also in a round, and takes the head with its light's number.
 - **A controller that is pulled out** pauses a round, and the pause names the player. The computer plays that head until the controller is
@@ -46,6 +49,8 @@ on the beat. A round is one tune of 69 seconds. Who has the most points at its e
   stay random. `ports/hydra/score.h` holds the tune once, for the sound and for the notes, so they always agree.
 - **A round ends with the tune.** Upstream waits until every head rests. Here nobody bites in the last three beats, and the result comes
   at the tune's end, or when the last swap is over, at most 4 seconds later.
+- **A press ends the chewing.** Upstream's head chews to the end, 42 steps with the bite. That is longer than a fast beat, so the second of two
+  notes on neighbouring beats was always lost.
 - EASY's softer rule, and other computer players (`bot.c`).
 - Another tune, sounds, letters, title, menus and result. [UPSTREAM.md](../third_party/hydra/UPSTREAM.md) says why.
 - `hydra.patch` also mends three faults: notes and hills used after they were freed, and a hill that was not set up in full.
@@ -60,7 +65,9 @@ sound device has taken, less the 85 ms that it still holds, and makes 0, 1, 2 or
 - A note moves 48 pixels in a beat, the distance of two heads. So it is at each head's lips on a beat.
 - At 50, 59.94 and 60 pictures a second sound and picture are at most 2 steps apart. After a stop of 250 ms they are together again within a
   second.
-- A press counts from 23 steps (0.38 s) before the heard beat to 11 after it when the tune is fast, and to 15 or more when it is calm.
+- A press counts from 23 steps (0.38 s) before the heard beat to 11 after it when the tune is fast, and to 15 or more when it is calm. That is
+  for a head at rest. When a head has a note on each of two neighbouring fast beats, 25 steps apart, a press up to 6 steps before or after
+  each beat bites both.
 - A pause stops both. MUSIC OFF makes the tune silent, but it still counts.
 - A sound device that takes nothing for 30 pictures no longer counts: then each picture is one step. When it takes samples again, the tune
   goes to the round's place.
@@ -73,9 +80,10 @@ numbers. Against models of people, 300 rounds with each of six seeds, first plac
 
 | Modelled player | EASY | NORMAL | HARD |
 |---|---|---|---|
-| Clumsy: tries 45 % of the notes, up to 22 pixels off | 64 to 66 % | 19 to 26 % | 0 % |
-| Average: 65 %, up to 16 off | 94 to 96 % | 62 to 65 % | 3 to 7 % |
-| Good: 93 %, up to 8 off | 99 to 100 % | 93 to 96 % | 32 to 42 % |
+| Clumsy: tries 45 % of the notes, up to 22 pixels off | 59 to 69 % | 17 to 24 % | 0 % |
+| Average: 65 %, up to 16 off | 93 to 96 % | 57 to 64 % | 3 to 7 % |
+| Good: 93 %, up to 8 off | 100 % | 94 to 97 % | 32 to 39 % |
+| Presses all the time, in any row | 56 to 65 % | 22 to 31 % | 0 to 1 % |
 
 These players are models, not people.
 
@@ -101,15 +109,15 @@ As Starfall ([starfall.md](starfall.md), "Build"), with `hydra` for `starfall`. 
 ## Checks
 
 - `tests/host/hydra_rules` plays the rules without pictures: every note at the lips on its beat, the clock against a simulated sound device
-  (50, 59.94 and 60 pictures a second, a pause, a stop, a dead device), when a press is a bite, the pause, the end, and rounds against the
-  computer. The ticket's checks also run it on a big-endian CPU under QEMU, and the table above with five seeds.
+  (50, 59.94 and 60 pictures a second, a pause, a stop, a dead device), when a press is a bite, the pause, the end, who wins, and rounds against the
+  computer. The ticket's checks also run it on a big-endian CPU under QEMU and with the address and undefined-behaviour sanitizers, and the table above with five seeds.
 - `tests/switch-host/xlat_hydra` (x86-64) and `tests/switch-ps3-emulator/hydra_frames` (RPCS3) play the same scripted game of 900
   pictures, `xlat_hydra/script.h`: three controllers, HOW TO PLAY on two levels, the curtain, notes eaten, a swap, pauses, MUSIC OFF, a
   controller pulled out and back, and the way back to the title. They print the hashes of 25 pictures and of the sound, and their expected
   files are the same.
 - `xlat_hydra` also starts the game a second time with the first one's saved files: it must be silent, and MUSIC ON must delete the file.
 - The ticket's checks play four whole rounds to the result and into a second round (`count/count.c` in the ticket's folder), one with
-  four players who bite all the time.
+  four players who bite all the time. One result must be the picture that `count.c` knows.
 
 Two builds make the same files, or `generate.sh` stops: it compares them with `ports/hydra/romfs.sha256`.
 
@@ -122,13 +130,12 @@ about 1 ms. A picture has 16.7 ms.
 | A whole round | Mean in play | Slowest in play | Slowest: the closed curtain |
 |---|---|---|---|
 | One player, EASY | 6.7 ms | 7.7 ms | 9.9 ms |
-| One player, NORMAL | 6.9 ms | 8.6 ms | 10.0 ms |
-| One player, HARD | 6.7 ms | 8.5 ms | 10.0 ms |
-| Four players | 6.8 ms | 8.3 ms | 9.9 ms |
+| One player, NORMAL | 6.9 ms | 8.3 ms | 10.0 ms |
+| One player, HARD | 6.7 ms | 8.6 ms | 10.0 ms |
+| Four players | 6.9 ms | 8.5 ms | 10.0 ms |
 
 - The curtain is drawn over the whole scene, so the first pictures of a round are the slowest.
-
-- Turning the notes and the flowers (`SDL_RenderCopyEx`) is 0.4 to 0.5 ms, at most 1.7 ms, of it. Each pixel that is turned back is counted with 100 instructions,
+- Turning the notes and the flowers (`SDL_RenderCopyEx`) is 0.4 to 0.5 ms, at most 1.8 ms, of it. Each pixel that is turned back is counted with 100 instructions,
   which is a guess on the high side.
 - The boards with the texts are drawn once, at the start, and copied. Loading takes about 0.1 s of work, and reading the files comes on top.
 - The ticket's checks stop at 12.5 ms for the slowest picture and at 7.0 ms for the mean in play.
