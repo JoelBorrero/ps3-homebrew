@@ -1,9 +1,10 @@
 /* hydra_rules (ticket 060): Hydra Harmonics' rules, built for the host without pictures and sound: upstream's files with the port's
- * patch, and the port's round.c, bot.c and score.h, as the game has them. generate.sh puts them on the include path. It checks the
- * tune's notes, the clock against a simulated sound device, when a press is a bite, the pause, the round's end, and how strong the
- * computer players are. The results must be the same on every machine: the ticket's checks also run it on a big-endian CPU.
+ * patch, and the port's round.c, bot.c, match.c and score.h, as the game has them. generate.sh puts them on the include path. It checks the
+ * tune's notes, the clock against a simulated sound device, when a press is a bite, the pause, the round's end, how strong the
+ * computer players are, and the points of a match (061). The results must be the same on every machine: the ticket's checks also
+ * run it on a big-endian CPU.
  *   hydra_rules                        what the lane runs
- *   hydra_rules part <0 to 7>          one eighth of it: all of them, one after the other, print the same lines without the last one
+ *   hydra_rules part <0 to 8>          one ninth of it: all of them, one after the other, print the same lines without the last one
  *   hydra_rules strength <n> <seed>    only the table, with n rounds a cell */
 #include "SDL.h"
 #include "libdragon.h"
@@ -22,6 +23,7 @@
 #pragma GCC diagnostic pop
 
 #include "bot.c"
+#include "match.c"
 #include "round.c"
 
 static int bad;
@@ -448,6 +450,51 @@ static void check_winners(void)
     printf("winners: 625 results, %d of them shared\n", shared);
 }
 
+/* ---- a match: the points of all rounds, the last one's twice */
+
+static void check_match(void)
+{
+    static const int rounds[MATCH_LONGEST][PLAYER_MAX] = {{4, -1, 7, 0}, {3, 0, -2, 5}, {-3, 6, 1, 2}, {8, 2, 2, 2}, {1, 9, 0, -4}};
+    for (match_length = 1; match_length <= MATCH_LONGEST; match_length += 2) {
+        int sum[PLAYER_MAX] = {0};
+        match_start();
+        CHECK(match_round == 1 && !match_points[0] && !match_points[1] && !match_points[2] && !match_points[3], "a new match does not begin at 0");
+        for (match_round = 1; match_round <= match_length; match_round++) {
+            const int times = match_length > 1 && match_round == match_length ? 2 : 1;
+            CHECK(match_last() == (match_round == match_length) && match_factor() == times, "round %d of %d counts %d times", match_round,
+                  match_length, match_factor());
+            for (int i = 0; i < PLAYER_MAX; i++) {
+                scores[i] = (int16_t)rounds[match_round - 1][i];
+                sum[i] += scores[i] * times;
+            }
+            match_add();
+        }
+        printf("match of %d: points %d %d %d %d, won by", match_length, match_points[0], match_points[1], match_points[2], match_points[3]);
+        for (int i = 0; i < PLAYER_MAX; i++) {
+            CHECK(match_points[i] == sum[i], "head %d has %d points, not %d", i, match_points[i], sum[i]);
+            if (match_wins(i))
+                printf(" %d", i + 1);
+        }
+        printf("\n");
+    }
+    int shared = 0;
+    for (int k = 0; k < 625; k++) {
+        int best = -4, heads = 0;
+        for (int i = 0, rest = k; i < PLAYER_MAX; i++, rest /= 5) {
+            match_points[i] = rest % 5 - 4;
+            best = match_points[i] > best ? match_points[i] : best;
+        }
+        for (int i = 0; i < PLAYER_MAX; i++) {
+            heads += match_wins(i);
+            CHECK(match_wins(i) == (match_points[i] == best), "with %d %d %d %d points head %d", match_points[0], match_points[1], match_points[2],
+                  match_points[3], i);
+        }
+        shared += heads > 1;
+    }
+    scores_reset();
+    printf("winners of a match: 625 results, %d of them shared\n", shared);
+}
+
 /* Everybody bites all the time, or the computer plays. */
 static void check_end(void)
 {
@@ -537,8 +584,10 @@ static void part(int k)
         check_presses(k - 1);
     } else if (k == 4) {
         check_end();
-    } else {
+    } else if (k < 8) {
         strength(k - 5, 25, 1);
+    } else {
+        check_match();
     }
 }
 
@@ -556,7 +605,7 @@ int main(int argc, char **argv)
         part(atoi(argv[2]));
         return bad != 0;
     }
-    for (int k = 0; k < 8; k++)
+    for (int k = 0; k < 9; k++)
         part(k);
     printf("%s\n", bad ? "FAILED" : "all right");
     return bad != 0;

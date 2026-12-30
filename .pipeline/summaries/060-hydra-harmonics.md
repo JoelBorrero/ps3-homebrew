@@ -36,9 +36,9 @@ The owner wants translated games for two or more players and chose this one on 2
 
 ## Owner's checks and results
 Open at the close. Handed over 2026-12-30: Hydra Harmonics 01.01. RPCS3 with the keyboard first, then the PS3.
-1. Is the tune pleasant, also after five rounds? Does it remind you of a tune you know?
-2. Do the bites feel on the beat? If they are early or late, say which, on the PS3 and in RPCS3:
-3. Is the first round on EASY clear without help, and can you win it? Are NORMAL and HARD worth a try?
+1. Is the tune pleasant, also after five rounds? Does it remind you of a tune you know? 2026-12-30, 01.01: the tune stays.
+2. Do the bites feel on the beat? If they are early or late, say which, on the PS3 and in RPCS3: 2026-12-30, 01.01: the bites fall on the beat.
+3. Is the first round on EASY clear without help, and can you win it? Are NORMAL and HARD worth a try? 2026-12-30, 01.01: EASY is right.
 4. Can you read everything from the sofa, and find your own head after a swap?
 5. Is there a crackle or a gap in the sound: at the start of a round, in a pause, after the PS menu?
 6. PS3, two to four controllers: joining, also in a round; pull one out and put it back:

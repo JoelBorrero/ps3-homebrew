@@ -1,0 +1,129 @@
+---
+status: awaiting-owner
+round: 1
+---
+# Implementation report
+
+Hydra Harmonics has matches of 1, 3 or 5 rounds, a mark for each head, an icon, and the leftovers of 060. No complete run was made, as asked: it comes
+after the code review.
+
+## Done (map to acceptance criteria)
+- [x] `match.c`: `hydra_rules` adds up matches of 1, 3 and 5 rounds with fixed scores, also below 0, checks 625 results for shared wins, and that a new match begins at 0.
+- [x] Matches of 1, 3 and 5 rounds go from WHO PLAYS? to the last board, and a new one begins with 0 points (`hydra_match`: `one-round`, `three-rounds`, `boards`, `five-rounds`).
+      `three-rounds` plays its rounds with bites, and has a pause in the last beats of each.
+- [x] The points stay with the head when its controller goes and when somebody joins, in a round and on a board (`pulled-out`, `pulled-at-a-board`). WHO PLAYS? ends the match.
+- [x] A press before the buttons does nothing (`one-round`, `three-rounds`). Up and down stop at 1 and 5 (`menus`).
+- [x] 600 presses of Cross leave "THE MATCH" there, START begins a new one (`three-rounds`). One Circle or SELECT keeps the points, two end the match (`end-match`).
+- [x] Pulled out at a board: the next round begins with the pause that names the player (`pulled-at-a-board`). A fifth controller cannot take a named head; after START it can (`more-controllers`).
+- [x] Marks: 84 notes (4 heads, 7 kinds, 3 steps) have their head's cell of `marks.rgba` and are otherwise the same as without marks; the white ones are the same byte for byte (`marks`).
+- [x] `romfs.sha256`: only `note-0` to `note-3`, `floor-light` and `floor-bottom` changed, and `marks` is new. `ticket_before` checks that.
+- [x] All old lines of `hydra_rules.expected` stay; 4 are new. In the short script pictures 1, 18 and 885 stay. Before the marks, all 25 stayed with the wide floor.
+- [x] The short script gives the same on x86-64 and in RPCS3.
+- [x] The pause names one, two and four controllers. A fifth one gets a free head, or none when four play. The stick downwards picks the lower row. HOW TO PLAY on HARD is the right one (picture).
+- [x] The first sample after a cut is the one before it, and a stopped tune is silent after 30 ms (`cuts`, 40 places in the tune). The lines on the clock did not change.
+- [x] The speed check passes with the old limits, also over a translated match of 3 rounds. See below.
+- [x] The package's `ICON0.PNG` is the committed file (`cmp` on an unpacked package that `tools/package.sh --build` made; 4 min 6 s).
+
+### The speed (estimate, by 060's method)
+| | Mean in play | Slowest in play | Slowest | Before: mean, slowest |
+|---|---|---|---|---|
+| One player, EASY | 6.1 ms | 7.1 ms | 9.5 ms | 6.7, 9.9 ms |
+| One player, NORMAL | 6.3 ms | 7.7 ms | 9.6 ms | 6.9, 10.0 ms |
+| One player, HARD | 6.1 ms | 8.0 ms | 9.6 ms | 6.7, 10.0 ms |
+| Four players, HARD | 6.3 ms | 8.0 ms | 9.7 ms | 6.9, 10.0 ms |
+| Match of 3 rounds, two players, NORMAL | 6.3 ms | 7.8 ms | 9.7 ms | - |
+
+NORMAL with the old floor of 2 pixels and everything else new: 6.9 ms, slowest 10.2. So the wide floor saves 0.6 ms, the most that the plan expected, and m8 (the open curtain as a picture) was not needed.
+
+## Deviations from plan (and why)
+- **A controller gets the head back that it had** when it was pulled out, also when its number is another one (m9 says: the one with the head's number). Without it, controller 5 on head 2 would
+  come back to another head and lose its points. Four lines in `main.c`; case `more-controllers`.
+- **`main.c`'s loop is now two functions**, `open_game` and `show_picture`, and `main` calls them. So the test calls them from ordinary code, one picture after the other. The game's `main` itself (8 lines) is not run by `hydra_match`, but by the short script.
+- **"ROUND 2 OF 3" is not on the curtain during a pause**: it stuck out on both sides of the pause's board.
+- **"The strip is one picture too narrow" is not caught by the short script**, as the plan thought. The drawing repeats a strip that is too narrow, so the picture is right and only the speed suffers. `romfs.sha256` catches it.
+- **The small SDL2 is 324 lines** and its header 91, not about 150.
+- The end of the short script has a second SELECT, since a match needs two (also in the run with the kept files).
+- `count.c` knows the board by its lower edge, not by its title: titles differ now.
+- The icon stays: it costs one line in the Makefile.
+
+## Changed pictures and sounds
+I looked at every picture before I fixed its hash. The sheets are in the scratch folder's `deliver/`.
+- `xlat_hydra.expected` and `hydra_frames.expected` (equal): 22 of 25 pictures and the `audio` line.
+  - 50, 60, 860: WHO PLAYS? has the line for the rounds, and marks on its notes. 60 shows 1 ROUND.
+  - 85, 120: HOW TO PLAY has marks, "YOUR MARK, OR WHITE: 1", and pairs further apart.
+  - 130, 190: the round's name on the curtain, and the signs with marks. 360 to 585, 645, 675, 735 to 818: marks on notes, necks and signs.
+  - 606, 620, 705: the pause's new lines.
+  - `audio`: the smoothed cuts and two ticks for the rounds. The number of samples is the same.
+- `hydra_rules.expected`: 4 new lines. `hydra_match.expected` is new, with 39 pictures.
+- `count.c`: `EASY_PICTURE` and `MATCH_PICTURE` in place of `RESULT_PICTURE`.
+
+## Planted faults
+Each in a copy outside the repo. All were caught.
+
+| Fault | Caught by |
+|---|---|
+| The last round counts once; a single round counts double | `hydra_match`: `three-rounds`, `boards`, `five-rounds`; `one-round` |
+| Equal points give one winner | `hydra_match`: 3 pictures of winners |
+| Points are not cleared | `three-rounds`, `one-round`, `five-rounds`, `end-match` |
+| Points go with the controller (the match's; the round's) | `pulled-out`, `pulled-at-a-board` |
+| A press before the buttons counts | `one-round`, `three-rounds` |
+| The round before the last says X2 | picture `curtain-2` |
+| Cross takes "THE MATCH" away | `three-rounds` |
+| One press ends the match | `end-match` |
+| Pulled out at a board is forgotten | `pulled-at-a-board` |
+| A fifth controller takes the named head; a controller does not get its own head back | `more-controllers` |
+| Heart and clover change places in `marks.rgba` alone; in `draw_mark` alone | `marks`, `romfs.sha256`; nearly all pictures of `hydra_match` |
+| Two heads with each other's mark on the sour notes; a mark on the white note | `marks`, `romfs.sha256` |
+| A sign is not drawn again when somebody joins | pictures of `sign` and five others |
+| The strip is narrower than the picture | `romfs.sha256` only, see above |
+| `pad < PLAYER_MAX` taken out; the stick's lower limit gone | `more-controllers`; `rows` |
+| The second pulled controller is forgotten | `pulled-out` |
+| HARD with EASY's text | picture `rules-hard` |
+| The cut moves the tune's counter; is not smoothed; does not fade | `cuts` |
+| UP goes past 5; the winners' grin is the last round's | `menus`; `boards` |
+
+The second to last row first showed a gap: in `boards` the match's winner had also won the last round. I changed the points there, and then it was caught.
+
+## Lanes run
+In the lanes container with 3 processors, only the tests of changed files.
+- host: `bash tools/host-lane.sh tests/host/hydra_rules tests/host/hydra_match` - 2 passed, 0 failed. `hydra_match` runs in 1.2 s on the Mac.
+- switch-host: `HOST_TESTS_DIR=tests/switch-host bash tools/host-lane.sh tests/switch-host/xlat_hydra` - 1 passed, 0 failed (56 s, with a run of the host tests beside it).
+- switch-ps3-emulator: `PS3_TIMEOUT=300 PS3_TESTS_DIR=tests/switch-ps3-emulator bash tools/ps3-emulator-lane.sh tests/switch-ps3-emulator/hydra_frames` - 1 passed, 0 failed
+  (5 min 47 s with the build; the lane does not print the test's own time, which stayed below its limit of 300 s).
+- `checks.sh` by hand, not through `tools/checks.sh`: `ticket_before` (5 s) found nothing. `ticket_after` (3 min 25 s on 3 processors) found one thing: `hydra_match` did not build with the
+  sanitizers, because GCC warned about a buffer of 8 bytes in the test. The buffer is larger now, and I ran this part again with the same commands: it passes (8 s) and prints the expected lines.
+  `ticket_after` was not run again as a whole. Its other parts passed: the rules on big-endian and with the sanitizers, the strength, the made files, five counted runs, the stop cases, and the package with its icon.
+- The first host run of the finished `hydra_match` failed on six pictures. I had taken the hashes from a build on the Mac, where clang puts a*b+c into one step, which moves some pixels. With
+  `-ffp-contract=off`, as the game itself is built, the Mac gives the lane's values. I looked at the six pictures and took those values. The faults were planted again after that.
+
+## Known gaps / doubts
+- The other tests of the lanes were not run. No file they compile changed, but `apps/sdlrender/Makefile` has one more line, for `hydra` only.
+- I do not know how much of its 300 s the emulator test now takes. It took 186 to 272 s before.
+- A named head waits for its controller. If four people play, all four controllers are out, and only a controller with a number above 4 is there that had no head, nobody can go on until one of the four is back.
+- When two controllers are put back in the other order, the PS3 may give them each other's numbers. Then each takes the other's head. The names on the signs show it. The owner's check 4 looks at it.
+- `hydra_match` runs on a small SDL2 of its own. It checks the game, not the runtime.
+- Speed, clicks and the marks from the sofa were not tried on a PS3.
+
+## Owner's checklist and results
+In RPCS3 with the keyboard, then on the PS3. 060's checks on the tune and the beat stay open and can be done with this version.
+1. Play a match of 3 rounds with friends. Is it clear who leads, that the last round counts double, and who won? Is 3 the right preset?
+   Result:
+   Log or screenshot:
+2. Is the wait between two rounds too long or too short?
+   Result:
+   Log or screenshot:
+3. Do you see the marks from the sofa? Do they disturb somebody who does not need them? If you know somebody with a red-green weakness: can they find their notes?
+   Result:
+   Log or screenshot:
+4. Pull two controllers out at once: the pause names both. Put them back, once in the other order: whose head and points does each one get?
+   Result:
+   Log or screenshot:
+5. Is there a click when you pause, go on, or turn the music off?
+   Result:
+   Log or screenshot:
+6. The icon in the PS3's menu and in RPCS3's list.
+   Result:
+   Log or screenshot:
+7. Send the work-time lines from the log.
+   Result:
+   Log or screenshot:
