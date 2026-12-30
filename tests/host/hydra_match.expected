@@ -18,7 +18,7 @@ boards
   round-1 d61a982974227035
   curtain-2 10b6f259983713fe
   round-2 57893845b6c10bfc
-  after-2 ab1b2d85ff19d096
+  after-2 d80a5652682e8f78
   curtain-3 94a70e0e1bb30416
   round-3 d4bf0ac5a9851a32
   match 87addeb2a6762b2f
@@ -43,8 +43,8 @@ pulled-out
 pulled-at-a-board
   before 90121480ae4468a2
   next-round 232eb066d010bb56
-  nobody e3bc5307f7332f86
-  two-joined 812c46a29b907317
+  nobody d55cb1f01691b393
+  two-joined f2462c373961c530
 more-controllers
   named 096ccdda2d532f3f
   four 17d6966125f71b4b

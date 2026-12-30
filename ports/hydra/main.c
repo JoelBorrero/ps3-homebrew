@@ -778,6 +778,16 @@ static int join(int pad)
     return head;
 }
 
+/* When all four pads are out, START of another one frees their heads, as a player's START does, and takes one. */
+static int join_anyway(int pad)
+{
+    for (int i = 0; i < PLAYER_MAX; i++)
+        if (person(i))
+            return -1;
+    out = 0;
+    return join(pad);
+}
+
 static void press(int pad, int button)
 {
     const bool cross = button == SDL_CONTROLLER_BUTTON_A, start = button == SDL_CONTROLLER_BUTTON_START;
@@ -786,7 +796,7 @@ static void press(int pad, int button)
     const bool sure = ending || match_length == 1;
     ending = false;
     if (head < 0) {
-        if (!(cross || start) || join(pad) < 0)
+        if (!(cross || start) || (join(pad) < 0 && (!start || join_anyway(pad) < 0)))
             return;
         if (screen == TITLE)
             to_who();
@@ -904,7 +914,7 @@ static void step_result(void)
 {
     after++;
     for (int i = 0; i < PLAYER_MAX; i++) {
-        const bool wins = totals() && match_last() ? match_wins(i) : score_is_winner((PlyNum)i);
+        const bool wins = totals() ? match_wins(i) : score_is_winner((PlyNum)i);
         const hydraharmonics_animations_t a = after < NAMES_AT ? HYDRA_ANIMATION_STUN_LOOP
                                               : wins           ? HYDRA_ANIMATION_GRIN
                                                                : HYDRA_ANIMATION_LOSER;

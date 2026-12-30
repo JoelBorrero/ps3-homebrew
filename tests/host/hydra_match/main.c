@@ -283,6 +283,8 @@ static void boards_of_a_match(void)
     CHECK(points_are(13, 17, 14, -1));
     wait_for(310);
     look("after-2");
+    for (int i = 0; i < PLAYER_MAX; i++)        /* who leads in the match, not who won the round */
+        CHECK((hydras[i].animation == HYDRA_ANIMATION_GRIN) == (i == 1));
     CHECK(screen == RESULT);
     hit(1, START);
     CHECK(match_round == 3);
@@ -292,10 +294,18 @@ static void boards_of_a_match(void)
     wait_for(170);
     look("round-3");
     CHECK(points_are(23, 25, 18, -9) && hydras[0].animation == HYDRA_ANIMATION_GRIN);
+    wait_for(240);
+    const int voice = music.next;
+    run(1);                     /* the match's winner has the jingle too, and the menus' tune waits for it */
+    CHECK(music.next == (voice + 1) % VOICES && music.voices[voice].sound == S_WIN);
     wait_for(250);
     for (int i = 0; i < PLAYER_MAX; i++)
         CHECK(match_wins(i) == (i == 1) && (hydras[i].animation == HYDRA_ANIMATION_GRIN) == (i == 1));
     look("match");
+    wait_for(339);
+    CHECK(music.tune != T_MENU);
+    run(1);
+    CHECK(music.tune == T_MENU);
     wait_for(430);
     look("match-buttons");
     hit(0, CIRCLE);             /* it is over: one press */
@@ -320,6 +330,9 @@ static void five_rounds(void)
     look("two-winners");
     hit(2, START);
     CHECK(match_round == 1 && points_are(0, 0, 0, 0));
+    end_round(1, 2, 3, 4);
+    wait_for(250);
+    CHECK(!totals());           /* after the first round they would be the same */
 }
 
 static void who_wins(void)
@@ -425,6 +438,7 @@ static void pulled_out(void)
     CHECK(!out && !round_paused() && !person(0) && !person(1) && !person(2));
     end_round(1, 1, 1, 1);
     CHECK(points_are(2, 3, 4, 5));
+    CHECK(!person_won[0] && !person_won[1] && !person_won[2] && person_won[3]);
 }
 
 /* Pulled out at a board: the next round begins with the pause that names the player. */
@@ -463,6 +477,16 @@ static void pulled_at_a_board(void)
     CHECK(match_round == 3 && round_paused() && out == 1);
     hit(1, START);
     CHECK(!round_paused() && points_are(5, 6, 7, 8));
+
+    /* The menu forgets who was pulled out. */
+    end_round(0, 0, 0, 0);
+    wait_for(430);
+    pull(2);
+    CHECK(out == 4);
+    hit(1, CIRCLE);
+    CHECK(screen == WHO);
+    hit(1, START);
+    CHECK(screen == PLAY && !out && !round_paused());
 }
 
 /* Controllers with numbers above 4. */
@@ -478,6 +502,8 @@ static void more_controllers(void)
     }
     CHECK(player_pads[2] == 4 && player_pads[3] == 5 && !person(1) && head_of(6) < 0 && out == 2);
     look("named");              /* the head whose player is named waits for its own controller */
+    hit(6, START);              /* also when this one presses START: somebody plays */
+    CHECK(head_of(6) < 0 && out == 2 && round_paused());
     hit(0, START);
     CHECK(!round_paused() && !out);
     hit(6, CROSS);
@@ -487,11 +513,41 @@ static void more_controllers(void)
     plug(6);
     hit(6, CROSS);              /* the head it had */
     CHECK(player_pads[1] == 6 && !out);
+    pull(6);
+    plug(1);
+    hit(1, CROSS);              /* or the controller with the head's number */
+    CHECK(player_pads[1] == 1 && !out);
     hit(0, START);
     plug(7);
     hit(7, CROSS);
-    CHECK(head_of(7) < 0 && player_pads[0] == 0 && player_pads[1] == 6 && player_pads[2] == 4 && player_pads[3] == 5);
+    CHECK(head_of(7) < 0 && player_pads[0] == 0 && player_pads[1] == 1 && player_pads[2] == 4 && player_pads[3] == 5);
     look("four");
+
+    /* All four are out: another one's Cross does nothing, its START goes on with a head of theirs. */
+    static const int four[PLAYER_MAX] = {0, 1, 4, 5}, others[PLAYER_MAX] = {7, 1, 4, 5};
+    for (int i = 0; i < PLAYER_MAX; i++)
+        pull(four[i]);
+    CHECK(out == 15 && round_paused());
+    hit(7, CROSS);
+    CHECK(head_of(7) < 0 && out == 15);
+    hit(7, START);
+    CHECK(player_pads[0] == 7 && !out && !round_paused());
+    for (int i = 1; i < PLAYER_MAX; i++) {
+        plug(others[i]);
+        hit(others[i], CROSS);
+        CHECK(player_pads[i] == others[i]);
+    }
+    end_round(1, 2, 3, 4);      /* the same on a board */
+    for (int i = 0; i < PLAYER_MAX; i++)
+        pull(others[i]);
+    plug(6);
+    hit(6, CROSS);
+    CHECK(head_of(6) < 0 && out == 15);
+    hit(6, START);
+    CHECK(screen == RESULT && player_pads[0] == 6 && !out && points_are(1, 2, 3, 4));
+    wait_for(170);
+    hit(6, CROSS);
+    CHECK(match_round == 2 && !round_paused());
 }
 
 /* The cross and the stick choose the row. */
@@ -640,18 +696,27 @@ static void cuts(void)
     }
     printf("  the longest step that was smoothed: %d\n", most);
 
+    /* A cut starts from the tune alone: an effect goes on by itself. */
+    run(30);
+    test_dead_sound = true;
+    memset(music.voices, 0, sizeof music.voices);
+    audio_sfx_play(SFX_OW);
+    take(200);
+    CHECK(!music.tail && heard_at[199] != music.last && music.last == sounds[T_ROUND].samples[music.at - 1] * ROUND_VOLUME / 256);
+    test_dead_sound = false;
+
     /* A device that takes nothing for a while: the clock puts the tune where the picture is, and that is a cut too. */
     test_dead_sound = true;
     run(100);
     test_dead_sound = false;
-    bool jumped = false;
-    for (int i = 0; i < 10 && !jumped; i++) {
-        const uint32_t at = music.at;
-        test_dead_sound = i > 0;
-        run(1);
-        jumped = i > 0 && music.at != at;
-    }
-    CHECK(jumped && music.cut);
+    uint32_t at = music.at;
+    for (int i = 0; i < 10 && music.at == at; i++)
+        run(1);                 /* until it takes a block again */
+    CHECK(music.at == at + SAMPLES && !music.cut);
+    test_dead_sound = true;
+    at = music.at;
+    run(1);
+    CHECK(music.at != at && music.cut);
 }
 
 static void no_sound(void)

@@ -49,7 +49,8 @@ on the beat. A round is one tune of 69 seconds. A match has several rounds.
 WHO PLAYS? sets 1, 3 or 5 rounds; 3 is preset. One round is a game of its own. In a match the points of all rounds add up, and **the last round
 counts double**, so that who is behind can still win. Equal points win together. `match.c` has these rules.
 
-- The curtain says which round comes. After a round the board shows its points, from round 2 on also the points of the match so far.
+- The curtain says which round comes. After a round the board shows its points, from round 2 on also the points of the match so far. The heads
+  that lead on the board that is shown grin.
 - The signs under the heads show the points of the present round, not doubled. The board of the last round shows them doubled.
 - The buttons on a board count when they are there: 1 second after the points between rounds, 3 seconds at a
   match's end. A new match takes START, not Cross, because somebody may still be biting.
@@ -59,6 +60,7 @@ counts double**, so that who is behind can still win. Equal points win together.
   joins later takes over a computer's head with its points.
 - The pause names every player whose controller is out. Until somebody presses START, such a head waits for the controller that had it, or
   for the one with its number; others get a free head or nothing. START goes on also when a controller is still out. Then its head is free for all.
+  When all four are out, START of any other controller does the same and takes a head.
 - A controller that is pulled out on a board is named in a pause when the next round begins.
 
 Taken from 6,000 rounds with model players on each of eight tables: with four equal players 5 to 6 % of the matches of 3 have more than one

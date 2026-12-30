@@ -98,11 +98,47 @@ In the lanes container with 3 processors, only the tests of changed files.
 
 ## Known gaps / doubts
 - The other tests of the lanes were not run. No file they compile changed, but `apps/sdlrender/Makefile` has one more line, for `hydra` only.
-- I do not know how much of its 300 s the emulator test now takes. It took 186 to 272 s before.
-- A named head waits for its controller. If four people play, all four controllers are out, and only a controller with a number above 4 is there that had no head, nobody can go on until one of the four is back.
+- The emulator test takes 219 s of its 300 (measured by the reviewer; 186 to 272 s before). Its script should not grow.
+- When all four controllers are out, START of any other one goes on with one of their heads, and the others are free (since round 1 of the review).
 - When two controllers are put back in the other order, the PS3 may give them each other's numbers. Then each takes the other's head. The names on the signs show it. The owner's check 4 looks at it.
 - `hydra_match` runs on a small SDL2 of its own. It checks the game, not the runtime.
 - Speed, clicks and the marks from the sofa were not tried on a PS3.
+
+## Round 1 fixes
+The four points of the fix plan in `04-triage.md`, and nothing else.
+1. **All four controllers are out:** START of a controller that has no head frees the four heads and takes one, in a pause and on a board. Cross does not, and nobody can do it while
+   somebody plays (`join_anyway` in `main.c`). In a pause the round goes on at once, as with a player's START.
+2. **The grin follows the board:** when it shows the points of the match so far, the one who leads grins.
+3. **New checks in cases of `hydra_match` that were there**, for the faults that no test saw. The check for a sound device that comes back assumed in which picture it takes a block; now it
+   waits for the block.
+4. `docs/hydra.md` says both, and this report has the time of `hydra_frames`.
+
+Changed pictures, 3 of `hydra_match`, all for the grin. I looked at each before I fixed its hash:
+- `after-2`: P2 leads with 17 points and grins; before it was P1, who had won the round.
+- `nobody` and `two-joined`: the fourth head leads with 8 points and grins alone; before all four did, because the round had ended 0 to 0.
+
+`xlat_hydra.expected`, `hydra_frames.expected`, `hydra_rules.expected` and the script did not change, so `hydra_frames` was not run again.
+
+| Planted fault | Caught by |
+|---|---|
+| The menu keeps who was pulled out | `pulled-at-a-board` |
+| `person_won` keeps an old "P2" | `pulled-out` |
+| The controller with the head's own number cannot take the named head | `more-controllers` |
+| The board of all points also after round 1 | `five-rounds` |
+| No jingle for the match's winner; the menus' tune too early | `boards`, one check each |
+| `music.last` holds the effects | `cuts` |
+| The grin follows the match only at its end | `boards`, and the 3 pictures |
+| No way on when all four are out; Cross frees the heads too | `more-controllers` |
+| A stranger's START frees a head while somebody plays | `more-controllers` |
+
+The last one passed at first, so I added a check. The 24 faults of before were planted again and are still caught.
+
+Runs on the final code, in the lanes container with 3 processors:
+- host: `bash tools/host-lane.sh tests/host/hydra_rules tests/host/hydra_match` - 2 passed, 0 failed.
+- switch-host: `HOST_TESTS_DIR=tests/switch-host bash tools/host-lane.sh tests/switch-host/xlat_hydra` - 1 passed, 0 failed (55 s, with the host tests beside it).
+- `ticket_before` (3 s) and `ticket_after` as a whole (3 min 54 s), by hand, with a new package of `tools/package.sh --build`: nothing wrong. The five counted runs have the same times and
+  the same last boards as before.
+- Not run: the complete run of `tools/checks.sh`, and `hydra_frames`.
 
 ## Owner's checklist and results
 In RPCS3 with the keyboard, then on the PS3. 060's checks on the tune and the beat stay open and can be done with this version.
