@@ -5,7 +5,7 @@ round: 1
 # 060: implementation report
 
 Hydra Harmonics is there as a whole game: title, WHO PLAYS?, HOW TO PLAY, a round for 1 to 4 people, pause, result and again, with our own tune
-and sounds. No complete run was made; it comes after the code review, with `main` merged in.
+and sounds. The complete run after round 1 ended `ALL CHECKS PASSED` ("Lanes run").
 
 ## Done (map to acceptance criteria)
 - [x] `unsupported: 0` (`generate.sh` stops otherwise). No file in `translator/` or `engine/` changed.
@@ -103,7 +103,36 @@ Each was built in a scratch copy, and all were caught.
 | the file stays after MUSIC ON | `xlat_hydra`: "MUSIC ON left the file" |
 
 ## Lanes run
-Single tests, in the lanes container. No complete run and no whole lane.
+### The complete run, after round 1
+`PRIVATE_WORDS=<word list> bash tools/lanes-container.sh --whole 'bash tools/checks.sh 060-hydra-harmonics'`, on 2026-12-30, HEAD `f71c2fc`, base `e30fae2`, 6 jobs at once.
+It passed the first time, in 32 min 39 s. No job failed. The last lines:
+```
+slowest: switch-ps3-emulator/capture_frames 876 s, tests-tools/package_test.sh 728 s, switch-ps3-emulator/starfall_frames 591 s
+tools tests: 4 passed (4 on the disk)
+host: 71 passed (70 + 1), 18 by exit code only
+switch-host: 19 passed (18 + 1)
+switch-ps3-emulator: 16 passed (15 + 1)
+ps3-emulator: NOT RUN, the plan's lanes: line does not name it (15 tests)
+big-endian: NOT RUN, the plan's lanes: line does not name it (46 tests)
+ALL CHECKS PASSED
+```
+Seconds of a job, with its build and beside up to five others:
+
+| Job | Seconds |
+|---|---|
+| `switch-ps3-emulator/capture_frames` | 876 |
+| `tests-tools/package_test.sh` | 728 |
+| `switch-ps3-emulator/starfall_frames` | 591 |
+| `switch-ps3-emulator/hydra_frames` | 578 |
+| `switch-ps3-emulator/capture_replays` | 515 |
+| `package/hydra` | 343 |
+| `switch-host/xlat_hydra` | 118 |
+| `host/hydra_rules` | 11 |
+
+The estimate of a picture's time: mean in play 6.9 ms at most (limit 7.0), slowest 10.0 ms (limit 12.5).
+
+### Before it, while building
+Single tests, in the lanes container.
 - host: `bash tools/host-lane.sh tests/host/hydra_rules`: 1 passed, 0 failed, 10 s; 15 s beside the complete run of 059
 - switch-host: `HOST_TESTS_DIR=tests/switch-host bash tools/host-lane.sh tests/switch-host/xlat_hydra`: 1 passed, 0 failed, 38 s; 61 s beside that run.
   The program alone takes 2.1 s on a free machine. Beside that run an earlier form took 12.3 s (8.0 s of processor time) by hand, over the lane's 10 s. The cause was the
@@ -114,7 +143,6 @@ Single tests, in the lanes container. No complete run and no whole lane.
 - `checks.sh`, by hand and not through `tools/checks.sh`: `ticket_before` (6 s) and `ticket_after` (418 s on 2 processors, partly beside that run) found nothing wrong.
   `ticket_after` has the rules on a big-endian CPU, the strength with five seeds, four whole rounds, five stop cases, `make -j3 pkg` (gone since round 1), and a package whose files are
   those of a second build. The package itself was built once before with `make -j2 pkg` (288 s, 7.5 MB).
-- The other tests of the three lanes were not run.
 
 ## Known gaps / doubts
 - **No real PS3 and no ear.** Whether the tune is pleasant, the bites feel on the beat and nothing crackles is the owner's to say. The delay of a TV is not in the clock.
@@ -124,7 +152,6 @@ Single tests, in the lanes container. No complete run and no whole lane.
 - The strength is against models of people.
 - Colour is the only mark of whose note it is (m7): `docs/hydra.md` says so, and the next ticket has it.
 - `checks.sh` leaves `PS3_TESTS` empty, as the plan has no `ps3-emulator` lane.
-- The private word list was not at hand here.
 
 ## Round 1 fixes
 The fix plan of `04-triage.md`, and nothing else. `bot_levels` and all limits are as they were. The tables above have the new numbers.
@@ -174,7 +201,7 @@ I looked at the 25 pictures, the four results and a round with four people. New 
 - `hydra_frames` with `PS3_TIMEOUT=300`: 1 passed, 0 failed, 175 s with the build.
 - `ticket_before` (4 s) and `ticket_after` by hand: nothing wrong. `ticket_after` took 132 s with 3 processors; before it took 418 s with 2, about 290 s of that for the second package.
   The package for it was built with `make -j2 pkg`, 165 s.
-- No complete run.
+- The complete run came after these fixes: see "Lanes run".
 
 ## Owner's checklist and results
 In RPCS3 with the keyboard, then on the PS3.
