@@ -106,12 +106,16 @@ static inline int capture_kept_pad(uint32_t frames, int index, rt_sdl_pad *pad) 
   return index == 0;
 }
 
-/* The third run: the kept level is broken, so it is EASY. 20: START; 28: up to the last row, CPU; 36: right, to NORMAL; 44: START. */
-#define CAPTURE_BROKEN_FRAMES 60u
+/* The third run: the kept level is broken, so it is EASY.
+ * - 20: START; 28: up to the last row, CPU; 34: left, which must stay EASY; 40: right, to NORMAL; 46: START, which saves NORMAL.
+ * - 56: START pauses the countdown; 62: up to QUIT TO TITLE; 68: Cross; 76: START, and the row is still CPU; 82: left, to EASY; 88: START,
+ *   which must save EASY. */
+#define CAPTURE_BROKEN_FRAMES 100u
 
 static inline int capture_broken_pad(uint32_t frames, int index, rt_sdl_pad *pad) {
-  enum { START = 10, UP = 13, RIGHT = 14 };
-  static const struct { uint16_t from, button; } script[] = {{20, START}, {28, UP}, {36, RIGHT}, {44, START}};
+  enum { CROSS = 1, START = 10, LEFT = 12, UP = 13, RIGHT = 14 };
+  static const struct { uint16_t from, button; } script[] = {
+      {20, START}, {28, UP}, {34, LEFT}, {40, RIGHT}, {46, START}, {56, START}, {62, UP}, {68, CROSS}, {76, START}, {82, LEFT}, {88, START}};
   for (unsigned i = 0; i < sizeof script / sizeof script[0]; i++)
     if (index == 0 && frames >= script[i].from && frames < script[i].from + 3u) pad->buttons |= 1u << script[i].button;
   return index == 0;

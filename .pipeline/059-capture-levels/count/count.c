@@ -62,7 +62,9 @@ int rt_sdl_host_pad(int index, rt_sdl_pad *pad)
       PRESS(140, UP);
     PRESS(150, UP);
     if (*skill != 'E')
-      PRESS(160, *skill == 'N' ? RIGHT : LEFT);
+      PRESS(160, RIGHT);
+    if (*skill == 'H')
+      PRESS(170, RIGHT);
   }
   if (won) {
     if (index == 0)

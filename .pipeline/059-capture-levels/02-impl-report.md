@@ -88,12 +88,31 @@ Single tests in the lanes container, on 2 processors. No complete run: the coord
 - A save at each press, instead of one at the match's start, would not be found by a test.
 - The gap in the sound and the 40.7 ms picture are as they were (decision 7).
 
+## Round 1 fixes
+The five points of the fix plan in `04-triage.md`, and nothing else. No limit and no strength changed.
+1. The CPU row stops at EASY and at HARD, without a sound there (`setup_menu` in `capture.patch`). Both arrows stay.
+2. `xlat_capture_match/script.h` and `count.c` go right twice from EASY to HARD. The match script presses right a third time, which must do nothing.
+3. The third start of `xlat_capture` presses left on EASY first, then plays on NORMAL, quits to the title and starts a match on EASY. The kept digit must be 2. It has 100 pictures instead of 60, on x86-64 only.
+4. `docs/capture.md`: the ends of the row, and how long an even match can last.
+5. The owner's checks 1 and 2, here and in `01-plan.md`.
+
+**Changed expected lines:** one, the `audio` line of `xlat_capture_match.expected`. The way to HARD is two presses with a sound instead of one. All its pictures, `xlat_capture`, `capture_frames` and `capture_levels` are as before.
+
+**Tests**, single, in the container with 3 processors: `capture_levels` passed (68 s), `xlat_capture` passed (127 s), `xlat_capture_match` passed with its new line (57 s). The first two ran side by side with a first run of the third. The count program with the new presses still reaches HARD: 10.9 ms
+for a won round on Arena, as before.
+**Not run:** the replays and `capture_frames`. The patch changes only what a press at an end of the row does, and neither has one. The complete run has both.
+
+| Fault, planted in a copy | Found by |
+|---|---|
+| The row goes round at its ends | `xlat_capture`, the kept digit; `xlat_capture_match`, 5 lines |
+| `kept` is not updated after a save | `xlat_capture`, the kept digit |
+
 ## Owner's checklist and results
 In RPCS3 with the keyboard, then on the PS3:
-1. The match menu has CPU with EASY, and all four rows and PRESS START are easy to read.
+1. The match menu has CPU with EASY, and all four rows and PRESS START are easy to read. The row stops at its ends: left on EASY stays EASY, right on HARD stays HARD.
    Result:
    Log or screenshot:
-2. One match on EASY, one on NORMAL, on a stage you know. Can you win on EASY? Is NORMAL a good fight? How long did each take, and how did the first round go?
+2. One match on EASY, one on NORMAL, on a stage you know. Can you win on EASY? Is NORMAL a good fight? How long did each take, and how did the first round go? An even match can last a quarter of an hour or more.
    Result:
    Log or screenshot:
 3. Does the computer look like a player who makes mistakes? Look for standing still, the same jump again and again, and falling without end.

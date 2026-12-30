@@ -44,7 +44,7 @@ The match menu has a row CPU: EASY, NORMAL or HARD. HARD is the computer of toda
 2. **EASY is preset.** NORMAL still beats both models of a player below. The owner can change it after playing: it is one number.
 3. **The models of a player** are HARD with late hands: each change on the pad comes 0 to 3 (**p3**) or 0 to 6 (**p6**) pictures late.
    They put the levels in order. They do not say how often a person wins: they know every route, never dash and do not correct a jump in the air. The owner's play decides.
-4. **The menu.** CPU is the fourth row, after TEAMS: up and down choose it, left and right change it, with the pad and with the keyboard in RPCS3. The rows are at 90, 112, 134 and 156, and PRESS START at 190 instead of 184 (m5).
+4. **The menu.** CPU is the fourth row, after TEAMS: up and down choose it, left and right change it, with the pad and with the keyboard in RPCS3. It stops at both ends. The rows are at 90, 112, 134 and 156, and PRESS START at 190 instead of 184 (m5).
    The level is not shown in play. It is for all computer players, on both sides: a partner is as strong as the opponents. A place whose controller was pulled out is played at that level too.
 5. **Kept** in a file `capture-level` with one digit: 0 is HARD, 1 NORMAL, 2 EASY. Everything else, and no file, is EASY. It is written once, when a match starts with another choice than the kept one (m4), as a save waits for the disk. When it cannot be written, the game goes on.
 6. **`Game.skill` is new, and 0 is HARD.** So the recorded matches and upstream's own tests get HARD without a change. It is not in the hash, and `main.c` carries it over a stage change, as `quiet`.
@@ -125,8 +125,8 @@ Rounds won, the first side of the pair first. Six stages, six seeds (1, 1000, 20
 
 ## Checks for the owner
 In RPCS3 with the keyboard, then on the PS3:
-1. The match menu has CPU with EASY, and all four rows and PRESS START are easy to read.
-2. One match on EASY, one on NORMAL, on a stage you know. Can you win on EASY? Is NORMAL a good fight? How long did each take, and how did the first round go?
+1. The match menu has CPU with EASY, and all four rows and PRESS START are easy to read. The row stops at its ends: left on EASY stays EASY, right on HARD stays HARD.
+2. One match on EASY, one on NORMAL, on a stage you know. Can you win on EASY? Is NORMAL a good fight? How long did each take, and how did the first round go? An even match can last a quarter of an hour or more.
 3. Does the computer look like a player who makes mistakes? Look for standing still, the same jump again and again, and falling without end.
 4. One match on Sky and one on Factory on EASY: the computer scores there too.
 5. Choose NORMAL, start a match (that saves it), leave the game, start it again: it still says NORMAL.

@@ -133,7 +133,7 @@ diff --git a/core/game.c b/core/game.c
      case MENU_QUIT:     game_title(g); break;
      }
  }
-@@ -949,8 +951,10 @@ static void setup_menu(Game *g, uint16_t pressed)
+@@ -949,8 +951,13 @@ static void setup_menu(Game *g, uint16_t pressed)
          if (g->stage_count < 2)
              return;
          g->stage = (uint8_t)((g->stage + step + g->stage_count) % g->stage_count);
@@ -141,12 +141,15 @@ diff --git a/core/game.c b/core/game.c
 -        g->cpus = (uint8_t)((g->cpus + step + g->player_count) % g->player_count);
 +    } else if (g->title_sel == SETUP_TEAMS) {
 +        g->swap = true;
-+    } else if (g->title_sel == SETUP_SKILL) {   /* right is harder */
-+        g->skill = (uint8_t)((g->skill + SKILL_COUNT - step) % SKILL_COUNT);
++    } else if (g->title_sel == SETUP_SKILL) {   /* right is harder; it stops at both ends: left on EASY must not give HARD */
++        int skill = g->skill - step;
++        if (skill < 0 || skill >= SKILL_COUNT)
++            return;
++        g->skill = (uint8_t)skill;
      } else {
          int choices = MAX_PLAYERS - TEAM_COUNT + 1;
          game_set_players(g, TEAM_COUNT + (g->player_count - TEAM_COUNT + step + choices) % choices);
-@@ -972,6 +976,7 @@ void game_tick(Game *g, const InputState in[MAX_PLAYERS])
+@@ -972,6 +979,7 @@ void game_tick(Game *g, const InputState in[MAX_PLAYERS])
              any |= pressed[t];
      }
      g->sfx = 0;
@@ -154,7 +157,7 @@ diff --git a/core/game.c b/core/game.c
      g->frame++;
      if (!g->paused)
          g->anim++;
-@@ -1007,7 +1012,7 @@ void game_tick(Game *g, const InputState in[MAX_PLAYERS])
+@@ -1007,7 +1015,7 @@ void game_tick(Game *g, const InputState in[MAX_PLAYERS])
          }
          return;
      }

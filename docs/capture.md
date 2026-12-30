@@ -31,7 +31,7 @@ Carrying a flag you cannot dash or attack.
 - **A controller that is pulled out** or switched off pauses the game, and the pause names the player. After RESUME the computer plays
   that place until the controller is back and a button is pressed. Another controller without a place can take it over too.
 - **CPU**, the match menu's last row, says how well the computer plays: EASY, NORMAL or HARD (below). It is for all computer players, on
-  both sides.
+  both sides. The row stops at EASY and at HARD; the other rows go round.
 - The pause menu has CONTROLS, CREDITS and MUSIC, which Cross turns off and on. The choice is kept, also when the game is left. MUSIC is
   only there, so who wants it back starts a match first.
 
@@ -80,6 +80,9 @@ first, on six stages (Forest has Arena's routes) with 6 times 14 matches each. A
 | NORMAL - HARD | 0:252 | 0:250 | 0:248 | 0:252 | 0:149 | 0:252 | 100% |
 
 EASY and NORMAL stand still with something to do for about 5% of the time, HARD for 1%. On Sky all levels score few flags.
+
+An even match can last a quarter of an hour or more, because two equal sides take each other's flags back. Played to the end, the review's
+matches of EASY against p6 took 16 to 27 minutes on average, and most on Sky were not over after an hour.
 
 To play such matches, for example EASY against p3 and NORMAL against HARD, 14 a stage from seed 1, make an empty folder outside the repo. On
 a Mac, add `LEVELS_CC=cc`:
@@ -150,7 +153,8 @@ As Starfall ([starfall.md](starfall.md), "Build"), with `capture` for `starfall`
   slowly there, and the sound must not have a gap.
 - `xlat_capture` also starts the game a second time with the first one's saved files: it must be silent, and MUSIC ON must delete the
   file. Then come pauses, RESTART and QUIT TO TITLE, with the music on. The level must be kept too: the first start saves NORMAL, the
-  second finds it and saves HARD, and a third one that finds a broken file starts with EASY.
+  second finds it and saves HARD, and a third one that finds a broken file starts with EASY,
+  then saves the choices of two matches.
 - `tests/host/capture_levels` plays 2 matches a stage on each level, through `platform/common/cpu.c` as the game does, and compares rounds,
   flags and a hash with its expected file. HARD must play as upstream's own `bot.c` does.
 - `tests/host/capture_music_test.c` checks the tunes' form: known codes, the limits, the end and the start again.

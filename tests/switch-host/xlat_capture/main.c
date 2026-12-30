@@ -10,7 +10,8 @@
  * leaves the music off. A second process starts with that folder: it must be silent, turns the music on, and must delete the
  * file. Then it goes through pauses, RESTART and QUIT TO TITLE, and its sound must have script.h's CAPTURE_KEPT_HASH. That
  * prints a line only when it is wrong. The first one also saves NORMAL when its match starts. The second goes one step right from
- * there, so it must save HARD. A third one starts with a broken file, which must mean EASY: one step right saves NORMAL.
+ * there, so it must save HARD. A third one starts with a broken file, which must mean EASY, and starts two
+ * matches, on NORMAL and then on EASY: the second choice must be saved too.
  * ../xlat_capture_match/main.c includes this file with another script, CAPTURE_SCRIPT, whose capture_drawn says which frames'
  * copies into the game's own textures are made, when it defines CAPTURE_DRAWN. With
  * CAPTURE_SLOW_NS each file takes that long and more, and the number of gaps in the sound is printed. */
@@ -257,7 +258,7 @@ int main(void)
     ok = 0, printf("no broken level to start with\n");
   kept = 2;
   ok &= run(dir);
-  ok &= level_kept('1', "after a start with a broken file");
+  ok &= level_kept('2', "after two matches from a broken file");
 #endif
   if (!processes_clean(dir)) {
     printf("%s is not empty\n", dir);
