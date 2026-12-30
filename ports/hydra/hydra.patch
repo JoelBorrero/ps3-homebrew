@@ -1,0 +1,561 @@
+Changes to upstream Hydra Harmonics (third_party/hydra) for the PS3 port (ticket 060). The tests' generate.sh applies it to a
+copy with git apply -p1; the repo's copy of upstream stays as it is. ports/hydra/README.md has the overview.
+
+- hydraharmonics.h: the game jam's core is ours (port.h), and with it rand().
+- hydra.c, hydra.h: a new round no longer loads the pictures again (hydra_reset); what a player presses comes from the port
+  (port_input); the steps of a head's animation are apart from its drawing (hydra_step); once a note is eaten and counted, a new bite
+  ends the chewing, where upstream's head chews to the end.
+- notes.c, notes.h: when a note comes and where it is, is the port's (round.c, from the tune), so the random spawning is gone and a
+  note knows its beat; one random call a statement, because C leaves the order inside one open; the same seed gives the
+  same round, whatever was played before.
+- logic.c, logic.h: on EASY another colour's note hurts only a head that bites; the computer players are the port's (bot.c); a note
+  is not used after it was freed.
+- ui.c: the signs under the heads and the intro are the port's; a hill is not used after it was freed, nor before it has a next one.
+
+diff --git a/code/hydraharmonics/hydra.c b/code/hydraharmonics/hydra.c
+--- a/code/hydraharmonics/hydra.c
++++ b/code/hydraharmonics/hydra.c
+@@ -79,7 +79,7 @@
+ 
+ void hydra_init (void) {
+ 	char temptext[64];
+-	uint8_t i, random, temp;
++	uint8_t i;
+ 	for (i=0; i<PLAYER_MAX; i++) {
+ 		// Load the sprites
+ 		sprintf(temptext, "rom:/hydraharmonics/face-%i.ci4.sprite", i);
+@@ -106,6 +106,15 @@
+ 		hydras[i].flair_sprite[FLAIR_EYELID_1] = hydras[i].flair_sprite[FLAIR_EYELID_0];
+ 		hydras[i].flair_sprite[FLAIR_EYELID_2] = hydras[i].flair_sprite[FLAIR_EYELID_0];
+ 
++	}
++	// Common sprites
++	hat_sprite = sprite_load("rom:/hydraharmonics/hats.ci4.sprite");
++
++}
++
++void hydra_reset (void) {
++	uint8_t i, random, temp;
++	for (i=0; i<PLAYER_MAX; i++) {
+ 		// Set the variables
+ 		hydras[i].state = STATE_MID;
+ 		hydras[i].pos = i;
+@@ -116,9 +125,6 @@
+ 		hydras[i].last_eaten = NOTES_TYPE_STANDARD;
+ 		hydras[i].frame = hydras[i].face_frame = 0;
+ 	}
+-	// Common sprites
+-	hat_sprite = sprite_load("rom:/hydraharmonics/hats.ci4.sprite");
+-
+ 	// Shuffle starting positions
+ 	for (i=0; i<PLAYER_MAX; i++) {
+ 		random = rand() % (PLAYER_MAX-i);
+@@ -239,56 +245,27 @@
+ }
+ 
+ void hydra_move (void) {
+-	static bool hold_check[PLAYER_MAX] = {false};
+ 	for (uint8_t i=0; i<PLAYER_MAX; i++) {
+-		// Handle all the states
+ 		if (hydras[i].animation == HYDRA_ANIMATION_STUN) {
+ 			continue;
+ 		} else if (hydras[i].animation >= HYDRA_ANIMATION_SWAP_DOWN && hydras[i].animation <= HYDRA_ANIMATION_SWAP_WAIT) {
+ 			hydra_swap_animation (hydras[i].animation, i);
+ 			continue;
+ 		}
+-		if (i < core_get_playercount()) {
+-			// Player character movement
+-			joypad_inputs_t joypad = joypad_get_inputs(core_get_playercontroller(i));
+-
+-			// Pause the game
+-			if (joypad.btn.start) {
+-				if (!hold_check[i] ) {
+-					if (pause) {
+-						audio_music_play();
+-					} else {
+-						audio_music_stop();
+-					}
+-					pause ^= 1;
+-				}
+-				hold_check[i] = true;
+-			} else {
+-				hold_check[i] = false;
++		// Once its note is eaten and counted, a new bite ends the chewing
++		if (
++			hydras[i].animation == HYDRA_ANIMATION_NONE ||
++			(port_input[i].bite && (
++				hydras[i].animation == HYDRA_ANIMATION_OPEN_SUCCESS ||
++				hydras[i].animation == HYDRA_ANIMATION_CLOSE_SUCCESS ||
++				hydras[i].animation == HYDRA_ANIMATION_CHEW
++			))
++		) {
++			if (port_input[i].bite) {
++				audio_sfx_play(SFX_AAH_MIN + i);
++				hydra_animate (i, HYDRA_ANIMATION_OPEN);
+ 			}
+-
+-			if (pause) {
+-				continue;
+-			}
+-
+-			if (hydras[i].animation == HYDRA_ANIMATION_NONE) {
+-				if (joypad.btn.a || joypad.btn.l || joypad.btn.r || joypad.btn.z) {
+-					audio_sfx_play(SFX_AAH_MIN + i);
+-					hydra_animate (i, HYDRA_ANIMATION_OPEN);
+-				}
+-				if (joypad.btn.d_up || joypad.btn.c_up || joypad.stick_y > HYDRA_STICK_THRESHOLD) {
+-					hydras[i].state = STATE_UP;
+-				} else if (joypad.btn.d_down || joypad.btn.c_down || joypad.stick_y < -HYDRA_STICK_THRESHOLD) {
+-					hydras[i].state = STATE_DOWN;
+-				} else {
+-					hydras[i].state = STATE_MID;
+-				}
+-			}
+-		} else {
+-			if (pause) {
+-				return;
+-			}
+-			hydra_ai (i);
++			hydras[i].state = port_input[i].row;
+ 		}
+ 		// Adjust the Y position by moving it towards the selected row
+ 		if (hydras[i].y < PADDING_TOP+hydras[i].state*HYDRA_ROW_HEIGHT){
+@@ -399,6 +376,14 @@
+ 	}
+ }
+ 
++void hydra_step (void) {
++	for (uint8_t i=0; i<PLAYER_MAX; i++) {
++		if (hydras[i].animation != HYDRA_ANIMATION_SWAP_WAIT) {
++			hydra_handle_animation(i);
++		}
++	}
++}
++
+ void hydra_draw (void) {
+ 	// Draw bottom layer
+ 	for (uint8_t i=0; i<PLAYER_MAX; i++) {
+@@ -535,9 +520,6 @@
+ 					&flair_parms
+ 				);
+ 			}
+-
+-			// Handle the animation frame
+-			hydra_handle_animation(i);
+ 
+ 		}
+ 	}
+diff --git a/code/hydraharmonics/hydra.h b/code/hydraharmonics/hydra.h
+--- a/code/hydraharmonics/hydra.h
++++ b/code/hydraharmonics/hydra.h
+@@ -97,7 +97,8 @@
+ void hydra_adjust_hats (void);
+ bool hydra_get_all_animation_states (hydraharmonics_animations_t a);
+ void hydra_move (void);
+-void hydra_ai (uint8_t hydra);
++void hydra_reset (void);
++void hydra_step (void);
+ void hydra_swap_start (PlyNum swap_player, notes_types_t note_type);
+ void hydra_animate (PlyNum p, hydraharmonics_animations_t a);
+ void hydra_shell_bounce (void);
+diff --git a/code/hydraharmonics/hydraharmonics.h b/code/hydraharmonics/hydraharmonics.h
+--- a/code/hydraharmonics/hydraharmonics.h
++++ b/code/hydraharmonics/hydraharmonics.h
+@@ -2,7 +2,7 @@
+ #define HYDRAHARMONICS_H
+ 
+ #include <libdragon.h>
+-#include "../../core.h"
++#include "port.h"
+ 
+ #define HEAD_STATES_MAX 3
+ #define PLAYER_MAX MAXPLAYERS
+diff --git a/code/hydraharmonics/logic.c b/code/hydraharmonics/logic.c
+--- a/code/hydraharmonics/logic.c
++++ b/code/hydraharmonics/logic.c
+@@ -15,11 +15,15 @@
+ #define HIT_DETECTION_RIGHT_OFFSET 0
+ 
+ static int16_t scores[PLAYER_MAX] = {0};
+-winner_t* winners;
++static winner_t the_winners;
++winner_t* winners = &the_winners;
+ 
++void scores_reset (void) {
++	memset(scores, 0, sizeof scores);
++}
++
+ void scores_get_winner (void) {
+ 	int i, j;
+-	winners = malloc(sizeof(winner_t));
+ 	winners->length = 0;
+ 
+ 	uint8_t temp_players[PLAYER_MAX] = {0,1,2,3};
+@@ -89,19 +93,12 @@
+ 	return scores[hydra];
+ }
+ 
+-void scores_clear (void) {
+-	// Set the winners in the game jam core
+-	for (uint8_t i=0; i<winners->length; i++) {
+-		core_set_winner(winners->winners[i]);
+-	}
+-	free(winners);
+-}
+-
+ void note_hit_detection(void) {
+ 	note_t* current = notes_get_first();
+ 	int8_t add_score;
+ 	// Loop trhough notes
+ 	while (current != NULL) {
++		note_t* next = current->next;
+ 		// Loop through players
+ 		for (uint8_t i=0; i<PLAYER_MAX; i++) {
+ 			// Check if the note and player are colliding
+@@ -147,6 +144,7 @@
+ 						}
+ 						scores[i] += add_score;
+ 						notes_destroy (current);
++						break;
+ 					}
+ 				} else if (
+ 					current->type == NOTES_TYPE_SOUR
+@@ -156,8 +154,11 @@
+ 						hydra_swap_start (current->player, current->type);
+ 						hydras[i].animation += HYDRA_ANIMATION_TO_SWAP_DIFF;
+ 						notes_destroy (current);
++						break;
+ 					}
+ 				} else if (
++					// On EASY only a bite hurts
++					(core_get_aidifficulty() != DIFF_EASY || hydras[i].animation == HYDRA_ANIMATION_OPEN || hydras[i].animation == HYDRA_ANIMATION_CLOSE) &&
+ 					(hydras[i].animation < HYDRA_ANIMATION_SWAP_DOWN || hydras[i].animation > HYDRA_ANIMATION_SWAP_WAIT) &&
+ 					hydras[i].animation != HYDRA_ANIMATION_OPEN_TO_SWAP &&
+ 					hydras[i].animation != HYDRA_ANIMATION_CLOSE_TO_SWAP &&
+@@ -177,43 +178,10 @@
+ 				}
+ 			} else if (current->x < -current->sprite->width) {
+ 				notes_destroy (current);
++				break;
+ 			}
+ 		}
+-		current = current->next;
++		current = next;
+ 	}
+ }
+ 
+-void hydra_ai (uint8_t hydra) {
+-	// Loop through all notes
+-	note_t* current = notes_get_first();
+-	while (current != NULL) {
+-		// Check if there is a note in range
+-		if (
+-			current->x < hydras[hydra].x + HYDRA_HEAD_WIDTH + HYDRA_AI_SMART_X_OFFSET &&
+-			current->x > hydras[hydra].x &&
+-			hydras[hydra].animation == HYDRA_ANIMATION_NONE
+-		){
+-			// Check if we should do something smart (and skip sour notes on hard difficulty)
+-			if (
+-				!(rand() % (HYDRA_AI_DIFFICULTY_MODIFIER * 3 - HYDRA_AI_DIFFICULTY_MODIFIER * core_get_aidifficulty())) &&
+-				!(core_get_aidifficulty() == DIFF_HARD && current->type == NOTES_TYPE_SOUR && (rand() % (HYDRA_AI_DIFFICULTY_MODIFIER*6+1)))
+-			) {
+-				// Chance to ignore white notes and sour notes on high difficulty
+-				if (current->player == PLAYER_MAX && (rand() % HYDRA_AI_WHITE_NOTE_MODIFIER)) {
+-					return;
+-				}
+-				// Check if this is a note that we want to eat
+-				if (current->player == hydra || current->player == PLAYER_MAX) {
+-					// It's the hydra's note!
+-					audio_sfx_play(SFX_AAH_MIN + hydra);
+-					hydras[hydra].animation = HYDRA_ANIMATION_OPEN;
+-					hydras[hydra].state = current->state;
+-				} else if (hydras[hydra].state == current->state) {
+-					// It's an enemy note! Move one row down
+-					hydras[hydra].state = (hydras[hydra].state + 1) % HEAD_STATES_MAX;
+-				}
+-			}
+-		}
+-		current = current->next;
+-	}
+-}
+diff --git a/code/hydraharmonics/logic.h b/code/hydraharmonics/logic.h
+--- a/code/hydraharmonics/logic.h
++++ b/code/hydraharmonics/logic.h
+@@ -21,8 +21,7 @@
+ bool score_is_winner (PlyNum p);
+ PlyNum scores_get_extreme (scores_extreme_t type);
+ void scores_get_winner (void);
+-void scores_clear (void);
+-void hydra_ai (uint8_t hydra);
++void scores_reset (void);
+ void note_hit_detection(void);
+ 
+ #endif
+diff --git a/code/hydraharmonics/notes.c b/code/hydraharmonics/notes.c
+--- a/code/hydraharmonics/notes.c
++++ b/code/hydraharmonics/notes.c
+@@ -25,6 +25,7 @@
+ // Global vars
+ static note_ll_t notes;
+ static uint8_t sparkle_timer = 0;
++static PlyNum last_player = PLAYER_MAX;
+ sprite_t* note_sprites[NOTES_TOTAL_COUNT];
+ 
+ const float note_speeds[NOTE_SPEED_COUNT] = {
+@@ -39,6 +40,18 @@
+ 	1.75,
+ };
+ 
++void notes_reset(void) {
++	notes_destroy_all();
++	notes.start = notes.end = NULL;
++	// The same seed gives the same round
++	sparkle_timer = 0;
++	last_player = PLAYER_MAX;
++	for (uint8_t i=0; i<NOTES_TOTAL_COUNT; i++) {
++		notes.notes_left[i].regular = NOTES_PER_PLAYER;
++		notes.notes_left[i].special = NOTES_PER_PLAYER_SPECIAL;
++	}
++}
++
+ void notes_init(void) {
+ 	char temptext[64];
+ 	for (uint8_t i=0; i<NOTES_TOTAL_COUNT; i++) {
+@@ -97,7 +110,6 @@
+ PlyNum note_get_free(void) {
+ 	uint8_t i, j = 0;
+ 	uint16_t notes_left_total;
+-	static PlyNum last_player = PLAYER_MAX;
+ 	if (last_player == PLAYER_MAX) {
+ 		last_player = rand() % PLAYER_MAX;
+ 	}
+@@ -143,7 +155,7 @@
+ 	}
+ }
+ 
+-void notes_add (PlyNum player, notes_types_t type, hydraharmonics_state_t state) {
++void notes_add (PlyNum player, notes_types_t type, hydraharmonics_state_t state, int beat) {
+ 	note_t* note = malloc(sizeof(note_t));
+ 	uint32_t random = rand();
+ 	if (note != NULL) {
+@@ -161,6 +173,8 @@
+ 		note->type = type;
+ 		note->sprite = note_sprites[player];
+ 		note->x = display_get_width() + NOTE_WIDTH/2;
++		note->beat = beat;
++		note->seen = note->take = 0;
+ 		note->y = PADDING_TOP + (note->state+1) * HYDRA_ROW_HEIGHT + 8;
+ 		note->anim_offset = random % UINT8_MAX;
+ 		note->blitparms = (rdpq_blitparms_t){
+@@ -186,50 +200,6 @@
+ 	}
+ }
+ 
+-// This function looks awful. Please forgive me
+-void notes_check_and_add (void) {
+-	AiDiff diff = core_get_aidifficulty();
+-	// Spawn the first note
+-	if (!notes_get_remaining(NOTES_GET_REMAINING_UNSPAWNED))
+-		return;
+-	PlyNum p = note_get_free();
+-	notes_add(
+-		p,
+-		note_get_random_type(p),
+-		rand() % STATES_USABLE
+-	);
+-
+-	// Have a chance to spawn two notes at medium and hard difficulty
+-	if ( (diff == DIFF_MEDIUM || diff == DIFF_HARD) && !(rand() % NOTE_CHANCE_DOUBLE) && notes_get_remaining(NOTES_GET_REMAINING_UNSPAWNED)) {
+-		hydraharmonics_state_t last_note_state = notes.end->state;
+-		hydraharmonics_state_t new_note_state = 0;
+-		while (new_note_state == last_note_state) {
+-			new_note_state = (new_note_state + 1) % STATES_USABLE;
+-		}
+-		p = note_get_free();
+-		notes_add(
+-			p,
+-			note_get_random_type(p),
+-			new_note_state
+-		);
+-
+-		// Have a chance to spawn a third note at a harder difficulty
+-		if (diff == DIFF_HARD && !(rand() % NOTE_CHANCE_TRIPLE) && notes_get_remaining(NOTES_GET_REMAINING_UNSPAWNED)) {
+-			new_note_state = 0;
+-			while (new_note_state == last_note_state || new_note_state == notes.end->state) {
+-				new_note_state = (new_note_state + 1) % STATES_USABLE;
+-			}
+-			p = note_get_free();
+-			notes_add(
+-				p,
+-				note_get_random_type(p),
+-				new_note_state
+-			);
+-		}
+-	}
+-	notes_add_more();
+-}
+-
+ note_t* notes_get_first(void) {
+ 	return notes.start;
+ }
+@@ -239,7 +209,6 @@
+ 	sparkle_timer++;
+ 	while (current != NULL) {
+ 		// Move and animate the note
+-		current->x -= note_speeds[game_speed];
+ 		current->y_offset = sin(current->x / NOTE_Y_OFFSET_PERIOD) * NOTE_Y_OFFSET_AMPLITUDE;
+ 		current->blitparms.theta = sin((current->x - current->anim_offset) / NOTE_THETA_PERIOD) * NOTE_THETA_AMPLITUDE;
+ 		current->blitparms.scale_x = 1 + sin((current->x + current->anim_offset) / NOTE_SCALE_PERIOD) * NOTE_SCALE_AMPLITUDE;
+@@ -252,11 +221,13 @@
+ 			&& current->type != NOTES_TYPE_SOUR
+ 			&& !(rand() % NOTE_SPARKLE_CHANCE)
+ 		) {
++			int dx = rand()%NOTE_WIDTH/2;
++			int dy = rand()%NOTE_HEIGHT/2;
+ 			effects_add(
+ 				current->player,
+ 				EFFECT_SPARKLE,
+-				current->x - NOTE_WIDTH/4 + (rand()%NOTE_WIDTH/2),
+-				current->y - NOTE_HEIGHT/4 + (rand()%NOTE_HEIGHT/2)
++				current->x - NOTE_WIDTH/4 + dx,
++				current->y - NOTE_HEIGHT/4 + dy
+ 			);
+ 			sparkle_timer = 0;
+ 		}
+diff --git a/code/hydraharmonics/notes.h b/code/hydraharmonics/notes.h
+--- a/code/hydraharmonics/notes.h
++++ b/code/hydraharmonics/notes.h
+@@ -27,6 +27,8 @@
+ 	sprite_t* sprite;
+ 	hydraharmonics_state_t state;
+ 	rdpq_blitparms_t blitparms;
++	int beat;				// The tune's beat on which it reaches the front head
++	uint8_t seen, take;		// For the port's computer players: a bit for each head
+ 	struct note_s* next;
+ } note_t;
+ 
+@@ -46,7 +48,11 @@
+ extern sprite_t* note_sprites[NOTES_TOTAL_COUNT];
+ 
+ void notes_init(void);
+-void notes_check_and_add (void);
++void notes_reset(void);
++PlyNum note_get_free (void);
++notes_types_t note_get_random_type (PlyNum p);
++void notes_add_more (void);
++void notes_add (PlyNum player, notes_types_t type, hydraharmonics_state_t state, int beat);
+ note_t* notes_get_first(void);
+ void notes_move (void);
+ void notes_draw (void);
+diff --git a/code/hydraharmonics/ui.c b/code/hydraharmonics/ui.c
+--- a/code/hydraharmonics/ui.c
++++ b/code/hydraharmonics/ui.c
+@@ -1,6 +1,5 @@
+ #include "ui.h"
+ #include "hydra.h"
+-#include "intro.h"
+ 
+ #define CI4_PALETTE_SIZE 16
+ 
+@@ -61,7 +60,6 @@
+ 	bool toggle;
+ } bg_t;
+ 
+-static sprite_t* sign_sprite[SIGNS_COUNT];
+ static sprite_t* floor_bottom_sprite;
+ static sprite_t* floor_dark_sprite;
+ static sprite_t* floor_light_sprite;
+@@ -77,8 +75,6 @@
+ static surface_t panel_bg_surf;
+ static surface_t panel_rope_surf;
+ 
+-uint8_t sign_y_offset = 0;
+-
+ // Speeds based on the stage of the game
+ static const float bg_speeds[NOTE_SPEED_COUNT] = {
+ 	1.0,
+@@ -132,6 +128,7 @@
+ 		sprintf(temptext, "rom:/hydraharmonics/hill-%i.ci4.sprite", i);
+ 		hills[i] = malloc(sizeof(bg_t));
+ 		hills[i]->sprite = sprite_load(temptext);
++		hills[i]->next = NULL;
+ 		hills[i]->toggle = rand() % 2;
+ 		hills[i]->type = i;
+ 		hills[i]->x = 0 - (rand() % (hills[i]->sprite->width/2));
+@@ -143,10 +140,6 @@
+ 			current = current->next;
+ 		}
+ 	}
+-	for (uint8_t i=0; i<SIGNS_COUNT; i++) {
+-		sprintf(temptext, "rom:/hydraharmonics/sign-%i.ci4.sprite", i);
+-		sign_sprite[i] = sprite_load(temptext);
+-	}
+ 	panel_corner_top = sprite_load("rom:/hydraharmonics/panel-corner-top.ci4.sprite");
+ 	panel_corner_bot = sprite_load("rom:/hydraharmonics/panel-corner-bot.ci4.sprite");
+ 	panel_bg = sprite_load("rom:/hydraharmonics/panel-bg.ci4.sprite");
+@@ -178,6 +171,8 @@
+ 			if (current->x <= current->sprite->width * -1 + 1) {
+ 				hills[i] = current->next;
+ 				free(current);
++				current = hills[i];
++				continue;
+ 			}
+ 			// Add a new item if the last one needs it
+ 			if (current->next == NULL && current->x + current->sprite->width < display_get_width()) {
+@@ -518,36 +513,6 @@
+ 	}
+ }
+ 
+-void ui_signs_draw (void) {
+-	rdpq_set_mode_copy(true);
+-	for (uint8_t i=0; i<PLAYER_MAX; i++) {
+-		// Draw the signs
+-		rdpq_sprite_blit (
+-			sign_sprite[i],
+-			hydras[i].x,
+-			display_get_height() - sign_y_offset,
+-			NULL
+-		);
+-	}
+-
+-	// Pause text
+-	if (pause) {
+-		rdpq_text_printf(
+-			&(rdpq_textparms_t){
+-				.width = display_get_width(),
+-				.height = display_get_height(),
+-				.align = ALIGN_CENTER,
+-				.valign = VALIGN_CENTER,
+-				.char_spacing = 5,
+-			},
+-			FONT_CLARENDON,
+-			0,
+-			0,
+-			"PAUSE"
+-		);
+-	}
+-}
+-
+ static void ui_bars_draw (void) {
+ 	for (uint8_t i=0; i<BAR_COUNT; i++) {
+ 		rdpq_set_mode_fill(RGBA32(255, 255, 255, 0));
+@@ -562,9 +527,6 @@
+ 	ui_bg_draw();
+ 	// Signs are drawn in hydraharmonics.c so that they can be in front of the hydras
+ 	ui_bars_draw();
+-	if (stage == STAGE_GAME || stage == STAGE_END) {
+-		intro_draw();
+-	}
+ 
+ }
+ 
+@@ -586,9 +548,6 @@
+ 	for (uint8_t i=0; i<BACKGROUND_HILLS_COUNT; i++) {
+ 		sprite_free(hills[i]->sprite);
+ 		ui_bg_clear(hills[i]);
+-	}
+-	for (uint8_t i=0; i<SIGNS_COUNT; i++) {
+-		sprite_free(sign_sprite[i]);
+ 	}
+ 	sprite_free(panel_corner_top);
+ 	sprite_free(panel_corner_bot);

@@ -1,0 +1,20 @@
+tune: 136 beats, 1525076 samples, 75 notes, rows 31 28 16
+beats: 300 times a note at a head's lips, at most 1 step off
+clock at 50: sound minus picture -1 to 1 steps, after a pause 0 to 1; after a stop of 250 ms 0 to 13, 60 pictures later 0 to 1
+clock at 59.94: sound minus picture -2 to 0 steps, after a pause -2 to 0; after a stop of 250 ms -1 to 11, 60 pictures later -1 to 0
+clock at 60: sound minus picture -2 to 0 steps, after a pause -2 to 0; after a stop of 250 ms -1 to 11, 60 pictures later -1 to 0
+a dead device: 578 steps in 600 pictures, at most 1 in one; back again: 59 steps in 60 pictures, then -1 to 0 steps apart
+a device that never starts: 574 steps in 600 pictures; none: 600
+winners: 625 results, 225 of them shared
+presses at 50: all bite from -23 to 19 steps when calm, from -23 to 11 when fast
+notes on neighbouring fast beats at 50, presses 6 steps early, on the beat or 6 late: 936 of 936 bites
+presses at 59.94: all bite from -23 to 15 steps when calm, from -23 to 11 when fast
+notes on neighbouring fast beats at 59.94, presses 6 steps early, on the beat or 6 late: 936 of 936 bites
+presses at 60: all bite from -23 to 15 steps when calm, from -23 to 11 when fast
+notes on neighbouring fast beats at 60, presses 6 steps early, on the beat or 6 late: 936 of 936 bites
+end, the computer plays: 4150 to 4150 steps, the tune has 4149
+end, all bite all the time: 4150 to 4150 steps, the tune has 4149
+EASY, 25 rounds each, seed 1: clumsy first 48 %, last 8 %; average first 88 %, last 0 %; good first 100 %, last 0 %; pressing first 60 %, last 16 %; scores ee5aac7ac65c8cf0
+NORMAL, 25 rounds each, seed 1: clumsy first 24 %, last 32 %; average first 52 %, last 8 %; good first 96 %, last 0 %; pressing first 32 %, last 36 %; scores 48c36627512138c2
+HARD, 25 rounds each, seed 1: clumsy first 0 %, last 96 %; average first 0 %, last 72 %; good first 28 %, last 32 %; pressing first 0 %, last 100 %; scores 488018ee09ce0b31
+all right
