@@ -70,12 +70,28 @@ The first version of the test missed the fault "does not read the file": the sec
 it found NORMAL. `CAPTURE_KEPT_HASH` was made again for that.
 
 ## Lanes run
-Single tests in the lanes container, on 2 processors. No complete run: the coordinator makes it.
+**The complete run**, on commit `d421ed5` with base `33bab78`: `bash tools/lanes-container.sh --whole 'bash tools/checks.sh 059-capture-levels'` - exit 0 after 47 minutes, on the first try. Its last lines:
+
+```
+slowest: switch-ps3-emulator/capture_frames 961 s, tests-tools/package_test.sh 817 s, switch-ps3-emulator/starfall_frames 813 s
+tools tests: 4 passed (4 on the disk)
+host: 70 passed (69 + 1), 18 by exit code only
+switch-host: 18 passed (18 + 0)
+switch-ps3-emulator: 15 passed (15 + 0)
+ps3-emulator: NOT RUN, the plan's lanes: line does not name it (15 tests)
+big-endian: NOT RUN, the plan's lanes: line does not name it (46 tests)
+ALL CHECKS PASSED
+```
+
+- `capture_frames` took 961 s, `starfall_frames` 813 s and `capture_replays` 568 s, each with its build; six jobs ran at once.
+- Speed: at most 14.5 ms for the slowest picture, 3.5 to 4.7 ms in play. Strength with seed 7000: EASY - p3 80%, EASY - p6 48%, NORMAL - p3 17%, HARD - p3 0%.
+
+Before it, single tests in the lanes container, on 2 processors:
 - host: `bash tools/host-lane.sh tests/host/capture_levels tests/host/capture_music_test.c` - 2 passed, 0 failed, 18 s for both.
 - switch-host: `HOST_TESTS_DIR=tests/switch-host bash tools/host-lane.sh tests/switch-host/<test>` - `xlat_capture` passed (52 s), `xlat_capture_match` passed (56 s), `xlat_capture_replays` passed (31 s).
 - switch-ps3-emulator: `PS3_TESTS_DIR=tests/switch-ps3-emulator bash tools/ps3-emulator-lane.sh tests/switch-ps3-emulator/capture_replays tests/switch-ps3-emulator/capture_frames` - 2 passed, 0 failed, 7 minutes with both builds.
   **`capture_frames` met its limit of 60 s twice before that.** The cause is the two processors, not this ticket. On the same two, in turns, five runs each: the base took 52 to 59 s and this version 53 to 59 s, with the
-  right lines whenever the folder was empty at the start. The base's own lane test passed there once. The first failure also came while other work ran on the Mac. The limit is as it was; watch this test in the complete run.
+  right lines whenever the folder was empty at the start. The base's own lane test passed there once. The first failure also came while other work ran on the Mac. The limit is as it was.
 - `checks.sh`, its two functions run one job after the other in the container, 8 minutes: 0 failed. That is the replays and matches on a big-endian CPU, the levels made again, the package with `make -j3 pkg` and its files, 49 speed
   runs, the table with seed 7000, and the messages for missing and broken files. After it only the second start of `xlat_capture` changed.
 
@@ -100,7 +116,7 @@ The five points of the fix plan in `04-triage.md`, and nothing else. No limit an
 
 **Tests**, single, in the container with 3 processors: `capture_levels` passed (68 s), `xlat_capture` passed (127 s), `xlat_capture_match` passed with its new line (57 s). The first two ran side by side with a first run of the third. The count program with the new presses still reaches HARD: 10.9 ms
 for a won round on Arena, as before.
-**Not run:** the replays and `capture_frames`. The patch changes only what a press at an end of the row does, and neither has one. The complete run has both.
+**Not run:** the replays and `capture_frames`. The patch changes only what a press at an end of the row does, and neither has one. The complete run had both, and they passed.
 
 | Fault, planted in a copy | Found by |
 |---|---|
