@@ -316,6 +316,14 @@ Findings deferred at ticket close, and questions for later tickets. Add the tick
 - The owner's checks are open (058's summary). They decide whether the easy table stays; another table may need new limits in the two levels tests.
 - The log of the owner's test shows 17 to 20 ms a picture for most of a race in RPCS3, on a loaded Mac that shared its screen. Measure on an idle one before anything is changed.
 
+## From 059
+- The owner's checks are open (059's summary). They decide the table of EASY and NORMAL, one line each in `bot.c`'s patch.
+- An even match can last 20 minutes and more. If the owner finds it long: fewer rounds for a win, which changes upstream's rules.
+- Two computers can block each other for minutes (1 of about 500 matches, on every level); a remedy changes upstream's code.
+- No test has two computers on one side on EASY or NORMAL; `xlat_capture_match` has them on HARD.
+- `capture_frames` alone takes 52 to 59 s of the lane's own 60 s on 2 processors. The complete run gives it 300 s.
+- The sound's log line could say at which picture a gap came; the owner's log of 01.02 has one.
+
 ## Decided
 - 001 (decided at 003's close): the owner gives check results in the chat; the main session writes them into the
   ticket's report on its branch (the pull request stays open, so the ticket stays In review), and the close copies
