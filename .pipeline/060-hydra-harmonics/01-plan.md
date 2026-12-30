@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 ticket: 060
 base_sha: 33bab7867e4a95068c9ecc782fc5bd14e6ab9c51
 lanes: host, switch-host, switch-ps3-emulator
@@ -8,6 +8,8 @@ round: 1
 # 060: Hydra Harmonics
 
 (M) is measured in a prototype outside the repo, (E) is an estimate. The prototype was translated, counted and played by scripts. It did not run in RPCS3 or on a PS3.
+
+The plan review's findings (`00-plan-review.md`) are folded in, marked with their number.
 
 ## Goal
 A translated game for 1 to 4 players on one screen. Each player is one head of a hydra and eats the notes of a tune that gets faster. This ticket gives the whole game: title, who
@@ -39,17 +41,22 @@ plays, rules, a round, the result and again, with computer players, sounds and o
 3. **The tune is ours, and it drives the notes.** Upstream's notes do not come from its tune: they are random, and the code reads only the number of the pattern, for the speed.
    - `score.h` holds the melody and the chords. The host tool `synth.c` makes the WAV files from it, and the game reads the same table for its notes. So they cannot differ.
    - 136 beats, 69.2 s: 8 to start, 48 calm at 96 a minute, 8 that speed up, 64 fast at 144, 8 to end. 75 notes: 24 calm, 51 fast (M).
-   - A note moves 48 pixels in a beat, the distance of two heads. So **each head's bite falls on a beat**. That is 2.56 and 3.84 pixels a step; upstream has 2.5 and 4.
+   - A note moves 48 pixels in a beat, the distance of two heads. So **each head's bite falls on a beat**: 1.28 and 1.92 pixels a step of 1/60 s; upstream has 1.25 and 2.
+   - The beat falls when the note reaches the lips, not the middle of the mouth (M1): `NOTE_FRONT_X` is 202. A press then counts from 21 steps before the beat to 11 after it when the tune is fast.
    - The row follows the melody's height. Colour and kind stay upstream's random rules.
    - The samples are made with whole numbers only. GCC on x86-64 and clang on the Mac made equal bytes (M, SHA-1 of the round `9696252e...`).
    - 9 sounds are made the same way. All sounds and tunes are 5.5 MB as plain WAV; no packing is needed.
+   - Another tune costs `score.h`, the sound files, which one command makes again, and the expected lines that depend on it. The report names them.
    - It was written for this game, with no known tune as its model. Nobody has listened to it yet: that is the owner's first check.
 
-4. **The clock is the tune.** The rules make 60 steps a second. In a round the port compares the step with the samples that the sound device has taken, and makes 0, 1, 2 or 4 steps.
-   - A pause stops both. MUSIC OFF makes the tune silent, but it still counts. Without a sound device there is one step a picture; a round then ends with its result (M).
-   - Sound against picture, simulated, in 1/60 s, after the port's 74 ms are taken off (M): 60 pictures a second -5 to -2; 59.94: -4 to 1; 50: 2 to 4; 40: 3 to 5; 25: 10 to 13.
-     With a stop of 250 ms every 700 pictures it was more than 5 away in 35 of 4,039 pictures.
-   - The delay of a TV or of RPCS3 is not in these numbers. It is one constant in `main.c`.
+4. **The clock is the tune.** The rules make 60 steps a second. In a round the port compares the step with the samples that the sound device has taken, less what it still holds, and makes
+   0, 1, 2 or 4 steps. The difference is smoothed, because the device takes 512 samples at a time.
+   - The clock, the start, the steps and the end are in `ports/hydra/round.c`, without SDL (M2). The game and `tests/host/hydra_rules` both use it.
+   - **Sound and picture are at most 3 steps apart** at 50, 59.94 and 60 pictures a second, around 0 (M1). A press up to 6 steps before or after the heard beat is a bite, in both speeds and
+     all four places.
+   - A pause stops both. MUSIC OFF makes the tune silent, but it still counts. Without a sound device there is one step a picture.
+   - **A device that takes no new sample for 30 pictures** (M2): from then on one step a picture. If it takes samples again, the tune goes to the round's place; the picture does not jump.
+   - The delay of a TV or of RPCS3 is not in these numbers. It is one constant in `round.c`.
 
 5. **The shared part is a small stand-in for libdragon's drawing**, in `ports/libdragon/` (`libdragon.h`, `n64.c`), about 80 long lines in the prototype.
    - Compared with 053's way: 053 wrote the platform's part anew because upstream had one place for it. Here about 160 lines in four of the game's files draw or load. The stand-in keeps them
@@ -61,10 +68,10 @@ plays, rules, a round, the result and again, with computer players, sounds and o
    |---|---|
    | `sprite_load`, `_free`, `_get_pixels`, `_get_palette` | one RGBA texture for each file, made by the build from the PNG |
    | `rdpq_tex_upload`, `_sub`, `_tlut`, `rdpq_sprite_upload` | remember the picture and the part; the palette is already in the texture |
-   | `rdpq_sprite_blit` | `SDL_RenderCopy` with part, scale and centre. No turning: the game never asks for it |
+   | `rdpq_sprite_blit` | `SDL_RenderCopy` with part, scale and centre. Turned pictures (notes, up to 0.1 radians, and the flower) with `SDL_RenderCopyEx`, if the measured time allows it (m2) |
    | `rdpq_texture_rectangle` | copies side by side, with repeat and mirror |
    | `rdpq_fill_rectangle`, `rdpq_set_mode_*`, `rdpq_mode_blender` | fill or copy; see-through where the game asks for it |
-   | `rdpq_triangle` | only the floor's boards, in rows of one colour |
+   | `rdpq_triangle` | only the floor's boards, in rows of one colour. It knows this game's floor, so it is in `ports/hydra/` |
 
    - Drawing order is the order of the calls; there is no depth. A row without a hole is copied without blending, which is faster and looks the same.
    - Pads, sound, files and text stay in `ports/hydra/main.c`. They move to the shared part when a second game needs them.
@@ -80,19 +87,22 @@ plays, rules, a round, the result and again, with computer players, sounds and o
    - The slowest pictures are those of the closed curtain before a round: it is drawn over the whole scene. In play the slowest is 6.9 ms, the mean 6.3 ms.
    - The probe's 19.2 ms for the rules sign is gone: a sign is drawn once into a texture.
    - A picture has about 135,000 to 140,000 guest instructions, 3,900 helper calls, 1,400 dispatches, and 3.8 million PPU instructions for pixels.
-   - Limit of the check: 15.5 ms for the slowest, 8.0 ms for the mean in play. Loading takes 101 ms and is not in it; reading files comes on top.
+   - Limit of the check (m9): 12.5 ms for the slowest, 7.0 ms for the mean in play. Loading takes 101 ms and is not in it; reading files comes on top.
 
 7. **What a player sees**
 
    | Screen | Buttons |
    |---|---|
    | Title | Cross or START goes on; SELECT leaves the game |
-   | WHO PLAYS? | Cross joins. Left, right: computer EASY, NORMAL, HARD, with EASY preset. Square: music. START: play. Circle: back |
-   | HOW TO PLAY, before the first round only | Cross: go |
+   | WHO PLAYS? | Cross joins. Left, right: computer EASY, NORMAL, HARD, with EASY preset. Square: music. Triangle: HOW TO PLAY. START: play. Circle: back |
+   | HOW TO PLAY, before a round whose level has a rule not shown yet, and with Triangle | Cross: go; Circle: back |
    | Curtain, round | Up, down or the stick picks the row; Cross bites |
    | PAUSE | START goes on; Square: music; SELECT: menu |
    | HATS OFF TO, the four places | Cross or START: again; Circle: who plays |
 
+   - HOW TO PLAY says (M3, m4, m5): "HOLD UP OR DOWN: ROW", "YOUR SOUR: -1", the swap's point, and by level "BITING ANOTHER COLOUR: OUCH!" (EASY) or
+     "ANOTHER COLOUR IN YOUR ROW: OUCH!". It shows the colour of the player who opened it (m6).
+   - A Cross that is pressed in a pause does not bite after it (m3).
    - One pad is enough, so the keyboard in RPCS3 plays the whole game. The other heads are the computer's.
    - A pad can join in a round and takes a computer's head. If one is pulled out, the game pauses and says "P2: CONTROLLER OFF"; the computer plays that head until the pad is back.
    - The music choice is kept as a file, as in 056.
@@ -105,19 +115,19 @@ plays, rules, a round, the result and again, with computer players, sounds and o
      with two notes.
    - Upstream faults to mend in the patch: notes used after they were freed (`logic.c`), and a hill used after it was freed (`ui.c`).
 
-9. **Strength.** 600 rounds for each cell (M). First place, ties included:
+9. **Strength** (m1). NORMAL's computers are softer than in the prototype. Targets for first place, ties included, on at least five seeds with a margin; EASY and HARD stay unless they miss:
 
    | Modelled player | EASY | NORMAL | HARD |
    |---|---|---|---|
-   | Clumsy: tries 45 % of the notes, up to 22 steps off | 65 % | 4 % | 0 % |
-   | Average: 65 %, up to 16 steps off | 97 % | 34 % | 5 % |
-   | Good: 93 %, up to 8 steps off | 99 % | 80 % | 37 % |
+   | Clumsy: tries 45 % of the notes, up to 22 px off | 55 to 75 % | 15 to 30 % | - |
+   | Average: 65 %, up to 16 px off | - | 50 to 70 % | - |
+   | Good: 93 %, up to 8 px off | - | - | under 50 % |
 
-   On EASY the clumsy player has 8.8 points, a computer head 5.3: the computers let most notes pass. These players are models, not people.
+   These players are models, not people.
 
 10. **Same rounds on every machine.** The first prototype gave other results on PowerPC than on x86-64. The cause was two `rand()` calls in one list of arguments, whose order C leaves
-    open; the Mac's `rand()` also has other numbers. With our own generator and a fixed order, the Mac, x86-64 and big-endian PowerPC gave equal results in 180 rounds (M). Build with
-    `-ffp-contract=off`, as that proof did.
+    open; the Mac's `rand()` also has other numbers. With our own generator and a fixed order, the Mac, x86-64 and big-endian PowerPC gave equal results in 180 rounds (M). `-ffp-contract=off` is
+    a precaution that no test proves.
 
 11. **Picture.** 320x240 is enlarged 3 times to 960x720, in the middle of 1280x720, with black bars at the sides and sharp pixels. This is 042's way, on the RSX. The smallest letters
     are 24 lines high on the TV and have a dark edge. Scores and headings are twice that.
@@ -130,30 +140,34 @@ plays, rules, a round, the result and again, with computer players, sounds and o
 - [ ] Two builds give the same pictures, sounds and tunes, and `romfs.sha256` agrees.
 - [ ] The short script gives the same picture and sound hashes on x86-64 and in RPCS3.
 - [ ] A whole translated round goes from the title to the result and to a second round, and ends at the tune's end, with one player who bites all the time.
-- [ ] The rules give the committed results on x86-64 and on big-endian PowerPC. On EASY the clumsy model wins at least half of its rounds; on HARD the good one wins less than on NORMAL.
-- [ ] Every note crosses the front head's mouth on its beat, within one step.
-- [ ] With simulated 50, 59.94 and 60 pictures a second the sound stays within 5 steps of the picture, also after a pause.
-- [ ] The speed check passes: slowest 15.5 ms, mean in play 8.0 ms.
+- [ ] The rules give the committed results on x86-64 and on big-endian PowerPC. Decision 9's targets hold on five seeds.
+- [ ] Every note reaches the front head's lips on its beat, within one step.
+- [ ] A press up to 6 steps before or after the heard beat is a bite, in both speeds and all four places.
+- [ ] With simulated 50, 59.94 and 60 pictures a second the sound stays within 3 steps of the picture, also after a pause. A stop of 250 ms is made up for. A dead device does not
+      stop the round, and one that comes back makes no jump.
+- [ ] The speed check passes: slowest 12.5 ms, mean in play 7.0 ms.
 - [ ] The game stops with a message when a picture or a sound is missing or cut short.
 - [ ] Title and `CREDITS.txt` name the team, and the package holds the MIT text.
 
 ## Files in scope
 - `third_party/hydra/` - the files marked "in", `LICENSE`, `UPSTREAM.md`
 - `ports/libdragon/` - `libdragon.h`, `n64.c`, `README.md`
-- `ports/hydra/` - `main.c`, `bot.c`, `score.h`, `synth.c`, `hydra.patch`, the picture converter, `Makefile`, `README.md`, `CREDITS.txt`, `romfs.sha256`
+- `ports/hydra/` - `main.c`, `round.c`, `round.h`, `floor.c`, `port.h`, `audio.h`, `bot.c`, `score.h`, `synth.c`, `hydra.patch`, the picture converter, `Makefile`, `README.md`, `CREDITS.txt`, `romfs.sha256`
 - `apps/hydra/Makefile`; `apps/sdlrender/Makefile`, `apps/sdlrender/source/main.c` - the new program; `.gitignore`
 - `tests/switch-host/xlat_hydra/` (`generate.sh`, `main.c`, `script.h`) and its expected file
 - `tests/switch-ps3-emulator/hydra_frames/Makefile` and its expected file, equal to the one above
-- `tests/host/hydra_rules/` (`generate.sh`, `main.c`) and its expected file: the patched rules, built natively
+- `tests/host/hydra_rules/` (`generate.sh`, `main.c`, a small `SDL.h`) and its expected file: the patched rules with `round.c`, built natively. Upstream's compiler
+  warnings are kept quiet there with pragmas around its files, in the test alone (m8)
 - `docs/hydra.md` (new), `docs/sdlrender.md`, `docs/third-party.md`
 
 ## Steps
 1. Add the upstream files, `UPSTREAM.md` and the third-party rows. Run the private word check.
 2. Write `score.h` and `synth.c`, then the picture converter (Python's standard library only), and `romfs.sha256`.
 3. Write the stand-in (decision 5).
-4. Write `hydra.patch`: notes from the score, places from the clock, input from the port, the two upstream faults, the softer EASY rule, the generator, one random call a statement.
-5. Write `bot.c` and the rules test. It plays 60 rounds for each cell of decision 9 and prints the results.
-6. Write `main.c`: screens, pads, sound, clock, saved choice.
+4. Write `hydra.patch`: notes from the score, places from the clock, input from the port, the two upstream faults, the softer EASY rule, the generator, one random call a statement, also in the sparkle.
+5. Write `round.c`, `bot.c` and the rules test. It feeds the clock blocks of 512 samples at 50, 59.94 and 60, a stop of 250 ms, a pause and a dead device; it tries the presses of
+   decision 4; it plays rounds for each cell of decision 9 and prints the results.
+6. Write `main.c`: screens, pads, sound, saved choice.
 7. Add the program to `apps/sdlrender`, then the short script of about 900 pictures: title, joining, music off and on, rules, curtain, first notes, a bite, pause, a pad out and back.
    Look at each picture before its hash is fixed.
 8. Write `checks.sh`. In `ticket_after`: the counted program plays whole rounds (speed, the end, the second round), the rules run with `qemu-ppc64`, and the package's files are checked.
@@ -163,7 +177,8 @@ plays, rules, a round, the result and again, with computer players, sounds and o
 Faults to plant, and what must fail:
 - One pitch or length in `score.h` changed (`romfs.sha256`, rules test). The notes half a beat late (rules test).
 - Two random calls in one list of arguments again (rules test on PowerPC). A computer's level swapped (rules test).
-- The round waits for resting heads without a limit (the whole round). The tune goes on in a pause (sound hashes, clock check).
+- The round waits for resting heads without a limit (the whole round). The tune goes on in a pause (sound hashes). The clock's lag forgotten, a dead
+  device not noticed, a press kept through a pause (rules test).
 - A pad pulled out does not pause (short script). Mirror or part of a picture wrong in the stand-in (picture hashes).
 - The width in a picture file read in the wrong byte order (the load stops). A sound file cut short (the load stops).
 
@@ -172,7 +187,7 @@ Faults to plant, and what must fail:
   not, so it is right only on a little-endian machine.
 - Two players join in the same picture; a fifth pad does nothing; the last pad is pulled out in a menu, in the curtain and in the result.
 - START in the last beats; a pause in a swap; biting while the round ends; four equal scores; scores below 0.
-- No sound device, or one that takes no samples for a while; MUSIC OFF before the first round; a choice that cannot be saved.
+- No sound device; MUSIC OFF before the first round; a choice that cannot be saved.
 
 ## Lanes and checks
 - host: `bash tools/host-lane.sh`: 0 failed.
@@ -199,5 +214,6 @@ In RPCS3 with the keyboard, then on the PS3.
 - Times and sound delay on a PS3 are estimates.
 
 ## Next ticket: Hydra Harmonics, more tunes and a match
+A mark on the notes for players who cannot tell the colours apart (m7; `docs/hydra.md` says so now).
 Two or three more tunes from the same `score.h` form, with a choice or a new one each round; a match over several rounds with a winner at its end; an icon; and what the owner's play
 asks for: strength, volume, the sound delay.

@@ -11,7 +11,8 @@
 # goes to save/ next to the .self (USRDIR/save once installed): the program makes it when it saves, and make clean leaves it. starfall (040) is a game,
 # third_party/starfall with ports/starfall's patch and Makefile, and has its own folder, apps/starfall, which includes this
 # file (docs/starfall.md). So is capture (053), Capture the Flag: third_party/capture with ports/capture, in apps/capture
-# (docs/capture.md). Its files are made by its generate.sh, and go where sdlfiles's do.
+# (docs/capture.md). Its files are made by its generate.sh, and go where sdlfiles's do. And hydra (060), Hydra Harmonics:
+# third_party/hydra with ports/hydra and ports/libdragon, in apps/hydra (docs/hydra.md).
 # First runs tests/switch-host/xlat_<name>/generate.sh, which builds tests/switch/<name> with devkitA64 and devkitPro's
 # SDL2 portlib in the build folder and translates it into $(CURDIR)/build/gen/<name>.c: always in the folder make
 # runs in, never next to the sources, and never committed (it carries library data and build paths). Then builds
@@ -22,7 +23,7 @@
 # mounted there, next to ps3dev-opt at /opt) and stops with a message naming the volume when it is missing.
 # SDLRENDER_TEST_FRAMES=<n> (environment or make argument; 120, the frames the program draws) builds the test
 # program: it prints the frame hashes, the sound hashes (sdlaudio) and the "frames <n>" line the switch-host test prints.
-# For starfall it is 780, what its script plays, for capture 889, for sdlcolours 400 and for sdlwindow 90. Those four also print an error line at exit when
+# For starfall it is 780, what its script plays, for capture 889, for hydra 900, for sdlcolours 400 and for sdlwindow 90. Those five also print an error line at exit when
 # fewer frames than expected were scaled by the RSX (042).
 # SDLRENDER_KEEP_SHAPE=1 shows a window that is not 16:9 in its own shape with black bars, not stretched (048).
 # None of SDLRENDER_PROGRAM, SDLRENDER_TEST_FRAMES and SDLRENDER_KEEP_SHAPE is a dependency of the objects: run make clean before switching
@@ -86,8 +87,12 @@ else ifeq ($(strip $(SDLRENDER_PROGRAM)),capture)
 TITLE		:=	Capture the Flag
 APPID		:=	HCTF00053
 SCRIPTFLAGS	:=	-DSDLRENDER_CAPTURE
+else ifeq ($(strip $(SDLRENDER_PROGRAM)),hydra)
+TITLE		:=	Hydra Harmonics
+APPID		:=	HHYD00060
+SCRIPTFLAGS	:=	-DSDLRENDER_HYDRA
 else
-$(error "SDLRENDER_PROGRAM must be sdlrender, sdlview, sdlsurface, sdlinput, sdlaudio, sdlfiles, sdlsave, sdlcolours, sdlwindow, starfall or capture, not '$(SDLRENDER_PROGRAM)'")
+$(error "SDLRENDER_PROGRAM must be sdlrender, sdlview, sdlsurface, sdlinput, sdlaudio, sdlfiles, sdlsave, sdlcolours, sdlwindow, starfall, capture or hydra, not '$(SDLRENDER_PROGRAM)'")
 endif
 CONTENTID	:=	UP0001-$(APPID)_00-0000000000000000
 PROGRAM		:=	$(strip $(SDLRENDER_PROGRAM))
@@ -103,6 +108,12 @@ CAPTURE_PORT	:=	$(SDLRENDER_REPO)/ports/capture
 PROGRAM_SRC	:=	$(wildcard $(CAPTURE_SRC)/core/* $(CAPTURE_SRC)/platform/common/* $(CAPTURE_SRC)/tools/*) \
 			$(shell find $(CAPTURE_SRC)/new-assets -type f | sed 's/ /\\ /g') \
 			$(CAPTURE_PORT)/capture.patch $(CAPTURE_PORT)/main.c $(CAPTURE_PORT)/adpcm.h $(CAPTURE_PORT)/Makefile
+else ifeq ($(PROGRAM),hydra)
+HYDRA_SRC	:=	$(SDLRENDER_REPO)/third_party/hydra
+HYDRA_PORT	:=	$(SDLRENDER_REPO)/ports/hydra
+PROGRAM_SRC	:=	$(wildcard $(HYDRA_SRC)/code/hydraharmonics/* $(HYDRA_SRC)/assets/hydraharmonics/* $(HYDRA_PORT)/*.c $(HYDRA_PORT)/*.h) \
+			$(wildcard $(SDLRENDER_REPO)/ports/libdragon/*.c $(SDLRENDER_REPO)/ports/libdragon/*.h) \
+			$(HYDRA_PORT)/hydra.patch $(HYDRA_PORT)/Makefile
 else
 PROGRAM_SRC	:=	$(wildcard $(SDLRENDER_REPO)/tests/switch/$(PROGRAM)/source/*) \
 			$(SDLRENDER_REPO)/tests/switch/$(PROGRAM)/Makefile
@@ -119,7 +130,7 @@ TARGET		:=	$(notdir $(CURDIR))
 BUILD		:=	build
 # GEN is where generate.sh writes $(PROGRAM).c (and its build of the Switch program): under the folder make runs in.
 # translator/runtime, GEN, apps/breakout/source (frame.h) and, for the test build, tests/switch-host's
-# xlat_sdlrender (frames.h), xlat_sdlinput (input.h), xlat_sdlaudio (audio.h), xlat_starfall, xlat_capture, xlat_sdlcolours and xlat_sdlwindow (by
+# xlat_sdlrender (frames.h), xlat_sdlinput (input.h), xlat_sdlaudio (audio.h), xlat_starfall, xlat_capture, xlat_hydra, xlat_sdlcolours and xlat_sdlwindow (by
 # folder and name: xlat_starfall/script.h and so on) are on the include path only; they are never in SOURCES.
 GEN		:=	$(CURDIR)/$(BUILD)/gen
 SOURCES		:=	$(SDLRENDER_DIR)/source $(SDLRENDER_REPO)/engine/src $(SDLRENDER_REPO)/engine/ps3
@@ -148,6 +159,9 @@ ASSETS		:=	$(CAPTURE_PORT)/CREDITS.txt $(SDLRENDER_REPO)/engine/src/font8x8.c \
 			$(wildcard $(CAPTURE_PORT)/PIL/*.py $(CAPTURE_PORT)/tools/*.py $(CAPTURE_PORT)/levels/*) \
 			$(CAPTURE_PORT)/music.c $(CAPTURE_PORT)/make-music.sh $(CAPTURE_PORT)/compat/stdckdint.h $(CAPTURE_PORT)/romfs.sha256 \
 			$(wildcard $(CAPTURE_SRC)/platform/host/external/libxm/*)
+else ifeq ($(PROGRAM),hydra)
+ASSETS		:=	$(HYDRA_PORT)/CREDITS.txt $(HYDRA_PORT)/make-files.sh $(HYDRA_PORT)/sheets.py $(HYDRA_PORT)/romfs.sha256 \
+			$(SDLRENDER_REPO)/engine/src/font8x8.c $(SDLRENDER_REPO)/tools/assetc.py
 else
 ASSETS		:=	$(wildcard $(SDLRENDER_REPO)/tests/switch/$(PROGRAM)/assets.py)
 endif
