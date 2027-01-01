@@ -4,8 +4,8 @@ round: 1
 ---
 # Implementation report
 
-Hydra Harmonics has matches of 1, 3 or 5 rounds, a mark for each head, an icon, and the leftovers of 060. No complete run was made, as asked: it comes
-after the code review.
+Hydra Harmonics has matches of 1, 3 or 5 rounds, a mark for each head, an icon, and the leftovers of 060. The fourth complete run passed; the three
+before it did not (see "The complete run").
 
 ## Done (map to acceptance criteria)
 - [x] `match.c`: `hydra_rules` adds up matches of 1, 3 and 5 rounds with fixed scores, also below 0, checks 625 results for shared wins, and that a new match begins at 0.
@@ -97,18 +97,19 @@ In the lanes container with 3 processors, only the tests of changed files.
   `-ffp-contract=off`, as the game itself is built, the Mac gives the lane's values. I looked at the six pictures and took those values. The faults were planted again after that.
 
 ### The complete run
-`PRIVATE_WORDS=<word list> caffeinate -is bash tools/lanes-container.sh --whole 'bash tools/checks.sh 061-hydra-match'`, on `b36586b`. No limit was changed. The seconds are those of the whole job with its
+`PRIVATE_WORDS=<word list> caffeinate -is bash tools/lanes-container.sh --whole 'bash tools/checks.sh 061-hydra-match'`, runs 1 to 3 on `b36586b`, run 4 on `a06c6e0`, which adds only this report and hydra's row in
+`apps/versions.txt`. **Run 4 ended `ALL CHECKS PASSED`.** No limit was changed. The seconds are those of the whole job with its
 build; the lane does not print the program's own time.
 
-| | Run 1, 30 December | Run 2, 31 December | Run 3, 31 December, 23:52 |
-|---|---|---|---|
-| Result | `CHECKS FAILED`, 8 jobs | `CHECKS FAILED`, 11 jobs | `CHECKS FAILED`, 6 jobs |
-| Whole time | 1 h 28 min 42 s | 1 h 45 min 17 s | 1 h 19 min 55 s |
-| Slowest jobs | `capture_frames` 2487 s, `hydra_frames` 2308 s, `package_test.sh` 1972 s | `capture_frames` 3508 s, `package_test.sh` 2679 s, `hydra_frames` 2329 s | `capture_frames` 1997 s, `starfall_frames` 1897 s, `package_test.sh` 1509 s |
-| `hydra_frames` | 2308 s, time limit | 2329 s, time limit | 1460 s, passed |
-| `capture_frames` | 2487 s, time limit | 3508 s, time limit | 1997 s, time limit |
-| `starfall_frames` | 1401 s, passed | 1664 s, passed | 1897 s, passed |
-| `capture_replays` | 1418 s, time limit | 2254 s, passed | 1048 s, passed |
+| | Run 1, 30 December | Run 2, 31 December | Run 3, 31 December, 23:52 | Run 4, 1 January, 05:42 |
+|---|---|---|---|---|
+| Result | `CHECKS FAILED`, 8 jobs | `CHECKS FAILED`, 11 jobs | `CHECKS FAILED`, 6 jobs | `ALL CHECKS PASSED` |
+| Whole time | 1 h 28 min 42 s | 1 h 45 min 17 s | 1 h 19 min 55 s | 50 min 37 s |
+| Slowest jobs | `capture_frames` 2487 s, `hydra_frames` 2308 s, `package_test.sh` 1972 s | `capture_frames` 3508 s, `package_test.sh` 2679 s, `hydra_frames` 2329 s | `capture_frames` 1997 s, `starfall_frames` 1897 s, `package_test.sh` 1509 s | `capture_frames` 1324 s, `hydra_frames` 1062 s, `package_test.sh` 979 s |
+| `hydra_frames` | 2308 s, time limit | 2329 s, time limit | 1460 s, passed | 1062 s, passed |
+| `capture_frames` | 2487 s, time limit | 3508 s, time limit | 1997 s, time limit | 1324 s, passed |
+| `starfall_frames` | 1401 s, passed | 1664 s, passed | 1897 s, passed | 790 s, passed |
+| `capture_replays` | 1418 s, time limit | 2254 s, passed | 1048 s, passed | 728 s, passed |
 
 - **Run 1 failed in** `capture_frames`, `capture_replays`, `hydra_frames`, `maths_frames`, `sdlcolours_frames` (limit of 300 s), `xlat_capture`, `xlat_capture_match` (`generate.sh`, limit of 120 s), and `small_tools_test.sh`
   (`rpcs3_run`: "No record of process", a process that was gone before the test looked). All eight passed alone afterwards, one after the other.
@@ -118,8 +119,12 @@ build; the lane does not print the program's own time.
 - **Why:** no job printed a wrong result. Flutter tests of another project ran on the same Mac. In run 1 the load was about 100 on 8 cores at the end. Run 2 began at a load of 8; the tests came back in its first minute
   and were among the two busiest programs in 77 of 103 samples, one a minute; the mean load was 37. A program of ours then got 40 to 48 % of a core, with the same CPU time as before. The Mac did not sleep in either run.
 - **Why, run 3:** it began after 10 minutes without a Flutter test, but the load was already 245 and rose to 689 at 00:06; it stayed above 200 until about 00:22. The first Flutter test came at 00:39. What made the load before that is not
-  known: nothing recorded the processes until 00:48. Then 4.7 of 5.1 GB of swap were in use, so a lack of memory is possible, not proven. "No Flutter test" alone does not mean that the Mac is free.
-- Each job passed at least once on this commit, in one of the three runs or alone. `ticket_before`, `ticket_after` and the package failed in none of them. **But no complete run has passed yet.**
+  known: nothing recorded the processes until 00:48. Then 4.7 of 5.1 GB of swap were in use, so a lack of memory is likely, not proven: the Mac has 8 GB for everything, and the other project's containers and tests,
+  an RPCS3 window that was open for 3 days, Docker and our run do not fit together. "No Flutter test" alone does not mean that the Mac is free.
+- **Run 4** began when the load had been below 6 for 10 minutes, with at most one Flutter test and no other container of ours. A first start at 05:26 was stopped after 2 minutes, because several Flutter tests came back;
+  it does not count. Last lines: tools tests 4 passed, host 72 passed, switch-host 19 passed, switch-ps3-emulator 16 passed, `ALL CHECKS PASSED`.
+- **The load rose again in run 4,** from 22 at 05:57 to 687 at 06:04, and fell below 30 at 06:13. The processes of an iOS simulator that starts (`SpringBoard`, `simctl`) are in the log from 06:02 to 06:09, and no Flutter
+  test. So a simulator's start is the likely cause, in run 3 too, where nobody recorded it. At most 2.0 GB of swap were in use then, so the load can rise like this without full swap. Run 4 passed in spite of it.
 
 ## Known gaps / doubts
 - The other tests of the lanes were not run. No file they compile changed, but `apps/sdlrender/Makefile` has one more line, for `hydra` only.
@@ -163,7 +168,7 @@ Runs on the final code, in the lanes container with 3 processors:
 - switch-host: `HOST_TESTS_DIR=tests/switch-host bash tools/host-lane.sh tests/switch-host/xlat_hydra` - 1 passed, 0 failed (55 s, with the host tests beside it).
 - `ticket_before` (3 s) and `ticket_after` as a whole (3 min 54 s), by hand, with a new package of `tools/package.sh --build`: nothing wrong. The five counted runs have the same times and
   the same last boards as before.
-- Not run: the complete run of `tools/checks.sh`, and `hydra_frames`.
+- Not run at that time: the complete run of `tools/checks.sh`, and `hydra_frames`. Both passed later, in run 4.
 
 ## Owner's checklist and results
 In RPCS3 with the keyboard, then on the PS3. 060's checks on the tune and the beat stay open and can be done with this version.
