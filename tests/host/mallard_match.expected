@@ -1,0 +1,75 @@
+menus
+  who 98e746839dd3607b
+  five 388f54cabff20e15
+  one d5f0a1ef35d91805
+  rules 5647a7cca5fe7d78
+  normal 4c2258e374c32305
+  hard 43631143667e2c47
+  rules-of-the-second 8996a9c8e7e461b5
+  title 8f369d7ada4e3968
+leave
+one-round
+  count 792f2bab554d6b14
+  go 8c724a4a932546e9
+  board 5b90d0c9f69a676f
+  points: 63 21 20 8
+  pause 1f8242fdfe7080e4
+three-rounds
+  round 1: 45 42 20 9, the match: 45 42 20 9
+  round 2: 43 23 17 13, the match: 88 65 37 22
+  round 3: 26 40 16 8, the match: 140 145 69 38
+boards
+  count-1 bb32cb00cc54e7b2
+  roll a3270d86633a64db
+  round-1 636d92d903f9775c
+  count-2 83c6ab71a1e3de89
+  round-2 ea6856859267a5dd
+  after-2 ffa8e7b32212d057
+  count-3 f6ac51d9409e7cf6
+  round-3 704080cd5e21d68a
+  match 19c7bac3a31e4cdd
+  match-buttons 10e3d8ce2c006961
+five-rounds
+  after-4 6a27f2fae4bb401a
+  two-winners da6b7c471371bd66
+winners
+  three 19c3694b643e85f5
+  all 2c13a0c468a3cae0
+  computers 1255287835ab3b03
+  a-computer 1298e711d871191e
+  thousands 492b6b73f1087b40
+end-match
+  pause acb38c4be732bcf2
+  pause-again 6c0c8f437d6e34fe
+  pause-taken-back 410727ef49dda0a9
+  board-again 9cc54bfa4ef99377
+pulled-out
+  one-out b74e75602700fca7
+  two-out ae7e997bfb30f44d
+  all-out a532ce8df451b03d
+pulled-at-a-board
+  time ca6c9e79f1ad531d
+  before 1f4da17401372799
+  next-round 89bbbde97243c790
+  nobody aa14a759a520cc9c
+  two-joined 515517d50feaf164
+more-controllers
+  named a1c43812849981a0
+  four b644de5de1e96229
+ways
+park
+slaps
+  broken e30cbfec799c4427
+  fallen ac62d441a3ecded8
+  plus-two e31c912240de5c58
+  slapped 2694370ea960d9c7
+  miss 5893043170f9606c
+sign
+  before 700ab308d1df891f
+  joined 5dd2dcd04e8e474f
+tunes
+tunes-slow
+music-off
+  off 07c0ed01e8ed2324
+no-sound
+all right

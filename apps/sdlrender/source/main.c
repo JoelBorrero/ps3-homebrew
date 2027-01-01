@@ -1,7 +1,7 @@
 /* SDL2 render test (tickets 034 to 048; docs/sdlrender.md): tests/switch/sdlrender, or with SDLRENDER_PROGRAM
  * tests/switch/sdlview, sdlsurface, sdlinput, sdlaudio, sdlfiles, sdlsave, sdlcolours or sdlwindow, or the game Starfall (040;
- * docs/starfall.md), Capture the Flag (053; docs/capture.md) or Hydra Harmonics (060; docs/hydra.md), is an SDL2 program built with devkitA64 and devkitPro's
- * SDL2 portlib. Translated to C by translator/recomp.py while the program is built (guest.c), it runs as a PSL1GHT program.
+ * docs/starfall.md), Capture the Flag (053; docs/capture.md), Hydra Harmonics (060; docs/hydra.md) or Mallard (063; docs/mallard.md), is an
+ * SDL2 program built with devkitA64 and devkitPro's SDL2 portlib. Translated to C by translator/recomp.py while the program is built (guest.c), it runs as a PSL1GHT program.
  * Its SDL calls go to the runtime's wrappers (translator/runtime/sdl.c), whose software renderer hands each
  * SDL_RenderPresent's 1280x720 picture to the framebuffer hook here, which copies it to the RSX's memory and draws it
  * over the whole screen, with Switch Breakout's frame upload (apps/breakout/source/frame.c, shared by file name in the
@@ -31,7 +31,7 @@
  * "sdlrender: done after <n> frames" at exit instead. Starfall's test build (n = 780) takes the pads, the checkpoints
  * and the end from tests/switch-host/xlat_starfall/script.h, and prints that folder's picture.h's check after each hash;
  * sdlcolours's (n = 400) has xlat_sdlcolours/script.h, sdlwindow's (n = 90) xlat_sdlwindow/script.h, Capture the
- * Flag's (n = 889) xlat_capture/script.h and Hydra Harmonics' (n = 900) xlat_hydra/script.h. The five print an error at exit when the RSX scaled too few frames. The games'
+ * Flag's (n = 889) xlat_capture/script.h, Hydra Harmonics' (n = 900) xlat_hydra/script.h and Mallard's (n = 420) xlat_mallard/script.h. The six print an error at exit when the RSX scaled too few frames. The games'
  * normal builds also print, every 600 frames, how long a frame's work took (work_time below). The guest's own output (what
  * the program prints) goes to stdout, the TTY, in both.
  *
@@ -79,6 +79,12 @@
 #define checkpoint hydra_checkpoint
 #define script_pad hydra_script_pad
 #define script_running hydra_script_running
+#elif defined(SDLRENDER_MALLARD)
+#include "xlat_mallard/script.h" /* tests/switch-host/xlat_mallard/script.h */
+#define PICTURES MALLARD_FRAMES
+#define checkpoint mallard_checkpoint
+#define script_pad mallard_script_pad
+#define script_running mallard_script_running
 #elif defined(SDLRENDER_COLOURS)
 #include "xlat_sdlcolours/script.h" /* tests/switch-host/xlat_sdlcolours/script.h */
 #define PICTURES SDLCOLOURS_PICTURES
@@ -105,6 +111,8 @@
 #define WORK_TIMES "capture"
 #elif defined(SDLRENDER_HYDRA)
 #define WORK_TIMES "hydra"
+#elif defined(SDLRENDER_MALLARD)
+#define WORK_TIMES "mallard"
 #endif
 #endif
 

@@ -1,0 +1,19 @@
+a snowman: 2 slaps, 2 points
+a slapped duck: 1, the slapper: 1
+a slapped duck: 0, the slapper: 2
+a slapped duck: 0, the slapper: 2
+GO: a press in any of the 14 steps before it does nothing
+a slap holds the feet for 12 steps, a miss for 36
+ducks that walked into each other: 14 of 36 times inside, and apart again
+a round: 180 steps before GO, 3600 from GO on, 75 at the end
+2000 starts: the nearest two ducks are 44 pixels apart, the highest is at 71
+6 seeds give the same rounds again: 23059ff01c598eb2, up to 68 snowmen
+four computers, EASY: one stands still for up to 144 steps
+four computers, NORMAL: one stands still for up to 75 steps
+four computers, HARD: one stands still for up to 68 steps
+one who taps every 20 steps, against three who slap at once: first in 0 of 50 rounds
+one who taps every 12 steps, against three who slap at once: first in 0 of 50 rounds
+EASY, first in so many of 25 rounds: clumsy 19 clumsy-tap3 23 clumsy-tap5 20 average 25 average-tap3 25 average-tap5 24 at-once 25
+NORMAL, first in so many of 25 rounds: clumsy 0 clumsy-tap3 2 clumsy-tap5 1 average 20 average-tap3 19 average-tap5 9 at-once 25
+HARD, first in so many of 25 rounds: clumsy 0 clumsy-tap3 0 clumsy-tap5 0 average 1 average-tap3 4 average-tap5 0 at-once 10
+all right
