@@ -92,11 +92,11 @@ exit 0; booting an `.elf` instead of a `.self` crashes (`Access violation execut
   file. It prints `PASS <test>` or `FAIL <test> (<reason>)` (`missing`, `build`, `timeout`, `firmware`, `exit <n>`,
   `no expected file`, `output` with a `diff -u`; before `PASS` the seconds of the run), then `ps3-emulator lane: N passed, M failed`, and exits 0 only when
   all pass and there is at least one test.
-- When the time ran out, the output so far decides. If it is not the start of the expected file, the reason is `output`. Otherwise it is `timeout`, and the next line says
+- When the time ran out, the output so far decides. If it is not the start of the expected file, the reason is `output`; a newline that the run script added does not count. Otherwise it is `timeout`, and the next line says
   `time limit: RPCS3 <seconds> s, <n> of <m> lines`, or that the whole output was there and the program did not end. `tools/checks.sh` reads the `time limit:` line (see
   `AGENTS.md`, Lanes).
 - The TTY is compared exactly as the guest wrote it, with one rule: when the guest's last line has no final newline,
-  the run script adds one, so an `.expected` file always ends with a newline. The lane takes the lines between the
+  the run script adds one and says `--- the last newline was added ---` after the end marker, so an `.expected` file always ends with a newline. The lane takes the lines between the
   first `--- TTY ---` and the last `--- end TTY ---`; a guest line equal to one of the markers is not supported.
   Test folder names must not contain spaces (PSL1GHT's `make` rules fail on them).
 - A test program prints what it checks, then calls `fflush(stdout)` and `sysProcessExit(0)`. (The translated threaded

@@ -49,7 +49,8 @@ From the logs of six runs of 061 and 062, and their minute logs.
    only with it and exit 124 or 137 is it a limit. A program that exits with 124 or 137 by itself is not.
 2. [ ] The lane then prints, as the line after `FAIL <test> (generate)` or `(timeout)`: `time limit: generate.sh 120 s` or `time limit: RPCS3 300 s, <n> of <m> lines`.
    `checks.sh` reads it only there, with exit 1 and the lane's `0 passed, 1 failed` at the end, and for `ps3-emulator` not at all.
-3. [ ] **A wrong result stays one.** When RPCS3's limit ran out and the output so far is not the start of the expected file, the lane says `(output)`. When the whole
+3. [ ] **A wrong result stays one.** When RPCS3's limit ran out and the output so far is not the start of the expected file, the lane says `(output)`, also when only a newline of the guest
+   differs. When the whole
    expected output is there and the program did not end, it hung. When RPCS3's log has a fatal line, the guest crashed. None of them gets a second try.
 4. [ ] Second tries start when the queue is empty, one after the other, with the same command. At most 8 in a run; with more, none starts.
    None starts either when something else has failed. They stop at the first that fails: the run is lost then.
@@ -97,7 +98,7 @@ Each must make a test fail.
 - **In `checks.sh` itself:** the second try beside another job, with another command, or a third time; the line that names it taken out.
 
 ## Edge cases
-- RPCS3's script adds a newline to an unfinished last line, so the last byte does not count for the output so far.
+- RPCS3's script adds a newline to an unfinished last line and says so. Only then the last byte does not count for the output so far.
 - Folders left by the first try are removed before the second.
 - The seconds are only printed. They decide nothing.
 

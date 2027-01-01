@@ -143,14 +143,16 @@ wait "$!" || rc=$?
 ended=1
 
 echo "--- TTY ---"
-# The end marker must be on its own line: add a newline when the guest's last line has none. A guest line equal to
-# a marker is not supported.
+# The end marker must be on its own line: add a newline when the guest's last line has none, and say so after the marker.
+# A guest line equal to a marker is not supported.
+added=
 tty=$dir/cache/rpcs3/TTY.log
 if [ -f "$tty" ]; then
   cat "$tty"
-  if [ -s "$tty" ] && [ -n "$(tail -c 1 "$tty")" ]; then echo; fi
+  if [ -s "$tty" ] && [ -n "$(tail -c 1 "$tty")" ]; then echo; added=1; fi
 fi
 echo "--- end TTY ---"
+[ -z "$added" ] || echo "--- the last newline was added ---"
 
 # The fatal lines of RPCS3's log. A guest that crashes stands still and does not end RPCS3, see docs/rpcs3.md.
 fatal() { grep -a '^·F ' "$dir/cache/rpcs3/RPCS3.log" 2> /dev/null; }

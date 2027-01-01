@@ -39,7 +39,7 @@ GNU coreutils 9.4, bash 5.2.21.
 
 - **Not seen on purpose every time.** I found no way to make the copy meet the signal each time, so no test fails for certain without the repair. The case still fails only by chance without it.
 - **A second, older and rarer fault is open.** In the last loop one run out of 423 ended only after its limit of 2,000 s. It exited with 143, but the script had waited for an emulator that lived on. The Mac did not sleep. I did not
-  record which of the two scripts it was; by the number of runs (187 against 236) probably the new one. The code of the signals is the same in both. About 1,300 more runs with traces did not show it again, so the cause is not known.
+  record which of the two scripts it was; by the number of runs (187 against 236) probably the new one. The code of the signals is the same in both. About 1,300 more runs with traces did not show it again, so the cause is not known. See also "Round 1 fixes".
   In the case `rpcs3_run` it would show as "the script goes on".
 
 ## Deviations from plan (and why)
@@ -78,6 +78,47 @@ In the lanes container with 3 processors, on the final code.
 - A game or a `generate.sh` that hangs now and then can still pass, with a line. `AGENTS.md` asks the report to explain it.
 - A crash of a guest that writes no `·F` line would look like a slow run. Only a write to address 0 was tried.
 - `tools/lanes-container.sh` also starts a program in the background and cleans in a trap. A signal right after the start could find its copy in the same way. Not tried, not in this ticket.
+
+## Round 1 fixes
+From the fix plan in `04-triage.md`.
+- **The last newline.** `tools/rpcs3-run.sh` prints `--- the last newline was added ---` after the end marker when it added one. The lane drops the last byte only then.
+  New guests in `emulator_limit`, each now `(output)`: a cut last line that does end with a newline, an empty line alone, and one empty line too many.
+- **The stand-in for `timeout`** in `lanes_test.sh` stops to wait when `timeout` itself has ended.
+- **The language.** `tools/host-lane.sh` runs `timeout` with `LC_ALL=C`, and `generate.sh` gets back what the caller had, also when that was nothing. `generate_limit` checks both.
+- **The docs** and criterion 3 and the edge case of `01-plan.md` say how the newline counts.
+
+**The loop before `wait` was dropped.** The fault it was for does not show. I ran the review's library again, with a clock in it, a limit of 7 s, and TERM after each of the first 36 library calls:
+
+| TERM at | Sent after the start | The script ends |
+|---|---|---|
+| calls 1 to 29 (29 is the last one before bash blocks in `waitpid`), old script and new | 0.3 to 1.6 s | 0.3 to 1.3 s later |
+| calls 30 to 36, old script and new | 8.1 to 8.7 s | 0.1 to 0.4 s later |
+
+So calls 30 and up come only when the 7 s are over and the emulator has ended. What looked like a late signal was the limit. A test of mine for this fault passed with and without the loop; it is gone too.
+**The one hang in 423 runs stays open, with an unknown cause.** It goes to the backlog.
+
+Planted once more, one at a time; each was caught:
+
+| Planted in | Fault | Caught by |
+|---|---|---|
+| `ps3-emulator-lane.sh` | the added newline counts; the last byte never counts | `emulator_limit` |
+| `rpcs3-run.sh` | does not say that it added a newline; always says it | `emulator_limit` |
+| `host-lane.sh` | `timeout` in the caller's language; `timeout`'s language for `generate.sh` | `generate_limit` |
+| `host-lane.sh` | a wrong path to `generate.sh`: the test fails after 4 s and does not wait | `generate_limit` |
+
+The flaky case, 65 s, the old script beside the new one (the message, and the run folder removed twice):
+
+| Loop | Old | New |
+|---|---|---|
+| on the final script, nothing else running | 19 of 165 | 0 of 165 |
+| on the final script, beside the lanes below | 0 of 80, so this one shows nothing | 0 of 81 |
+| before the loop before `wait` was dropped | 20 of 160 | 0 of 160 |
+
+Run side by side in one container with 3 processors. On the final code:
+- `small_tools_test.sh` 8 passed, 0 failed, 159 s; `lanes_test.sh` 11 passed, 0 failed, 524 s.
+- ps3-emulator `lane_selftest` 1 passed, 0 failed, `time: 92 s of 300 s`; switch-ps3-emulator `breakout_frames` 1 passed, 0 failed, `time: 64 s of 300 s`.
+
+Just before the loop before `wait` was dropped, which touches neither: `checks_test.sh` 37 passed, 0 failed, 642 s; switch-host `xlat_hydra` 1 passed, 0 failed, 275 s. No complete run.
 
 ## Owner's checklist and results
 none

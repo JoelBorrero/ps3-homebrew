@@ -76,9 +76,10 @@ ready_timeout() {
   cat > bin/timeout << 'X'
 #!/bin/bash
 # -vk 5 <seconds> <command>
+case ${LC_ALL-} in C*) ;; *) echo "timeout would not speak English" >&2; exit 9 ;; esac
 /usr/bin/timeout "$1" 1 2000 "${@:4}" &
-until test -e "$READY"; do sleep 0.05; done
-kill -ALRM "$!"
+until test -e "$READY" || ! kill -0 "$!" 2> /dev/null; do sleep 0.05; done
+kill -ALRM "$!" 2> /dev/null
 wait "$!"
 X
   chmod +x bin/timeout
@@ -95,15 +96,19 @@ says() { # <log> <line> ...: the log is these lines; a * stands for any text
 case_generate_limit() {
   local end='host lane: 0 passed, 1 failed' mark='time limit: generate.sh 120 s' t
   ready_timeout || return 1
-  for t in slow stubborn prints ends; do mkdir $t && echo 'int main(void) { return 0; }' > $t/main.c; done
+  for t in slow stubborn prints ends language; do mkdir $t && echo 'int main(void) { return 0; }' > $t/main.c; done
   echo 'echo started; touch "$READY"; while :; do sleep 1; done' > slow/generate.sh
   echo "trap '' TERM; $(cat slow/generate.sh)" > stubborn/generate.sh
   echo "echo '$mark'; exit 1" > prints/generate.sh
   echo 'echo "timeout: sending signal TERM to command bash" >&2; exit 124' > ends/generate.sh
+  echo 'echo "LC_ALL ${LC_ALL-is not set}"; exit 1' > language/generate.sh
   for t in slow stubborn; do READY=$PWD/$t.ready PATH=$PWD/bin:$PATH bash "$REPO/tools/host-lane.sh" $t > $t.log 2>&1; done
   for t in prints ends; do bash "$REPO/tools/host-lane.sh" $t > $t.log 2>&1; done
   says slow.log 'FAIL slow (generate)' "$mark" '    started' "$end" && says stubborn.log 'FAIL stubborn (generate)' "$mark" '    started' "$end" \
-    && says prints.log 'FAIL prints (generate)' "    $mark" "$end" && says ends.log 'FAIL ends (generate)' '    timeout: sending signal TERM to command bash' "$end"
+    && says prints.log 'FAIL prints (generate)' "    $mark" "$end" && says ends.log 'FAIL ends (generate)' '    timeout: sending signal TERM to command bash' "$end" || return 1
+  # generate.sh has the caller's language.
+  (unset LC_ALL; bash "$REPO/tools/host-lane.sh" language > none.log 2>&1); LC_ALL=C.UTF-8 bash "$REPO/tools/host-lane.sh" language > utf8.log 2>&1
+  says none.log 'FAIL language (generate)' '    LC_ALL is not set' "$end" && says utf8.log 'FAIL language (generate)' '    LC_ALL C.UTF-8' "$end"
 }
 
 # What the emulator had printed when its limit ran out decides what the lane calls it. RPCS3 and the program are stand-ins.
@@ -120,6 +125,9 @@ case $t in
   line) printf 'one\n' > TTY.log ;;
   wrong) printf 'one\ntoo\n' > TTY.log ;;
   more) printf 'one\ntwo\nthree\n' > TTY.log ;;
+  short) printf 'one\ntw\n' > TTY.log ;;
+  empty) printf '\n' > TTY.log ;;
+  extra) printf 'one\ntwo\n\n' > TTY.log ;;
   whole | good) printf 'one\ntwo\n' > TTY.log ;;
   crash) printf 'one\n' > TTY.log; echo '·F 0:00:01.2 {PPU} VM: Access violation' >> RPCS3.log ;;
   ends) echo 'timeout: sending signal TERM to command x'; exit 124 ;;
@@ -129,7 +137,7 @@ touch "$READY"
 while :; do sleep 1; done
 X
   chmod +x rpcs3
-  for t in none start line wrong more whole crash good ends; do
+  for t in none start line wrong more short empty extra whole crash good ends; do
     mkdir $t && printf "all:\n\ttouch $t.self\n" > $t/Makefile && printf 'one\ntwo\n' > $t.expected || return 1
     case $t in good | ends) path=$PATH ;; *) path=$PWD/bin:$PATH ;; esac
     READY=$PWD/$t.ready PATH=$path RPCS3=$PWD/rpcs3 PS3_TIMEOUT=300 bash "$REPO/tools/ps3-emulator-lane.sh" $t > $t.log 2>&1
@@ -138,7 +146,7 @@ X
     && says line.log 'FAIL line (timeout)' "$mark, 1 of 2 lines" "$end" \
     && says whole.log 'FAIL whole (timeout)' '    the whole expected output is there, and the program did not end' "$end" \
     && says good.log 'time: * s of 300 s' 'PASS good' 'ps3-emulator lane: 1 passed, 0 failed' || return 1
-  for t in 'wrong (output)' 'more (output)' 'crash (exit 4)' 'ends (exit 124)'; do
+  for t in 'wrong (output)' 'more (output)' 'short (output)' 'empty (output)' 'extra (output)' 'crash (exit 4)' 'ends (exit 124)'; do
     test "$(head -n 1 "${t%% *}.log")" = "FAIL $t" && ! grep -q '^time limit' "${t%% *}.log" || { cat "${t%% *}.log"; no "not: $t"; return 1; }
   done
   grep -q 'Access violation' crash.log && ! grep -q 'Missing Firmware' crash.log || { cat crash.log; no "the fatal line is not shown"; }

@@ -55,7 +55,9 @@ run_test() { # <test> -> prints PASS or FAIL
       rm -rf "$W/gen" && mkdir "$W/gen" || { echo "FAIL $1 (generate)"; return 1; }
       grc=0
       # timeout -v says on its stderr that it sent the signal. That goes to a file of its own: only timeout can write there.
-      (cd "$repo" && timeout -vk 5 120 bash -c 'exec bash "$@" 2>&3 3>&-' _ "$tabs/generate.sh" "$W/gen") 3> "$W/gen.log" >&3 2> "$W/gen.limit" || grc=$?
+      # It says so in English; generate.sh gets the caller's LC_ALL back.
+      (cd "$repo" && LC_ALL=C timeout -vk 5 120 bash -c 'if [ -n "$1" ]; then LC_ALL=$2; else unset LC_ALL; fi; shift 2; exec bash "$@" 2>&3 3>&-' \
+        _ "${LC_ALL+set}" "${LC_ALL-}" "$tabs/generate.sh" "$W/gen") 3> "$W/gen.log" >&3 2> "$W/gen.limit" || grc=$?
       if [ "$grc" != 0 ]; then
         echo "FAIL $1 (generate)"
         # tools/checks.sh looks for this line here, right after FAIL.

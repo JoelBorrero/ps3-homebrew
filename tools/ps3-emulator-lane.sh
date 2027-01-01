@@ -43,7 +43,7 @@ W=$(mktemp -d)
 trap 'rm -rf "$W"' EXIT
 
 run_test() { # <test> -> prints PASS or FAIL; returns 1 on FAIL
-  local t=${1%/} name exp work rc began lines limit=
+  local t=${1%/} name exp work rc began limit=
   name=$(basename "$t")
   exp=$t.expected
   if [ ! -f "$t/Makefile" ]; then echo "FAIL $1 (missing)"; return 1; fi
@@ -75,15 +75,16 @@ run_test() { # <test> -> prints PASS or FAIL; returns 1 on FAIL
     echo "    the whole expected output is there, and the program did not end"
     return 1
   fi
-  # The output so far, without its last byte: the run script may have added that newline. tools/checks.sh looks for the
-  # time limit's line here, right after FAIL.
-  head -c -1 "$W/actual" > "$W/begin"
+  # The output so far, without the newline that the run script added, if it says so right after the end marker.
+  # tools/checks.sh looks for the time limit's line here, right after FAIL.
+  if awk '{after = last; last = ($0 == "--- end TTY ---")} after {added = ($0 == "--- the last newline was added ---")} END {exit !added}' "$W/run.log"; then
+    head -c -1 "$W/actual" > "$W/begin"
+  else
+    cp "$W/actual" "$W/begin"
+  fi
   if [ -n "$limit" ] && head -c "$(wc -c < "$W/begin")" "$exp" | cmp -s - "$W/begin"; then
     echo "FAIL $1 (timeout)"
-    lines=$(wc -l < "$W/begin")
-    ! head -n "$((lines + 1))" "$exp" | cmp -s - "$W/actual" || lines=$((lines + 1))
-    [ -s "$W/actual" ] || lines=0
-    echo "time limit: RPCS3 $TIMEOUT s, $lines of $(wc -l < "$exp") lines"
+    echo "time limit: RPCS3 $TIMEOUT s, $(wc -l < "$W/begin") of $(wc -l < "$exp") lines"
     return 1
   fi
   if ! cmp -s "$exp" "$W/actual"; then
