@@ -54,10 +54,12 @@ run_test() { # <test> -> prints PASS or FAIL
       tabs=$(cd "$t" && pwd -P)
       rm -rf "$W/gen" && mkdir "$W/gen" || { echo "FAIL $1 (generate)"; return 1; }
       grc=0
-      (cd "$repo" && timeout -k 5 120 bash "$tabs/generate.sh" "$W/gen") > "$W/gen.log" 2>&1 || grc=$?
+      # timeout -v says on its stderr that it sent the signal. That goes to a file of its own: only timeout can write there.
+      (cd "$repo" && timeout -vk 5 120 bash -c 'exec bash "$@" 2>&3 3>&-' _ "$tabs/generate.sh" "$W/gen") 3> "$W/gen.log" >&3 2> "$W/gen.limit" || grc=$?
       if [ "$grc" != 0 ]; then
         echo "FAIL $1 (generate)"
-        if [ "$grc" = 124 ] || [ "$grc" = 137 ]; then echo "    generate.sh timed out after 120 seconds"; fi
+        # tools/checks.sh looks for this line here, right after FAIL.
+        if { [ "$grc" = 124 ] || [ "$grc" = 137 ]; } && grep -q 'sending signal' "$W/gen.limit"; then echo "time limit: generate.sh 120 s"; fi
         sed 's/^/    /' "$W/gen.log"
         return 1
       fi
@@ -94,7 +96,7 @@ run_test() { # <test> -> prints PASS or FAIL
 }
 for t in "${tests[@]}"; do
   if run_test "$t"; then passed=$((passed + 1)); else failed=$((failed + 1)); fi
-  rm -rf "$W/prog" "$W/out" "$W/build.log" "$W/gen" "$W/gen.log"
+  rm -rf "$W/prog" "$W/out" "$W/build.log" "$W/gen" "$W/gen.log" "$W/gen.limit"
 done
 echo "host lane: $passed passed, $failed failed"
 [ "$failed" = 0 ] && [ "$passed" -gt 0 ]
