@@ -1,6 +1,6 @@
 ---
-verdict: CHANGES_REQUESTED
-round: 1
+verdict: APPROVE
+round: 2
 ---
 # Code review
 
@@ -113,3 +113,62 @@ Natively: the rules test against its expected file, and the script's 29 pictures
 
 ## Still open
 The complete run, the package, the owner's play in RPCS3 and on a PS3, the sound by ear, the private word list.
+
+## Round 2
+The fixes in `d473da7`. **APPROVE**: 0 blockers, 0 majors, 2 minors, 3 nits. All findings of round 1 are gone or settled in the triage; nothing below has to wait for another round.
+All of it ran natively on the Mac with at most 3 processors, load 5 to 10. No container and no emulator, as asked: the lanes, the counted races and the big-endian run were not run again by me.
+
+### Round 1's findings
+| Finding | Now |
+|---|---|
+| QUIT and the PS menu | gone: the request holds on all six rows, and Cross on QUIT works with one and with two steps a picture |
+| TIME TRIAL, controller 1 out on the driver screen | gone: controller 2 is the player at once |
+| A record lost when the race is left | gone: it is there after MAIN MENU, and after START AGAIN |
+| PLAYERS after TIME TRIAL | gone: 4 stays 4; with two controllers pulled out meanwhile it is 2 |
+| A spare controller | gone, but for the first minor below |
+| Faults that no test sees | gone: of my 18 faults the rules test now sees 17, and the script's sound the other one (MUSIC OFF) |
+| The shield's dots | gone: 5,880 pictures beside upstream's floor and things, none differs outside the first column |
+| The computer's finish begins the minute | gone |
+| Names under the frames | gone, looked at with four on one driver |
+| The other nits | in the docs, or left as the triage says |
+
+### What the fixes could have broken
+- **Random presses:** 135,000 pictures with the sanitizers, 9 seeds, controllers that come and go often, all three modes, 27 races to their result. No error, no controller in two places, and no player lost one that stayed in.
+- **Two controllers out, one spare:** it takes the first empty place only. The second player's own controller then gets its own place back.
+- **Cup:** a spare controller stays the player's in the next race, points and `helped` begin anew.
+- **Records:** a kart that the computer drove for a time stores nothing, also when a spare controller brings it in. A worse time with a better lap stores the lap, and the file has both.
+- **START AGAIN after a finish:** the record stays, the next finish counts again.
+- **A race that never ends:** only when a person with a controller stands still and no other person has driven in: as for one player alone, and the pause has MAIN MENU. When the computer drives all, it ends.
+- **`count.c`** (read, not run): it proves what it did. The result is now known from the file that only the counted build writes, so a save in the race cannot be taken for its end. The time trial still fails without a saved record, and the cup without a record on every track.
+
+### Findings
+#### [minor] A controller can land in the place of a player who has finished, and then its owner cannot drive
+- Where: `ports/fjordrally/screens.h:415`, `spare_pad` looks only at places from `players` on; `slots_update` in `input.h` fills the first empty place. It was so before the fixes, and I did not see it in round 1.
+- Failing scenario: a race of two. Player 1 has finished and switches the controller off. Player 2's controller goes out for a moment and comes back: it gets place 1, which is finished. Measured: after GO ON and Cross the computer still drives player 2's kart, and no button helps until the result.
+- Suggested fix: in `spare_pad` a finished player's controller counts as a spare one too: `q` from 0, and `(q >= players || K[q].fin) && ctl[q].edge`. Tried natively: player 2 drives again with the first button.
+
+#### [minor] Six of ten new faults in the fixes are not seen
+- Where: `tests/host/fjordrally_rules/main.c`, `check_spare`, `check_record`, `check_buttons`. `docs/fjordrally.md:115` says that the test has "every button and stick".
+- Failing scenario: a later change makes Triangle use the item instead of the turbo, or no longer writes a better lap when the time is worse. Both tests stay green.
+- Suggested fix: the buttons in a table as the sticks are, and one finish with a worse time and a better lap. The others are less likely.
+
+| Fault | Rules test |
+|---|---|
+| PLAYERS not kept for the way back from TIME TRIAL | seen |
+| `over` not cleared for the next race | seen |
+| the computer's finish begins the minute | seen |
+| a helped kart stores a record | seen |
+| Triangle uses the item | **not seen** |
+| a better lap with a worse time is not written | **not seen** |
+| a spare controller takes a finished player's place | **not seen** |
+| the buttons do not move with the controller | **not seen** |
+| who moves into place 1 is ready at once | **not seen** |
+| taking over ends the pause with any button | **not seen** |
+
+#### Nits
+- The file is written in the race now, `fsync` included, while others still drive. The report says so. If the owner sees a jerk at a finish, write it at the next pause, result or way out instead; the record itself can stay where it is.
+- The driver screen with PLAYERS 1 and two controllers: when controller 1 is out for a moment, controller 2 is the player, and controller 1 must join with Cross, as player 2. That is the price of the fix, and Circle leads out of it.
+- `README.md`, "Controllers": "On the title and the driver screen the players behind move up" is true now for TIME TRIAL too.
+
+### Still open
+The complete run, the private word list, the owner's play in RPCS3 and on a PS3, the sound by ear.

@@ -26,3 +26,14 @@ The review requests changes: 0 blockers, 1 major, 5 minors, 7 nits. All are acce
    the way after a single race, each track's own record, and for findings 1 to 5. The views of four players: natively, by a checkpoint or by where each view's camera is. The test keeps clear of its 10 s on a busy Mac.
 5. Plant the twelve faults and the five old behaviours once each, and see them caught.
 6. `docs/fjordrally.md`, README and the report.
+
+## Round 2
+The review approves: 0 blockers, 0 majors, 2 minors, 3 nits. Small fixes, no new round, then the complete run.
+
+| Finding | Decision |
+|---|---|
+| A controller lands in the place of a player who has finished | Accepted, as proposed: a finished player's controller is a spare one too |
+| Six faults that no test sees | Accepted, all six |
+| The file is written in the race | No change. The owner's check 5 looks for a jerk |
+| Controller 1 out for a moment on the driver screen | No change. It is the price of the fix |
+| README, "Controllers" | Accepted if a sentence is wrong |
