@@ -325,14 +325,15 @@ Findings deferred at ticket close, and questions for later tickets. Add the tick
 - The sound's log line could say at which picture a gap came; the owner's log of 01.02 has one.
 
 ## From 060
-- The owner's checks are open (060's summary). They decide the tune, the delay of the sound (`HELD` in `ports/hydra/round.c`) and the strength.
-- Next for the game: two or three more tunes in `score.h`'s form, a match over several rounds with a winner, an icon, and a mark on each note for its head:
-  with a red-green weakness green and yellow notes look alike.
-- No test: a fifth controller's first press, the stick downwards, HARD's text in HOW TO PLAY.
-- Two controllers pulled out in one picture: the pause names only one.
-- A pause, MUSIC OFF and SELECT cut the tune in one sample. If the owner hears a click: fade it.
-- The mean in play is 6.9 ms with a limit of 7.0. It is counted, so it does not flicker, but another tune may pass it.
+- Next for the game: two or three more tunes in `score.h`'s form. The owner kept the tune, the beat and EASY of 01.01.
 - `ports/libdragon/`: controllers, sound and files move there when a second game of the collection needs them (Mallard, Land Grab, DamN64).
+
+## From 061
+- The owner's checks are open (061's summary): the match, the marks, the wait between rounds, and the fade by ear.
+- `hydra_frames` takes 186 to 272 s of its 300. Its script should not grow; a new case goes into `hydra_match`.
+- Two controllers that come back in the other order may get each other's number on the PS3, and then each other's head. Check 4 looks at it.
+- Three complete runs failed on time limits while other work loaded the Mac. Before a run: load below 6 for 10 minutes, and no iOS simulator or large test run of another project.
+- `small_tools_test.sh`: its test of `rpcs3_run` can look for a process that is already gone (once, under heavy load).
 
 ## Decided
 - 001 (decided at 003's close): the owner gives check results in the chat; the main session writes them into the
