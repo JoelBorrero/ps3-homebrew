@@ -42,7 +42,7 @@ if cmp -s "$src/code/hydraharmonics/logic.c" "$repo/third_party/hydra/code/hydra
 fi
 mv "$src/code/hydraharmonics/"* "$src/"
 rm -r "$src/code"
-cp "$port/Makefile" "$port"/*.h "$port"/{main,round,bot,floor}.c "$repo/ports/libdragon/"*.[ch] "$repo/engine/src/font8x8.c" "$src/"
+cp "$port/Makefile" "$port"/*.h "$port"/{main,match,round,bot,floor}.c "$repo/ports/libdragon/"*.[ch] "$repo/engine/src/font8x8.c" "$src/"
 mkdir "$src/engine"
 cp "$repo/engine/include/engine/font8x8.h" "$src/engine/"
 bash "$port/make-files.sh" "$out/romfs" > "$out/files.log" 2>&1 &

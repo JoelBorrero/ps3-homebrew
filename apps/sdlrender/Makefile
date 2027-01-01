@@ -91,6 +91,7 @@ else ifeq ($(strip $(SDLRENDER_PROGRAM)),hydra)
 TITLE		:=	Hydra Harmonics
 APPID		:=	HHYD00060
 SCRIPTFLAGS	:=	-DSDLRENDER_HYDRA
+ICON0		:=	$(SDLRENDER_REPO)/ports/hydra/ICON0.PNG
 else
 $(error "SDLRENDER_PROGRAM must be sdlrender, sdlview, sdlsurface, sdlinput, sdlaudio, sdlfiles, sdlsave, sdlcolours, sdlwindow, starfall, capture or hydra, not '$(SDLRENDER_PROGRAM)'")
 endif
