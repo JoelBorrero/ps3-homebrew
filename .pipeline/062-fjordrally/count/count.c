@@ -6,7 +6,8 @@
  *   ROMFS=<folder> ./count cup      a cup, from the title through four races to its end, back to the title, and out by QUIT
  *   ROMFS=<folder> ./count time     a time trial, whose record must be saved
  *   ROMFS=<folder> ./count stop     only the first pictures, for files that are missing or wrong
- * It prints one line, and fails when a race does not end, or when a picture is over its limit. A race has ended when the game saves. */
+ * It prints one line, and fails when a race does not end, or when a picture is over its limit. A race has ended when its result comes: the
+ * counted build writes the file race-over then (finish_race in ports/fjordrally/screens.h). The records are saved earlier, at a finish. */
 #define RT_NX_HOST_HOOKS
 #define RT_NX_HOST_FRAMEBUFFER
 #define RT_SDL_HOST_PAD
@@ -28,10 +29,10 @@ static const double slowest[5] = {0, 13.0, 14.0, 14.5, 16.3}, most_of[5] = {0, 1
 
 enum { RACE, CUP, TIME_TRIAL, STOP };
 static int run, views = 1, track, lineup;
-static uint32_t frames, races, saved_at, race_at;
+static uint32_t frames, races, over_at, race_at;
 static double ms[LONGEST * 5];
 static uint8_t racing[LONGEST * 5]; /* whether it is a picture of a race */
-static char saved[200];
+static char saved[200]; /* the saved file as it is now */
 
 static void finish(int ok, const char *why)
 {
@@ -73,16 +74,16 @@ int rt_sdl_host_pad(int index, rt_sdl_pad *pad)
     if (!races)
       race_at = t + 30;
     if (races) {
-      PRESS(saved_at + 80, CROSS);
+      PRESS(over_at + 80, CROSS);
       if (races < 4)
-        race_at = saved_at + 80;
-      PRESS(saved_at + 300, START_B); /* these two only at the end: a race begins 220 pictures earlier, and takes START as a pause */
+        race_at = over_at + 80;
+      PRESS(over_at + 300, START_B); /* these two only at the end: a race begins 220 pictures earlier, and takes START as a pause */
     }
     if (races < 4)
       pad->buttons &= ~(1u << START_B);
     if (races == 4) {
-      PRESS(saved_at + 320, UP);
-      PRESS(saved_at + 330, CROSS);
+      PRESS(over_at + 320, UP);
+      PRESS(over_at + 330, CROSS);
     }
   }
   return 1;
@@ -106,6 +107,7 @@ int rt_host_save_load(const char *path, uint8_t **data, uint32_t *size)
     return 0;
   const char *text = lineup ? "1200 300\n0 0\n0 0\n0 0\n1\n2\n" : "1200 300\n0 0\n0 0\n0 0\n1\n0\n";
   *size = (uint32_t)strlen(text);
+  snprintf(saved, sizeof saved, "%s", text);
   *data = malloc(*size);
   memcpy(*data, text, *size);
   return 1;
@@ -113,10 +115,12 @@ int rt_host_save_load(const char *path, uint8_t **data, uint32_t *size)
 
 int rt_host_save_store(const char *path, const uint8_t *data, uint32_t size)
 {
-  (void)path;
-  snprintf(saved, sizeof saved, "%.*s", (int)size, (const char *)data);
-  saved_at = frames;
-  races++;
+  if (strstr(path, "race-over")) {
+    over_at = frames;
+    races++;
+  } else {
+    snprintf(saved, sizeof saved, "%.*s", (int)size, (const char *)data);
+  }
   return 0;
 }
 
@@ -196,15 +200,15 @@ void rt_sdl_host_picture(const rt_sdl_picture *p)
   was = now;
   if (run == STOP && frames == 15)
     finish(1, "it started");
-  racing[frames] = race_at && frames > race_at + 3 && saved_at < race_at;
-  if (race_at && frames > race_at + LONGEST && saved_at < race_at)
+  racing[frames] = race_at && frames > race_at + 3 && over_at < race_at;
+  if (race_at && frames > race_at + LONGEST && over_at < race_at)
     finish(0, "a race does not end");
-  if (run == RACE && races && frames == saved_at + 100) {
+  if (run == RACE && races && frames == over_at + 100) {
     if (strncmp(saved, "1200 300\n", 9))
       finish(0, "the record of before is lost");
     report();
   }
-  if (run == TIME_TRIAL && races && frames == saved_at + 100) {
+  if (run == TIME_TRIAL && races && frames == over_at + 100) {
     int time = 0, lap = 0;
     if (sscanf(saved, "%d %d", &time, &lap) != 2 || time < 1200 || lap < 300 || lap * 3 > time)
       finish(0, "a time trial saves no record");

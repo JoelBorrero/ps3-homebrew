@@ -34,10 +34,12 @@ The patch takes parts out of `main.c` and changes these rules. Everything else i
 | Cross held through the countdown | the kart spins | not on EASY |
 | A person's kart whose controller is out, `away` | - | the computer drives it at the level's speed; no rival waits for it; `helped` keeps its time and lap out of the records |
 | Random numbers | the same at each start of a track | the clock is mixed in (`luck` in `screens.h`) |
-| The end of a race | when every person has finished | also a minute after the first of them |
-| A record | any | a race of 20 s or more, a lap of 5 s or more |
+| The end of a race | when every person has finished | also a minute after the first of them, if the person drove the kart in |
+| A record | any, stored at the result | a race of 20 s or more, a lap of 5 s or more, stored at the person's finish |
+| PLAYERS after TIME TRIAL | 1 | as before |
 
-`FJ_DRIVE` lets the computer steer for the people. Only the ticket's counted races are built with it.
+`FJ_DRIVE` lets the computer steer for the people, and writes a file `race-over` when a result comes. Only the ticket's counted races are built
+with it.
 
 ## The picture
 
@@ -46,6 +48,8 @@ It differs from upstream's in these things:
 - The sky does not widen with the turbo's zoom, and its columns are picked at a slightly other place.
 - Small views have 13 speed lines instead of 26, and "GO!" stands lower in them, where it does not cover the item.
 - There is no box for the item while there is none. In small views it is in the upper right corner.
+- Upstream darkens the first column of a view twice in a kart's shadow; here it is once.
+- On the driver screen the names stand inside all the frames. The result has "-:--.--" for a kart that still drives.
 - P1 to P4 stand beside the lap and in the result, in the players' colours.
 
 **No function with a hot loop may be longer than 4 KB.** The translator cuts code into chunks of 4 KB, and a jump from one to another
@@ -56,6 +60,9 @@ into functions that are never inlined (`PART`).
 
 Players sit in four places (`slot` in `input.h`). A controller that is pulled out leaves its place empty in a race, and the first one that
 comes in takes the first empty place, whichever it was before. On the title and the driver screen the players behind move up.
+
+A controller in a place behind the last player is a spare one. In a race and its pause it takes an empty player's place with its first button
+(`spare_pad` in `screens.h`), not by itself: a controller that is out for a second gets its own place back, and the pause comes first.
 
 ## Changing something
 

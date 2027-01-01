@@ -1,4 +1,4 @@
-/* fjordrally_rules (ticket 062): Fjordrally's rules and screens, built for the host as the game has them, without drawing. generate.sh puts
+/* fjordrally_rules (ticket 062): Fjordrally's rules and screens, built for the host as the game has them. generate.sh puts
  * the source, the host's SDL.h and the game's files on the include path. Modelled players race against the computer's karts; scripted
  * pads go through the screens. The maths come from ports/fjordrally/host/maths.h, so the results are the same on every machine: the
  * ticket's checks also run it on a big-endian CPU.
@@ -13,7 +13,7 @@
 
 #include "SDL.h"
 
-/* Upstream's files are not written for these warnings, and the drawing is not used here. */
+/* Upstream's files are not written for these warnings, and not all of the drawing is used here. */
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wunused-function"
 #pragma GCC diagnostic ignored "-Wmisleading-indentation"
@@ -38,13 +38,13 @@ static int bad;
 
 /* ---- in place of SDL */
 
-struct host_pad { int in, axis; unsigned buttons; };
+struct host_pad { int in; unsigned buttons; int axis[SDL_CONTROLLER_AXIS_TRIGGERRIGHT + 1]; };
 static SDL_GameController pad[PADS];
 static Uint32 clock_now = 5000;
 
 int SDL_GameControllerGetAttached(SDL_GameController *p) { return p->in; }
 int SDL_GameControllerGetButton(SDL_GameController *p, int button) { return p->in && p->buttons >> button & 1; }
-int SDL_GameControllerGetAxis(SDL_GameController *p, int axis) { return p->in && axis == SDL_CONTROLLER_AXIS_LEFTX ? p->axis : 0; }
+int SDL_GameControllerGetAxis(SDL_GameController *p, int axis) { return p->in ? p->axis[axis] : 0; }
 SDL_GameController *SDL_GameControllerOpen(int index) { return &pad[index]; }
 Uint32 SDL_GetTicks(void) { return clock_now += 17; }
 
@@ -240,7 +240,7 @@ static void press(int p, unsigned button)
 static void pads_in(int n)
 {
   for (int i = 0; i < PADS; i++)
-    pad[i] = (SDL_GameController){i < n, 0, 0};
+    pad[i] = (SDL_GameController){.in = i < n};
   for (int p = 0; p < 4; p++)
     slot[p] = -1;
 }
@@ -286,6 +286,28 @@ static void to_race_end(void)
     steps(1);
 }
 
+/* Whether this text is in the picture at this place: writing it there once more changes nothing. */
+static int shown(int x, int y, int size, u32 colour, const char *s)
+{
+  static u32 was[W * H];
+  memcpy(was, fb, sizeof was);
+  text(x, y, size, colour, s);
+  const int same = !memcmp(was, fb, sizeof was);
+  memcpy(fb, was, sizeof was);
+  return same;
+}
+
+static int shown_middle(int y, int size, u32 colour, const char *s)
+{
+  return shown(W / 2 - textw(s, size) / 2, y, size, colour, s);
+}
+
+static void forget_records(void)
+{
+  memset(besttime, 0, sizeof besttime);
+  memset(bestlap, 0, sizeof bestlap);
+}
+
 static void check_waits(void)
 {
   begin(2, MODE_CUP);
@@ -308,11 +330,22 @@ static void check_waits(void)
     steps(1);
   }
   CHECK(st == ST_CUPEND, "Cross ends the cup's board");
-  CHECK(pts[0] == 40 && pts[1] == 32, "the cup's points are %d and %d", pts[0], pts[1]);
+  static const int points[NK] = {10, 8, 6, 5, 4, 3, 2, 1};
+  for (int i = 0; i < NK; i++)
+    CHECK(gained[i] == points[i] && pts[i] == 4 * points[i], "place %d gets %d points, and %d in a cup", i + 1, gained[i], pts[i]);
+  /* Who has as many points as another one is before it when the last race was better. */
+  int order[NK];
+  pts[2] = pts[6] = 50;
+  K[2].rank = 7;
+  K[6].rank = 3;
+  board_order(1, order);
+  CHECK(order[0] == 6 && order[1] == 2 && order[2] == 0, "equal points: %d, %d, %d", order[0], order[1], order[2]);
   pad[1].buttons = 0;
   press(1, START);
   CHECK(st == ST_TITLE, "START does not end the cup's board");
   begin(1, MODE_CUP);
+  for (int i = 0; i < NK; i++)
+    CHECK(!pts[i], "a second cup begins with %d points", pts[i]);
   screen(ST_CUPEND);
   steps(100);
   press(0, START);
@@ -335,8 +368,7 @@ static void check_pads(void)
   steps(2);
   CHECK(slot[1] == 5 && slot[2] == 2, "a new pad is not in the empty place");
   /* What the computer drove, for a missing pad or as a rival, counts for no record; what a person drove does. */
-  memset(besttime, 0, sizeof besttime);
-  memset(bestlap, 0, sizeof bestlap);
+  forget_records();
   rt = 3000;
   finish_all(2900);
   K[1].fin = 2000;
@@ -362,6 +394,11 @@ static void check_pads(void)
   CHECK(st == ST_PAUSE && psel == PAUSE_MENU, "the pause has no fourth row");
   press(0, START);
   CHECK(st == ST_RACE, "START does not go on from MAIN MENU");
+  steps(300);
+  press(0, START);
+  press(0, DOWN);
+  press(0, CROSS);
+  CHECK(st == ST_RACE && rt < -230 && players == 1 && trk == 0 && nk == NK, "START AGAIN: screen %d, step %d", st, rt);
   press(0, START);
   press(0, DOWN);
   press(0, DOWN);
@@ -375,6 +412,209 @@ static void check_pads(void)
   steps(1);
   CHECK(quit, "START and SELECT do not leave the game");
   quit = 0;
+  /* QUIT: also in a picture of two steps, and the PS menu's request stays while the title stands on it. */
+  title(1, ROW_QUIT);
+  steps(5);
+  CHECK(!quit, "the title leaves the game by itself");
+  quit = 1;
+  steps(3);
+  CHECK(quit, "the title on QUIT forgets that the game must end");
+  quit = 0;
+  pad[0].buttons = CROSS;
+  steps(2);
+  CHECK(quit, "QUIT does not leave the game in a picture of two steps");
+  quit = 0;
+}
+
+static void check_buttons(void)
+{
+  static const struct { int axis, value, now; float steer; } sticks[] = {
+      {SDL_CONTROLLER_AXIS_LEFTX, 32767, B_RIGHT, 1}, {SDL_CONTROLLER_AXIS_LEFTX, -32767, B_LEFT, -1},
+      {SDL_CONTROLLER_AXIS_LEFTY, 32767, B_DOWN, 0}, {SDL_CONTROLLER_AXIS_LEFTY, -32767, B_UP, 0},
+      {SDL_CONTROLLER_AXIS_TRIGGERRIGHT, 32767, B_DRIFT, 0}, {SDL_CONTROLLER_AXIS_TRIGGERLEFT, 32767, B_TURBO, 0}};
+  for (unsigned i = 0; i < sizeof sticks / sizeof sticks[0]; i++) {
+    pads_in(1);
+    pad[0].axis[sticks[i].axis] = sticks[i].value;
+    input_poll(0);
+    CHECK(ctl[0].now == sticks[i].now && ctl[0].steer == sticks[i].steer, "axis %d at %d: buttons %d, steering %.1f", sticks[i].axis,
+          sticks[i].value, ctl[0].now, ctl[0].steer);
+  }
+  pads_in(1);
+  pad[0].buttons = LEFT;
+  input_poll(0);
+  CHECK(ctl[0].steer == -1, "the D-pad's left steers %.1f", ctl[0].steer);
+}
+
+/* A record is stored in the step in which a person finishes, once, and is there when the race is left. */
+static void check_record(void)
+{
+  forget_records();
+  begin(2, MODE_SINGLE);
+  steps(300);
+  remove(KEPT);
+  K[0].fin = rt;
+  K[0].best = 400;
+  const int time = K[0].fin;
+  steps(1);
+  press(1, START);
+  press(1, UP);
+  press(1, CROSS);
+  CHECK(st == ST_TITLE, "MAIN MENU does not go to the title");
+  CHECK(besttime[0] == time && bestlap[0] == 400, "a race that is left keeps %d and %d", besttime[0], bestlap[0]);
+  /* One write for each finish, none for a worse one, and the result still has the news. */
+  begin(2, MODE_SINGLE);
+  steps(300);
+  rt = 2000;
+  besttime[0] = bestlap[0] = 2000;
+  K[0].fin = 1900;
+  K[0].best = 600;
+  steps(1);
+  CHECK(access(KEPT, F_OK) == 0, "a record is not written at the finish");
+  remove(KEPT);
+  K[1].fin = 1950;
+  K[1].best = 650;
+  to_race_end();
+  CHECK(st == ST_RESULT && newrec && besttime[0] == 1900 && bestlap[0] == 600, "the result has record %d: %d, %d", newrec, besttime[0], bestlap[0]);
+  CHECK(access(KEPT, F_OK) != 0, "a record is written again");
+}
+
+/* A pad that nobody plays with takes over from one that is out, with a button and after the pause; nobody loses one. */
+static void check_spare(void)
+{
+  title(3, 0);
+  mode = MODE_SINGLE;
+  players = 2;
+  press(0, CROSS);
+  press(0, CROSS);
+  press(1, CROSS);
+  steps(JOIN_WAIT + 2);
+  press(0, CROSS);
+  CHECK(st == ST_RACE && players == 2, "no race of two with a third pad");
+  steps(300);
+  press(2, CROSS);
+  press(0, START);
+  press(2, DOWN);
+  CHECK(st == ST_PAUSE && slot[0] == 0 && slot[1] == 1 && slot[2] == 2, "a spare pad takes a place that is not empty");
+  press(0, START);
+  pad[2].buttons = CROSS;
+  pad[0].in = 0;
+  steps(1);
+  CHECK(st == ST_PAUSE && !pad_on(0), "a spare pad hides that another one is out");
+  pad[2].buttons = 0;
+  pad[0].in = 1;
+  steps(1);
+  CHECK(slot[0] == 0 && slot[2] == 2, "a pad that comes back before the spare one is used has no place");
+  pad[0].in = 0;
+  steps(1);
+  press(2, CROSS); /* GO ON */
+  CHECK(st == ST_RACE && slot[0] == 2 && slot[1] == 1 && !pad_on(2), "the spare pad does not take over: %d %d %d", slot[0], slot[1], slot[2]);
+  steps(5);
+  CHECK(st == ST_RACE && !away(&K[0]), "the computer still drives");
+  pad[0].in = 1;
+  press(0, CROSS);
+  CHECK(slot[0] == 2 && slot[1] == 1 && slot[2] == 0, "the first pad takes its place away from the spare one");
+  /* Also later in the race, but not on its result. */
+  pad[1].in = 0;
+  steps(1);
+  press(2, START);
+  CHECK(st == ST_RACE && !pad_on(1), "no race with a missing pad");
+  steps(50);
+  press(0, CROSS);
+  CHECK(st == ST_RACE && slot[1] == 0 && slot[0] == 2, "the spare pad does not take over in the race");
+}
+
+/* The minute after the first finish is for the people who still drive: a kart that the computer brings in does not begin it. */
+static void check_minute(void)
+{
+  begin(2, MODE_SINGLE);
+  steps(300);
+  pad[1].in = 0;
+  steps(1);
+  press(0, CROSS);
+  rt = 3000;
+  K[1].fin = 2999;
+  steps(5);
+  rt += LAST_WAIT + 10;
+  steps(5);
+  CHECK(st == ST_RACE, "the computer's finish ends a person's race");
+  pad[0].in = 0;
+  steps(1);
+  press(1, 0);
+  CHECK(st == ST_PAUSE, "no pause without a pad");
+  screen(ST_RACE);
+  int n = 0;
+  for (; st == ST_RACE && n < 9000; n++)
+    steps(1);
+  CHECK(st == ST_RESULT, "a race that the computer drives alone does not end");
+}
+
+/* Each player's view has that player's kart, and the signs, boards and screens have the right words. */
+static void check_pictures(void)
+{
+  static u32 whole[W * H];
+  char b[40];
+  begin(4, MODE_SINGLE);
+  steps(300);
+  draw();
+  memcpy(whole, fb, sizeof whole);
+  for (int p = 0; p < 4; p++) {
+    const int x = (p & 1) * 201, y = (p >> 1) * 121;
+    snprintf(b, sizeof b, "P%d", p + 1);
+    CHECK(shown(x + 8, y + 7, 1, player_colour[p], b), "view %d does not say %s", p + 1, b);
+    draw_world((View){0, 0, 199, 119}, cam[p], p);
+    int other = 0;
+    for (int j = 30; j < 90; j++) /* between the signs */
+      other += memcmp(whole + (y + j) * W + x, fb + j * W, 150 * sizeof(u32)) != 0;
+    CHECK(!other && hypotf(cam[p].x - K[p].x, cam[p].y - K[p].y) < 150, "view %d is not player %d's: %d rows", p + 1, p + 1, other);
+    memcpy(fb, whole, sizeof whole);
+  }
+  /* A result: a time for each that is in, and a line for the others. */
+  rt = 3000;
+  finish_all(2900);
+  for (int i = 4; i < nk; i++)
+    K[i].fin = 0;
+  to_race_end();
+  draw();
+  for (int i = 0; i < 8; i++)
+    CHECK(shown(180, 44 + i * 21, 1, PALE, i < 4 ? time_text(2900 + i) : "-:--.--"), "the result's row %d has another time", i + 1);
+  /* After a single race: the same track again or another one, each with its own record. */
+  steps(RESULT_WAIT);
+  press(0, CROSS);
+  CHECK(st == ST_TRACK && trk == 0, "a single race's result goes to screen %d", st);
+  for (int i = 0; i < 4; i++) {
+    besttime[i] = 2000 + 100 * i;
+    bestlap[i] = 600 + 20 * i;
+  }
+  for (int i = 0; i < 4; i++) {
+    draw();
+    char c[40];
+    snprintf(b, sizeof b, "BEST TIME %s", time_text(2000 + 100 * i));
+    snprintf(c, sizeof c, "BEST LAP  %s", time_text(600 + 20 * i));
+    CHECK(shown(16, H - 42, 1, WHITE, b) && shown(16, H - 30, 1, WHITE, c), "track %d shows another one's record", i + 1);
+    press(0, RIGHT);
+  }
+  /* TIME TRIAL: one kart, on the third track. */
+  begin(1, MODE_TIME);
+  CHECK(nk == 1, "%d karts in TIME TRIAL", nk);
+  press(0, START);
+  press(0, UP);
+  press(0, CROSS);
+  press(0, CROSS);
+  press(0, CROSS);
+  trk = 2;
+  press(0, CROSS);
+  steps(300);
+  draw();
+  CHECK(shown(44, 29, 1, SAND, time_text(2200)), "the race shows another track's record");
+  rt = 1900;
+  K[0].fin = 1850;
+  K[0].best = 610;
+  to_race_end();
+  CHECK(besttime[2] == 1850 && bestlap[2] == 610 && besttime[0] == 2000 && besttime[1] == 2100 && besttime[3] == 2300,
+        "the third track's record: %d, %d, %d, %d", besttime[0], besttime[1], besttime[2], besttime[3]);
+  draw();
+  CHECK(shown_middle(60, 3, WHITE, time_text(1850)) && shown_middle(96, 1, PALE, "BEST LAP 0:10.16") && shown_middle(112, 1, PALE, "RECORD 0:30.83"),
+        "the result of TIME TRIAL has other times");
 }
 
 static void check_drivers(void)
@@ -412,6 +652,44 @@ static void check_drivers(void)
   press(1, CROSS);
   press(0, CROSS);
   CHECK(st == ST_TRACK && players == 1, "TIME TRIAL is not for one player at once");
+  /* PLAYERS is as before: after Circle, and after MAIN MENU. */
+  press(0, CIRCLE);
+  press(0, CIRCLE);
+  CHECK(st == ST_TITLE && players == 4, "PLAYERS is %d after Circle in TIME TRIAL", players);
+  press(0, CROSS);
+  press(0, CROSS);
+  press(0, CROSS);
+  CHECK(st == ST_RACE && players == 1, "no TIME TRIAL");
+  press(0, START);
+  press(0, UP);
+  press(0, CROSS);
+  CHECK(st == ST_TITLE && players == 4, "PLAYERS is %d after TIME TRIAL", players);
+  /* The first pad goes out on the driver screen: the next one is the player. */
+  press(0, CROSS);
+  pad[0].in = 0;
+  steps(1);
+  press(1, CROSS);
+  CHECK(st == ST_TRACK, "TIME TRIAL: the second pad is dead when the first one is out");
+  /* Who moves up keeps the driver. */
+  title(3, 0);
+  mode = MODE_SINGLE;
+  press(0, CROSS);
+  for (int p = 0; p < 3; p++)
+    pch[p] = 5 + p;
+  press(2, CROSS);
+  pad[1].in = 0;
+  steps(1);
+  CHECK(players == 2 && slot[1] == 2 && pch[1] == 7 && pready[1] && pch[0] == 5, "who moves up has driver %d", pch[1]);
+  /* Four on one driver: each name can be read. */
+  title(4, 0);
+  press(0, CROSS);
+  for (int p = 0; p < 4; p++)
+    pch[p] = 2;
+  draw();
+  for (int p = 0; p < 4; p++) {
+    const char name[3] = {'P', '1' + p, 0};
+    CHECK(shown(8 + 2 * 97 + 11, 28 + 11 + 9 * p, 1, player_colour[p], name), "%s cannot be read", name);
+  }
 }
 
 static void check_start(void)
@@ -543,6 +821,11 @@ static void screens(void)
 {
   check_waits();
   check_pads();
+  check_buttons();
+  check_record();
+  check_spare();
+  check_minute();
+  check_pictures();
   check_drivers();
   check_start();
   check_kept();
@@ -567,6 +850,7 @@ int main(int argc, char **argv)
   tracks_load(no_progress);
   songs_load();
   audio_init();
+  shadows_init();
   pads_scan();
   if (argc == 4 && !strcmp(argv[1], "strength")) {
     strength(atoi(argv[2]), atoi(argv[3]));

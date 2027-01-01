@@ -142,3 +142,69 @@ In RPCS3 with the keyboard, then on the PS3.
 9. Send the work-time lines from the log.
    Result:
    Log or screenshot:
+
+## Round 1 fixes
+All of `04-triage.md`'s fix plan is done, and no limit changed.
+
+- **How the spare controller works:** it takes the empty place with its first button, in the pause or later in the race, not by itself. So the pause
+  always comes first, and a controller that is out for a second gets its own place back.
+- **The record** is stored, and the file written, in the step of the finish, and only when it is better. The write now falls into the race for those who
+  still drive. How long it takes on a PS3 is not known; the owner's check 5 would show a jerk when the first player finishes with a record.
+- **`count/count.c` had to change too.** It took the saved file as the sign that a race was over. With the record stored at the finish, 19 of its 34 runs
+  failed: on the first track nothing was saved, and elsewhere a part of the race counted as menu. The counted build (`FJ_DRIVE`) now writes a file
+  `race-over` at the result. The races, their numbers of pictures and the limits are as before.
+
+### Changed pictures
+Looked at each one, old beside new. Sheet: `/private/tmp/claude-501/ps3-062/deliver/pictures/round-1-changes.png`. The same screens in the older sheets there
+(`scripted-game.png`, `menus-and-boards.png`) are from before.
+
+| Picture | Reason |
+|---|---|
+| script, 80 and 98: the driver screen | the names are drawn last, so the "K" of "P1 OK" is in front of the moose's antler. The other 27 hashes and the sound's are the same |
+| several players on one driver (not in the script) | the names stand inside all the frames. Drawn over the frames, as proposed, they were hard to read |
+| a result with rivals that still drive (not in the script) | "-:--.--" |
+| the shield's dots (not in the script) | one pixel smaller, as upstream's |
+
+### Planted faults
+In copies outside the repo; the rules test caught all. Its expected file did not change.
+
+| Fault | The test says |
+|---|---|
+| left stick turned round | "axis 0 at 32767: buttons 256, steering -1.0" |
+| R2 and L2 dead | "axis 5 at 32767: buttons 0" |
+| points not reset for a new cup | "a second cup begins with 40 points" |
+| START AGAIN goes to the title | "START AGAIN: screen 0" |
+| TIME TRIAL with 8 karts | "8 karts in TIME TRIAL" |
+| equal points in the wrong order | "equal points: 2, 6, 0" |
+| the best lap as the time, on a board and in TIME TRIAL | "the result's row 1 has another time"; "the result of TIME TRIAL has other times" |
+| views of players 2 and 3 swapped, without and with their signs | "view 2 is not player 2's"; "view 2 does not say P2" |
+| who moves up gets the other's driver | "who moves up has driver 6" |
+| 4 points for fourth place | "place 4 gets 4 points, and 16 in a cup" |
+| a single race's result goes to the title | "a single race's result goes to screen 0" |
+| the first track's record on every track, shown and stored | "track 2 shows another one's record"; "the third track's record: 1850, ..." |
+| QUIT does nothing | "QUIT does not leave the game in a picture of two steps" |
+| old: `quit = ok != 0` | "the title on QUIT forgets that the game must end" |
+| old: the others are dead in TIME TRIAL | "the second pad is dead when the first one is out" |
+| old: a record only at the result | "a race that is left keeps 0 and 0" |
+| old: PLAYERS stays at 1 | "PLAYERS is 1 after Circle in TIME TRIAL" |
+| old: a spare controller cannot take over | "the spare pad does not take over: -1 1 2" |
+| old: the computer's finish begins the minute | "the computer's finish ends a person's race" |
+| old: frames over the names; no time for who still drives | "P1 cannot be read"; "the result's row 5 has another time" |
+| a spare controller takes a place that is not empty | "a spare pad takes a place that is not empty". **At first not seen**: the test now looks during the pause |
+
+Also 360,000 steps of random presses with 0 to 5 controllers that come and go, under the sanitizers: no error, no controller in two places, and nobody in
+a race lost one that stayed in. That program is not in the repo.
+
+### Runs on the final code
+With 3 processors in the lanes container.
+
+| Run | Result | Time |
+|---|---|---|
+| `fjordrally_rules` | 1 passed, 0 failed | 12 s; on the Mac the program takes 1 to 3 s |
+| `xlat_fjordrally` | 1 passed, 0 failed | 43 s |
+| `fjordrally_frames` | 1 passed, 0 failed | 226 s of 300 s in RPCS3 and 1,357 s for the build, on a Mac with a load of up to 624 from other work. The same test half an hour before, load 3: **84 s** and 303 s. Between the two only the `FJ_DRIVE` lines were added, which this build does not have |
+| `ticket_before` and `ticket_after`, whole | no complaint; 34 of 34 races | 8 min 14 s, and 13 min 50 s for the package it needs |
+
+- **The slowest picture with 4 views is still 16.1 ms.** The levels' table is the same too.
+- The rules on the big-endian CPU and under the sanitizers are in `ticket_after`, and equal.
+- Open as before: the complete run, the private word list, a PS3, the sound by ear.

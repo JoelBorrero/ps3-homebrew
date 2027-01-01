@@ -14,6 +14,8 @@ enum { PAUSE_GO_ON, PAUSE_AGAIN, PAUSE_MUSIC, PAUSE_MENU, PAUSE_ROWS };
 static int st = ST_TITLE, sel, psel, endt, quit, tick, newrec;
 static int waited;       /* steps on this result, or with everybody ready on the driver screen */
 static int had_pad[4];   /* who had a pad in the last step of the race */
+static int over[4];      /* who has finished: 1 when the computer brought the kart in, 2 when the person did */
+static int people = 1;   /* PLAYERS as the title has it: TIME TRIAL is for one, and leaves it alone */
 
 /* ---- what is kept: for each track the best time and lap in steps, then the music, then the level, in a file of the program's saves.
  * The runtime writes the file at fclose, whole and beside the old one: when that fails, the old one stays. */
@@ -113,6 +115,7 @@ static void start_race(void)
   for (int i = 0; i < players; i++) {
     cam_follow(i, 1);
     had_pad[i] = 1;
+    over[i] = 0;
   }
   play_song(T->song);
   endt = 0;
@@ -120,9 +123,16 @@ static void start_race(void)
   screen(ST_RACE);
 }
 
-static void to_title(void)
+static void title_on(void)
 {
   screen(ST_TITLE);
+  if (mode == MODE_TIME)
+    players = people;
+}
+
+static void to_title(void)
+{
+  title_on();
   sel = 0;
   demo();
 }
@@ -143,6 +153,24 @@ static void to_tracks(void)
   memset(parts, 0, sizeof parts);
 }
 
+/* A person's kart has just finished: its time and lap are kept at once, whatever happens to the race afterwards. */
+static int record(int i)
+{
+  const Kart *k = &K[i];
+  int better = 0;
+  if (k->helped) /* the computer drove a part of it */
+    return 0;
+  if (!besttime[trk] || k->fin < besttime[trk]) {
+    besttime[trk] = k->fin;
+    better = newrec = 1;
+  }
+  if (!bestlap[trk] || k->best < bestlap[trk]) {
+    bestlap[trk] = k->best;
+    better = 1;
+  }
+  return better;
+}
+
 static void finish_race(void)
 {
   static const int points[NK] = {10, 8, 6, 5, 4, 3, 2, 1};
@@ -152,18 +180,14 @@ static void finish_race(void)
     if (mode == MODE_CUP)
       pts[i] += gained[i];
   }
-  for (int i = 0; i < players; i++) {
-    if (!K[i].fin || K[i].helped) /* the computer drove a part of it */
-      continue;
-    if (!besttime[trk] || K[i].fin < besttime[trk]) {
-      besttime[trk] = K[i].fin;
-      newrec = 1;
-    }
-    if (!bestlap[trk] || K[i].best < bestlap[trk])
-      bestlap[trk] = K[i].best;
-  }
-  kept_save();
   play_song(0);
+#ifdef FJ_DRIVE /* only for the ticket's counted races: count.c learns from this file that the race is over */
+  FILE *f = fopen("race-over", "w");
+  if (f) {
+    fputs("1", f);
+    fclose(f);
+  }
+#endif
 }
 
 /* ---- the sound of the motors: upstream's, with four gears; light drivers have a higher one */
@@ -233,6 +257,7 @@ static void title_step(int e)
   case ROW_RACE:
     mode = (mode + by + 3) % 3;
     if (ok) {
+      people = players;
       if (mode == MODE_TIME)
         players = 1;
       to_drivers();
@@ -255,7 +280,8 @@ static void title_step(int e)
       screen(ST_HELP);
     break;
   default:
-    quit = ok != 0;
+    if (ok)
+      quit = 1;
   }
 }
 
@@ -268,7 +294,7 @@ static int not_joined(void)
   return -1;
 }
 
-/* A player whose pad is out leaves the driver screen, and those behind move up. One is always there. */
+/* A player whose pad is out leaves the driver screen, and those behind move up. One is always there, with the first pad that is in. */
 static void drivers_leave(void)
 {
   for (int p = 0; p < players && players > 1; p++)
@@ -283,6 +309,11 @@ static void drivers_leave(void)
       pready[3] = 0;
       players--;
       p--;
+    }
+  for (int q = 1; q < 4 && !pad_on(0); q++)
+    if (pad_on(q)) {
+      slots_swap(0, q);
+      pready[0] = 0;
     }
 }
 
@@ -333,7 +364,7 @@ static void drivers_step(void)
       sfx(taken ? S_BUMP : S_OK, 1);
     } else if (e & B_BACK) {
       sfx(S_BACK, 1);
-      screen(ST_TITLE);
+      title_on();
       return;
     }
   }
@@ -379,20 +410,37 @@ static void pause_on(void)
   sfx(S_MOVE, 1);
 }
 
+/* A pad that nobody plays with takes the place of a player whose pad is out, with its first button. Until then that one can come back,
+ * and the race has paused first. */
+static void spare_pad(void)
+{
+  for (int p = 0; p < players; p++)
+    for (int q = players; q < 4 && !pad_on(p) && !K[p].fin && (st == ST_PAUSE || !had_pad[p]); q++)
+      if (ctl[q].edge)
+        slots_swap(p, q);
+}
+
 static void race_screen_step(int e)
 {
+  spare_pad();
   race_step();
-  int all = 1, first = 0, lost = 0;
+  int all = 1, first = 0, lost = 0, better = 0;
   for (int i = 0; i < players; i++) {
     const int f = K[i].fin;
     cam_follow(i, 0);
     all &= f != 0;
-    if (f && (!first || f < first))
+    if (f && !over[i]) {
+      over[i] = pad_on(i) ? 2 : 1;
+      better |= record(i);
+    }
+    if (over[i] == 2 && (!first || f < first))
       first = f;
     lost |= had_pad[i] && !pad_on(i) && !f;
     had_pad[i] = pad_on(i);
   }
-  /* With others waiting, a race ends a minute after the first person's finish. */
+  if (better)
+    kept_save();
+  /* With others waiting, a race ends a minute after the first person's finish. A kart that the computer brings in does not count. */
   if ((all && ++endt > 240) || (first && !all && rt - first > LAST_WAIT))
     finish_race();
   else if (lost || e & B_START)
@@ -401,6 +449,7 @@ static void race_screen_step(int e)
 
 static void pause_step(int e)
 {
+  spare_pad();
   moved(e, &psel, PAUSE_ROWS);
   if (e & (B_START | B_BACK)) {
     screen(ST_RACE);
@@ -574,14 +623,17 @@ static void drivers_draw(void)
         const int in = here * 2;
         frame(x + in, y + in, 93 - 2 * in, 82 - 2 * in, player_colour[p]);
         frame(x + 1 + in, y + 1 + in, 91 - 2 * in, 80 - 2 * in, player_colour[p]);
-        snprintf(b, sizeof b, pready[p] ? "P%d OK" : "P%d", p + 1);
-        text(x + 5, y + 5 + here * 9, 1, player_colour[p], b);
         here++;
       }
     const View v = {x + 2, y + 2, 89, 78};
     const int turn = here ? (tick / 6) % 24 : 10;
     blit(&v, &kart[i][turn > 12 ? 24 - turn : turn], 44, 62, .72f, turn > 12, 0, 0);
     textc(x + 46, y + 70, 1, WHITE, chars[i].name);
+    for (int p = 0, line = 0; p < players; p++) /* inside all the frames */
+      if (pch[p] == i) {
+        snprintf(b, sizeof b, pready[p] ? "P%d OK" : "P%d", p + 1);
+        text(x + 3 + 2 * here, y + 3 + 2 * here + 9 * line++, 1, player_colour[p], b);
+      }
   }
   const int join = not_joined();
   const Char *c = &chars[pch[0]];
@@ -690,7 +742,7 @@ static void board_row(int cup, int place, int i)
     snprintf(b, sizeof b, "P%d", i + 1);
     text(150, y + 6, 1, player_colour[i], b);
   }
-  if (!cup && k->fin)
+  if (!cup)
     text(180, y + 6, 1, PALE, time_text(k->fin));
   if (mode != MODE_CUP)
     return;

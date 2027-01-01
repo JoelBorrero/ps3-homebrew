@@ -41,10 +41,14 @@ Three laps, 45 to 90 seconds. Drive through a box for an item, through cloudberr
   Cross. When all are ready and one has not joined, the screen waits 2 seconds more.
 - **A controller that is pulled out** in a race pauses it, and the pause names the player. After GO ON the computer drives that kart until a
   controller is in the empty place again. The first one that comes in takes the first empty place. The race stores no record for that kart.
-- With two or more players a race ends a minute after the first of them has finished.
+- **A spare controller**, one that is in and nobody plays with, takes the empty place with its first button, in the pause or later in the race.
+  When the first one comes back after that, it is the spare one.
+- With two or more players a race ends a minute after the first of them has finished. A kart that the computer brings in does not begin the minute.
+- The result has "-:--.--" for a kart that is still driving.
 - A result takes no button for its first second and the cup's end for three, because Cross is still being pressed. The cup's end takes START.
 - **RIVALS** is EASY at first. On EASY and NORMAL the rivals wait when they are far ahead of the best person.
-- **What is kept:** the best time and lap of each track, MUSIC and RIVALS, in `fjordrally.txt` in the folder of saved files
+- TIME TRIAL is for one. PLAYERS is as before when you come back to the title.
+- **What is kept:** the best time and lap of each track, stored when a person finishes, also if the race is left after that, MUSIC and RIVALS, in `fjordrally.txt` in the folder of saved files
   ([sdlrender.md](sdlrender.md), "Saved files"). A line that makes no sense counts as empty. When the file cannot be written, the game goes on.
 
 What differs from upstream, rule by rule and in the picture, is listed in [ports/fjordrally/README.md](../ports/fjordrally/README.md).
@@ -107,8 +111,9 @@ As Starfall ([starfall.md](starfall.md), "Build"), with `fjordrally` for `starfa
 ## Checks
 
 - `tests/host/fjordrally_rules` plays without pictures: a whole race of a modelled player on each track and level, races without a controller,
-  and the screens with scripted controllers: the waits of a result and a cup, joining, a controller out and back, the start, laps, records, the
-  saved file. The ticket's checks also run it on a big-endian CPU under QEMU and with the address and undefined-behaviour sanitizers,
+  and the screens with scripted controllers: the waits of a result and a cup, joining, a controller out and back, a spare one, the start, laps,
+  points, records, the saved file, every button and stick. It draws a few pictures: each player's view, a result, the records.
+  The ticket's checks also run it on a big-endian CPU under QEMU and with the address and undefined-behaviour sanitizers,
   and the table above. Its maths come from `ports/fjordrally/host/maths.h`, so every machine prints the same.
 - `tests/switch-host/xlat_fjordrally` (x86-64) and `tests/switch-ps3-emulator/fjordrally_frames` (RPCS3) play the same scripted game of 785
   pictures, `xlat_fjordrally/script.h`: the menus, a race of two, an item, a controller pulled out and back, the pause, MUSIC OFF, NORMAL.
@@ -134,6 +139,8 @@ people too:
 | 4 | 10.7 to 12.4 ms | 15.2 ms | 14.4 to 16.1 ms | 16.3 ms, and 15.4 ms for 99 of 100 |
 
 - With four views in a crowd a few pictures of a race may come late, 0 to 15 of 3,500 to 4,500. The race does not get slower ("The clock").
+- **On a slower PS3:** with pictures 10 % slower than this, four players would see 2 to 7 % of the pictures twice on three tracks and almost none on
+  BRYGGEKANTEN, mostly in the crowd; with 20 % slower 11 to 25 %, and 1 % on BRYGGEKANTEN. The race keeps its speed. One view stays clear even then.
 - The menus take at most 11.6 ms. The one picture that loads a track takes 30 ms: the choice of another track, or the title.
 - The start is 0.08 s of work, and reading 37 MB comes on top.
 

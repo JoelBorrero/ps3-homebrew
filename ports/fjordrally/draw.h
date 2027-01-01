@@ -250,7 +250,7 @@ PART void draw_shield(View v, const Thing *t, float p, float ground)
   for (int e = 0; e < 14; e++) {
     const float an = e * 2 * PI / 14 + rt * .09f;
     const int x = t->sx + cosf(an) * 21 * p, y = ground - (15 + sinf(an) * 17) * p;
-    const float z = 1 + p * .9f;
+    const int z = 1 + p * .9f;
     for (int yy = 0; yy < z; yy++)
       for (int xx = 0; xx < z; xx++)
         if (x + xx >= 0 && x + xx < v.w && y + yy >= 0 && y + yy < v.h)
