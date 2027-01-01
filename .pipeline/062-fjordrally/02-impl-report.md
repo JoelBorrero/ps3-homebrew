@@ -132,15 +132,66 @@ CHECKS FAILED (logs in /logs/checks)
 | `capture_replays` | 624 |
 | `xlat_fjordrally` | 321 |
 
+### The second complete run
+2027-01-01, 09:08 to 10:20, on `b22dd20`, allowed by the coordinator: **six failures, five of them time limits.** 71 min 56 s. No third run was started.
+
+```
+tools tests: 3 passed (4 on the disk)
+host: 73 passed (72 + 1), 18 by exit code only
+switch-host: 16 passed (19 + 1)
+switch-ps3-emulator: 16 passed (16 + 1)
+ps3-emulator: NOT RUN, the plan's lanes: line does not name it (15 tests)
+big-endian: NOT RUN, the plan's lanes: line does not name it (46 tests)
+failures:
+  tests-tools/small_tools_test.sh: exit 1
+  switch-ps3-emulator/fjordrally_frames: exit 1
+  switch-host/xlat_capture: exit 1
+  switch-host/xlat_capture_match: exit 1
+  switch-host/xlat_fjordrally: exit 1
+  switch-host/xlat_hydra: exit 1
+CHECKS FAILED (logs in /logs/checks)
+```
+
+| Failed job | Ended | What its log says | The Mac then | Alone afterwards, load 3 to 5 |
+|---|---|---|---|---|
+| `small_tools_test.sh` | 09:10:44 | a wrong result, see below | load 12, one `flutter_tester` | passed, 55 s |
+| `fjordrally_frames` | 09:41:30 | RPCS3 over 300 s | load 22 to 53, one to four testers from 09:37 | passed, 375 s with the build |
+| `xlat_capture` | 09:48:33 | `generate.sh` over 120 s | load 22 to 23, four testers | passed, 83 s in all |
+| `xlat_capture_match` | 09:49:47 | `generate.sh` over 120 s | load 21 to 22, four testers | passed, 78 s in all |
+| `xlat_fjordrally` | 09:51:23 | `generate.sh` over 120 s | load 20 to 21, four testers | passed, 93 s in all |
+| `xlat_hydra` | 09:51:52 | `generate.sh` over 120 s | load 20 to 21, three or four testers | passed, 61 s in all |
+
+- **The Mac:** quiet for the first minutes. At 09:21 an iOS simulator started (`launchd_sim`, `SpringBoard`, `xcodebuild`), and the load went to 769 at 09:28.
+  From 09:39 to 10:09 three or four `flutter_tester` processes ran. The stop rule covers only the first 10 minutes, so the run went on.
+- **The five time limits:** none shows a wrong result, but a test that was cut off has not shown a right one either; the runs alone do. Two of the five are this
+  ticket's tests.
+- **`small_tools_test.sh` is not a time limit.** Its case `rpcs3_run`, step "TERM right after the start", wants exit 143 and no output. The exit was 143, but bash
+  wrote "planted.sh: line 25: wait_for: No record of process 2020". Line 25 is `keep()` in `tools/rpcs3-run.sh`, which only the trap at the exit calls, just before
+  `rm -rf`. So bash most likely lost track of a process while it cleaned up; the cause inside bash is not proven. The same case
+  12 more times, on the quiet Mac: no failure.
+  This ticket changes nothing in `tools/` or `tests/tools/`. The test can fail again, and it needs a look of its own.
+
+| Job | Seconds, with the build |
+|---|---|
+| `fjordrally_frames` (the slowest, failed) | 1,654 |
+| `starfall_frames` | 1,333 |
+| `capture_frames` | 1,266 |
+| `hydra_frames` | 1,035 |
+| `package/fjordrally` | 995 |
+| `tests-tools/package_test.sh` | 990 |
+| `capture_replays` | 775 |
+
 ## Known gaps / doubts
-- In the complete run `generate.sh` (120 s) and `fjordrally_frames` (300 s) kept their limits beside five other jobs, but no run is green yet. A Mac with
-  other heavy work at the same time is the risk, for this ticket's tests and the others'.
+- **No complete run is green.** The first had one failure, the second six. Each failed job passed alone. In the second run `xlat_fjordrally` and
+  `fjordrally_frames` went over their limits (120 s and 300 s) beside five other jobs, while another project kept the Mac busy. The first run had them
+  inside the limits.
+- `small_tools_test.sh` failed once with an extra line from bash, not with a time limit. The cause is not proven.
 - Nothing ran on a PS3, and nobody heard the sound. Speed is an estimate; four views are the closest to the limit.
 - NORMAL's average player wins 69 %, and the target ends at 70 %. The number does not change by itself (the seeds are fixed), but a small change of
   the rules can move it over.
 - The players in that table are models.
 - With four views, two players' names can lie over each other when their karts are far away and in line.
-- The private word list was not at hand.
+- The private word list was used in both complete runs: no hit. Neither run is green for the reasons above.
 - For the owner to look at and hear: `/private/tmp/claude-501/ps3-062/deliver/` (whole races with 1 to 4 views, menus and boards, 9 tunes).
 
 ## Owner's checklist and results
