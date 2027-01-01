@@ -208,3 +208,25 @@ With 3 processors in the lanes container.
 - **The slowest picture with 4 views is still 16.1 ms.** The levels' table is the same too.
 - The rules on the big-endian CPU and under the sanitizers are in `ticket_after`, and equal.
 - Open as before: the complete run, the private word list, a PS3, the sound by ear.
+
+## Round 2 fixes
+- **`spare_pad`:** a finished player's controller is a spare one too. In the review's case, player 2, whose controller came back into the finished player 1's place,
+  drives again with the first button. The docs and the README's "Controllers" say it; nothing else in the README was wrong.
+- **The tests** have lines for the six faults, and a table of all 12 buttons. Each fault was planted once, in a copy outside the repo:
+
+| Fault | The rules test says |
+|---|---|
+| Triangle uses the item | "button 0x8 does 8" |
+| a better lap with a worse time is not written | "a better lap in a worse time: the file has 0 and 0" |
+| a spare controller takes a finished player's place | "a spare pad takes the place of who has finished" |
+| the buttons do not move with the controller | "taking over with Down: screen 4, pad 0, row 2" |
+| who comes into place 1 is ready at once | "who comes into the first place is ready at once" |
+| taking over ends the pause with any button | "taking over with Down: screen 3, pad 0, row 1" |
+| the old `spare_pad` | "the second player cannot drive from the place of who has finished" |
+
+- Round 1's 26 faults were planted again, and all are seen.
+- **Run natively on the Mac only:** the whole rules test gives its expected file, which did not change, also with the address and undefined-behaviour sanitizers.
+  120,000 steps of random presses with the sanitizers: no error.
+- **Not run on this code: every lane, the big-endian rules, the counted races and the package.** They come with the complete run. GCC has not compiled the new
+  test lines yet, only clang.
+- **The scripted game's pictures cannot change:** nobody finishes in it, and it has no controller behind the players, so `spare_pad` does nothing there, as before.

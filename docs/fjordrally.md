@@ -41,7 +41,8 @@ Three laps, 45 to 90 seconds. Drive through a box for an item, through cloudberr
   Cross. When all are ready and one has not joined, the screen waits 2 seconds more.
 - **A controller that is pulled out** in a race pauses it, and the pause names the player. After GO ON the computer drives that kart until a
   controller is in the empty place again. The first one that comes in takes the first empty place. The race stores no record for that kart.
-- **A spare controller**, one that is in and nobody plays with, takes the empty place with its first button, in the pause or later in the race.
+- **A spare controller**, one that nobody plays with or whose player has finished, takes the empty place with its first button, in the pause or
+  later in the race.
   When the first one comes back after that, it is the spare one.
 - With two or more players a race ends a minute after the first of them has finished. A kart that the computer brings in does not begin the minute.
 - The result has "-:--.--" for a kart that is still driving.

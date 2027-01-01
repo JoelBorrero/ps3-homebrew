@@ -218,7 +218,9 @@ static void strength(int n, int seed)
 
 enum { CROSS = 1u << SDL_CONTROLLER_BUTTON_A, CIRCLE = 1u << SDL_CONTROLLER_BUTTON_B, SELECT = 1u << SDL_CONTROLLER_BUTTON_BACK,
        START = 1u << SDL_CONTROLLER_BUTTON_START, UP = 1u << SDL_CONTROLLER_BUTTON_DPAD_UP, DOWN = 1u << SDL_CONTROLLER_BUTTON_DPAD_DOWN,
-       LEFT = 1u << SDL_CONTROLLER_BUTTON_DPAD_LEFT, RIGHT = 1u << SDL_CONTROLLER_BUTTON_DPAD_RIGHT };
+       LEFT = 1u << SDL_CONTROLLER_BUTTON_DPAD_LEFT, RIGHT = 1u << SDL_CONTROLLER_BUTTON_DPAD_RIGHT,
+       SQUARE = 1u << SDL_CONTROLLER_BUTTON_X, TRIANGLE = 1u << SDL_CONTROLLER_BUTTON_Y,
+       L1 = 1u << SDL_CONTROLLER_BUTTON_LEFTSHOULDER, R1 = 1u << SDL_CONTROLLER_BUTTON_RIGHTSHOULDER };
 
 static void steps(int n)
 {
@@ -439,10 +441,16 @@ static void check_buttons(void)
     CHECK(ctl[0].now == sticks[i].now && ctl[0].steer == sticks[i].steer, "axis %d at %d: buttons %d, steering %.1f", sticks[i].axis,
           sticks[i].value, ctl[0].now, ctl[0].steer);
   }
-  pads_in(1);
-  pad[0].buttons = LEFT;
-  input_poll(0);
-  CHECK(ctl[0].steer == -1, "the D-pad's left steers %.1f", ctl[0].steer);
+  static const struct { unsigned button; int now; float steer; } buttons[] = {
+      {CROSS, B_GAS, 0}, {SQUARE, B_BRAKE, 0}, {CIRCLE, B_ITEM, 0}, {TRIANGLE, B_TURBO, 0}, {L1, B_TURBO, 0}, {R1, B_DRIFT, 0},
+      {START, B_START, 0}, {SELECT, B_SEL, 0}, {UP, B_UP, 0}, {DOWN, B_DOWN, 0}, {LEFT, B_LEFT, -1}, {RIGHT, B_RIGHT, 1}};
+  for (unsigned i = 0; i < sizeof buttons / sizeof buttons[0]; i++) {
+    pads_in(1);
+    pad[0].buttons = buttons[i].button;
+    input_poll(0);
+    CHECK(ctl[0].now == buttons[i].now && ctl[0].steer == buttons[i].steer, "button %#x does %d, steering %.1f", buttons[i].button, ctl[0].now,
+          ctl[0].steer);
+  }
 }
 
 /* A record is stored in the step in which a person finishes, once, and is there when the race is left. */
@@ -476,6 +484,16 @@ static void check_record(void)
   to_race_end();
   CHECK(st == ST_RESULT && newrec && besttime[0] == 1900 && bestlap[0] == 600, "the result has record %d: %d, %d", newrec, besttime[0], bestlap[0]);
   CHECK(access(KEPT, F_OK) != 0, "a record is written again");
+  /* A better lap in a worse time is written too. */
+  begin(1, MODE_SINGLE);
+  steps(300);
+  rt = 2100;
+  K[0].fin = 2000;
+  K[0].best = 550;
+  steps(1);
+  forget_records();
+  kept_load();
+  CHECK(besttime[0] == 1900 && bestlap[0] == 550, "a better lap in a worse time: the file has %d and %d", besttime[0], bestlap[0]);
 }
 
 /* A pad that nobody plays with takes over from one that is out, with a button and after the pause; nobody loses one. */
@@ -521,6 +539,33 @@ static void check_spare(void)
   steps(50);
   press(0, CROSS);
   CHECK(st == ST_RACE && slot[1] == 0 && slot[0] == 2, "the spare pad does not take over in the race");
+
+  /* Who has finished needs no pad: nobody takes that place, and a pad in it is a spare one. */
+  begin(2, MODE_SINGLE);
+  steps(300);
+  K[0].fin = rt;
+  K[0].best = 400;
+  pad[2].in = 1;
+  steps(1);
+  pad[0].in = 0;
+  steps(1);
+  press(2, CROSS);
+  CHECK(st == ST_RACE && slot[0] == -1 && slot[2] == 2, "a spare pad takes the place of who has finished");
+  pad[2].in = pad[1].in = 0;
+  steps(1);
+  pad[1].in = 1; /* it comes back, into the first place */
+  steps(1);
+  CHECK(st == ST_PAUSE && slot[0] == 1 && !pad_on(1), "the second pad is not in the first place: %d %d", slot[0], slot[1]);
+  press(1, CROSS);
+  CHECK(st == ST_RACE && slot[1] == 1 && !away(&K[1]), "the second player cannot drive from the place of who has finished");
+  /* The button goes with the pad: held, it counts once, and only GO ON ends the pause. */
+  pad[0].in = 1;
+  steps(1);
+  pad[1].in = 0;
+  steps(1);
+  pad[0].buttons = DOWN;
+  steps(2);
+  CHECK(st == ST_PAUSE && slot[1] == 0 && psel == PAUSE_AGAIN, "taking over with Down: screen %d, pad %d, row %d", st, slot[1], psel);
 }
 
 /* The minute after the first finish is for the people who still drive: a kart that the computer brings in does not begin it. */
@@ -670,6 +715,16 @@ static void check_drivers(void)
   steps(1);
   press(1, CROSS);
   CHECK(st == ST_TRACK, "TIME TRIAL: the second pad is dead when the first one is out");
+  /* Who comes into the first place like that has not chosen yet. */
+  title(2, 0);
+  mode = MODE_SINGLE;
+  players = 1;
+  press(0, CROSS);
+  press(0, CROSS);
+  CHECK(st == ST_CHAR && pready[0], "the first player is not ready");
+  pad[0].in = 0;
+  steps(1);
+  CHECK(st == ST_CHAR && slot[0] == 1 && !pready[0], "who comes into the first place is ready at once");
   /* Who moves up keeps the driver. */
   title(3, 0);
   mode = MODE_SINGLE;

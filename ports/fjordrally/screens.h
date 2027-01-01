@@ -410,13 +410,13 @@ static void pause_on(void)
   sfx(S_MOVE, 1);
 }
 
-/* A pad that nobody plays with takes the place of a player whose pad is out, with its first button. Until then that one can come back,
- * and the race has paused first. */
+/* A pad that nobody plays with, or whose player has finished, takes the place of a player whose pad is out, with its first button. Until
+ * then that one can come back, and the race has paused first. */
 static void spare_pad(void)
 {
   for (int p = 0; p < players; p++)
-    for (int q = players; q < 4 && !pad_on(p) && !K[p].fin && (st == ST_PAUSE || !had_pad[p]); q++)
-      if (ctl[q].edge)
+    for (int q = 0; q < 4 && !pad_on(p) && !K[p].fin && (st == ST_PAUSE || !had_pad[p]); q++)
+      if ((q >= players || K[q].fin) && ctl[q].edge)
         slots_swap(p, q);
 }
 

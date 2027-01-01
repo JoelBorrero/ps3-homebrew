@@ -61,7 +61,7 @@ into functions that are never inlined (`PART`).
 Players sit in four places (`slot` in `input.h`). A controller that is pulled out leaves its place empty in a race, and the first one that
 comes in takes the first empty place, whichever it was before. On the title and the driver screen the players behind move up.
 
-A controller in a place behind the last player is a spare one. In a race and its pause it takes an empty player's place with its first button
+A controller in a place behind the last player is a spare one, and so is that of a player who has finished. In a race and its pause it takes an empty player's place with its first button
 (`spare_pad` in `screens.h`), not by itself: a controller that is out for a second gets its own place back, and the pause comes first.
 
 ## Changing something
