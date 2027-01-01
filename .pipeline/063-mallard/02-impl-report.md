@@ -35,7 +35,7 @@ round: 1
 - The head shakes by 2 pixels in a miss, not 1: it was hard to see.
 
 ## Lanes run
-No complete run, as ordered: it comes after the code review.
+Before the code review, one by one. The complete run is below.
 - native, Mac, clang: both host tests all right; the same with address and undefined-behaviour sanitizers.
 - host, in the container: `bash tools/host-lane.sh tests/host/mallard_rules tests/host/mallard_match` - 2 passed, 0 failed.
 - big-endian rules: same lines. The 19 files of `romfs.sha256`: same bytes on the Mac and in the container.
@@ -89,6 +89,28 @@ The rules print the same lines on the big-endian CPU.
 - `xlat_mallard` in the switch-host lane: 1 passed, 0 failed, 52 s. Before that it failed once: `generate.sh` met its 120 s while I held it to one processor beside another ticket's complete run. With the usual three it takes well under half of that.
 - `mallard_frames` with the lane's own script and its 300 s: 1 passed, 0 failed, 73 s in RPCS3.
 - The count of whole rounds: the same times and the same two last boards.
+
+## Complete run 1: FAILED
+`tools/checks.sh 063-mallard` on 26d7d73 (base 939b38f), 2027-01-01 16:47 to 17:59, 6 jobs. It ended `CHECKS FAILED`, with five failed jobs, all of them other games. Of this ticket everything passed: both host tests,
+`xlat_mallard` (130 s in all), `mallard_frames` (180 s of 300), the package, and the ticket's own checks with the strength table and the whole rounds.
+Passed: host 75, switch-host 17 of 21, switch-ps3-emulator 17 of 18, tools' tests 4 of 4.
+
+There was no second try: the script gives none when something else than a time limit has failed, and `hydra_frames` counts as such.
+
+| Job | In the run | Alone, same command and limits |
+|---|---|---|
+| `xlat_capture` | `generate.sh` met 120 s, ended 17:43 | passed |
+| `xlat_capture_match` | the same, 17:43 | met 120 s once more, on a very loaded Mac; then passed. Its `generate.sh` takes 57 s there |
+| `xlat_fjordrally` | the same, 17:45 | passed |
+| `xlat_hydra` | the same, 17:45 | passed, 109 s in all |
+| `hydra_frames` | RPCS3 met 300 s at 17:29. The whole output was there, but the program had not ended | passed, 127 s of 300 |
+
+- **The four translations: the load.** They ran side by side. The Mac's load was 23 at 17:39, 43 at 17:40 and 35 to 38 until 17:44. Programs that are not ours ran all the time (tests of another project). `generate.sh` prints nothing
+  on the way, so how far it came is not known.
+  When `xlat_capture_match` failed alone, the load was not logged; its 15-minute mean was 127 at 18:40.
+- **`hydra_frames`: not proven.** After its last line the program waits for the last picture and the RSX, and ends. I ran it 10 times alone, 6 of them with 8 busy loops beside it: it ended each time, 1.3 to 4.3 s after the last line under
+  that load. So either the last line came in the last seconds of the 300, or there is a rare hang at the end. The run keeps no times of the lines, so I cannot tell which. Before it, the load rose to 44 (17:23).
+  Hydra's files, `translator/` and `engine/` have no difference from the base. `apps/sdlrender` has only Mallard's branches more.
 
 ## Known gaps / doubts
 - **Time in RPCS3.** RPCS3 compiles the program for 65 s, then the 420 pictures take 8 s (from its log). So the plan's remedy, fewer pictures, would save almost nothing, and I left the script as it is. Nobody has measured it
