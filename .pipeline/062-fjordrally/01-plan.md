@@ -1,5 +1,5 @@
 ---
-status: draft
+status: approved
 ticket: 062
 base_sha: 4e7e751b2e66d8d801d36526d0d18ff343882874
 lanes: host, switch-host, switch-ps3-emulator
@@ -8,7 +8,7 @@ round: 1
 # 062: Fjordrally
 
 (M) is measured in a prototype outside the repo, (E) is an estimate. The prototype was translated, counted and played by scripts. A script of 620 pictures (menus, a race of two, the
-pause) gave the same 23 picture hashes and the same sound hash in RPCS3 as on the Mac (M). No lane of the repo ran, nothing ran on a PS3, and nobody has heard the sound.
+pause) gave the same 23 picture hashes and the same sound hash in RPCS3 as on the Mac (M). No lane of the repo ran, nothing ran on a PS3, and nobody has heard the sound. The review's findings (`00-plan-review.md`) are in this text, marked with their numbers.
 
 ## Goal
 Fjordrally, an open-source kart racer in C and SDL2, runs translated on the PS3: 1 to 4 players in split screen against computer karts, 8 animal drivers, 4 tracks, 9 items,
@@ -31,7 +31,8 @@ drifting, turbo, cup, single race and time trial, in English. This ticket gives 
      `audio.h`; I recognise none, but I read them and did not hear them. So the owner listens (check 2). Nothing is changed for this reason.
 
 3. **What the port changes.** `ports/fjordrally/fjordrally.patch` takes parts out of upstream's files and calls ours. Our parts are files of their own, because upstream's lines are up to
-   300 characters long and a patch of them cannot be read: `input.h`, `draw.h` (sky, floor, sprites, things), `mixer.h`, `files.h`, `tune.h`.
+   300 characters long and a patch of them cannot be read: `input.h`, `draw.h` (sky, floor, things, the race's signs), `mixer.h`, `files.h`, `tune.h`, `screens.h` (menus, pause, results, the
+   main loop). So in `main.c` the patch only takes parts away and changes rules. The rules it changes are a list in the README, and the review reads it against that list (m10).
 
 4. **Speed.** Whole races of 6,000 pictures with 8 karts, items and sound; the computer drives the people's karts too. Milliseconds of a picture by 040's method at its high end (M, counted;
    the time is E). The copy to the RSX is not in it, about 1 ms.
@@ -44,7 +45,7 @@ drifting, turbo, cup, single race and time trial, in English. This ticket gives 
    | 4 | 52 / 73 | 11.9, 11.8, 11.0, 12.1 | 17.3, 16.7, 14.7, 16.9 (99 % under 13.7 to 16.0) |
 
    Upstream's numbers are 300 pictures on one track. The low end is about a third. The menus take at most 11 ms, a pause 2.5 ms; choosing another track takes one picture of 32 ms.
-   - **What a player gets:** 60 pictures a second with 1 to 3 views. With 4 views 60 too, but at the start and in a crowd single pictures may come one refresh late. The rules make 60 steps
+   - **What a player gets:** 60 pictures a second with 1 to 3 views. With 4 views 60 too, but in a crowd a few pictures may come late. The rules make 60 steps
      a second by the clock, so the race never gets slower: such a picture makes two steps.
    - What took the most, and what the prototype does about it:
 
@@ -58,6 +59,8 @@ drifting, turbo, cup, single race and time trial, in English. This ticket gives 
    - **No hot function may be longer than 4 KB**: the README says so.
    - **The picture differs from upstream's in four things:** the sky does not widen with the turbo's zoom, its columns are picked at a slightly other place, small views have 13 speed lines
      instead of 26, and "GO!" stands lower in small views, where it covered the item.
+   - **With 4 views (M4):** the things are sorted by a merge sort on whole numbers instead of `qsort`, and an empty item box is not drawn. The review measured 15.7 to 16.2 ms for the slowest
+     picture and 14.8 to 15.3 for 99 %, and 2 to 8 late pictures of 2,800 instead of 22 to 58.
    - Colours are stored as R, G, B, A (`generate.sh` swaps the constants with one `sed`; all of upstream's colour arithmetic is the same for red and blue). So nothing is converted.
    - **Reserve, not used:** the floor reads a map of 4 MB, partly across its rows. A model of the PS3's caches gives 0.9 to 1.4 ms of waiting on average and 3.1 ms at most (E); stored in
      tiles of 16x8 it is 0.4 to 0.9 and 1.1. The high end's 4 cycles an instruction should cover it. If the owner's time lines say otherwise, tiles come first.
@@ -73,8 +76,7 @@ drifting, turbo, cup, single race and time trial, in English. This ticket gives 
 
    - 37 MB in all, made in 3 s. All are read at the start: 0.15 s of work (M, counted) and the disk, together 2 to 4 s (E). Upstream's picture with the red bar is shown meanwhile.
    - No file is over 6.1 MB (docs/translator.md, "Memory on the PS3 (044)": up to 24 MB is safe). The heap has 96 MB.
-   - The sprites and tunes are the same bytes from clang on the Mac and GCC on x86-64; the tracks are not, because the two C libraries' `sinf` and `atan2f` differ (M). So the files are always
-     made in the lanes container, and `romfs.sha256` has that build's sums.
+   - With the maths of decision 11 (M3) the files are the same bytes on the Mac and in the lanes container. `romfs.sha256` has their sums.
 
 6. **What a player sees**
 
@@ -84,8 +86,9 @@ drifting, turbo, cup, single race and time trial, in English. This ticket gives 
    | CHOOSE YOUR DRIVER | each player's frame has a colour; Cross: ready; Circle: back |
    | Track | left, right; best time and lap; Cross: race; Circle: back. A cup goes through all four |
    | Race | below. 3, 2, 1, GO! Three laps, 45 to 90 s |
-   | PAUSE | GO ON, START AGAIN, MUSIC, MAIN MENU |
-   | Result, cup's end | Cross: go on (single race: the track again, so the next race is two presses away) |
+   | PAUSE | GO ON, START AGAIN, MUSIC, MAIN MENU. START always goes on; a line says that START and SELECT leave the game |
+   | Result | Cross: go on (single race: the track again, so the next race is two presses away). No button counts for the first 60 pictures, and "CROSS: GO ON" comes then (M1) |
+   | Cup's end | START: go on, after 180 pictures (M1) |
 
    | PS3 | In a race | As in our Kart Racer |
    |---|---|---|
@@ -98,10 +101,15 @@ drifting, turbo, cup, single race and time trial, in English. This ticket gives 
 
    - **One pad is enough**, so RPCS3's keyboard is too. In menus Circle goes back; upstream had it as OK.
    - **PLAYERS follows the pads:** it is set to the number of pads that are in, and can be set lower. On the driver screen a pad that is not in yet joins as the next player with Cross.
-     A pad that comes later waits for the next driver screen.
-   - **A pad that is pulled out** in a race pauses it, and the pause says "P2: CONTROLLER OFF". After GO ON the computer drives that kart until a pad is in that place again.
+     A pad that comes later waits for the next driver screen. When all are ready and a pad is in that has not joined, the screen stays 2 s more and shows "P2: CROSS TO JOIN" (m7).
+   - **A pad that is pulled out** in a race pauses it, and the pause says "P2: CONTROLLER OFF". After GO ON the computer drives that kart until a pad is in that place again,
+     at the level's speed as a rival. A race in which it did so stores neither best time nor best lap for that kart (M2).
    - **A race cannot hang:** with two or more players it ends 60 s after the first of them has finished. One player alone has all the time.
-   - Pads count in the order of their numbers. A fifth pad does nothing.
+   - Pads count in the order of their numbers. A fifth pad does nothing. With two pads out, the first that comes back takes the first empty place; the README says so.
+   - **Who is who (m8):** P1 to P4 in their colours beside the lap, over the karts and in the result.
+   - **The start (m2):** holding Cross all through the countdown does not spin the kart on EASY. HOW TO PLAY says "CROSS AT 1: A FAST START".
+   - **Items (m3, m4):** HOW TO PLAY says under each picture what it does. With one view "CIRCLE: USE" stands under the box until the first item was used. An empty box is not drawn; in small
+     views it is in the upper right corner.
 
 7. **English.** Every text is in "All texts" below. Drivers' and tracks' names stay; what they are is said in English. The font keeps Æ, Ø and Å. The screens were looked at (M).
 
@@ -124,10 +132,13 @@ drifting, turbo, cup, single race and time trial, in English. This ticket gives 
      and drifts. They are models, not people. A fourth one that reacts after 0.22 s swings from side to side, takes 100 to 190 s and is last everywhere: a person who brakes does better.
 
 10. **What is kept.** One text file, `fjordrally.txt`, in the folder of saved files: for each track the best time and lap in steps, then music on or off, then the level. Read with limits;
-    a broken or missing one counts as empty. Written after a race and when a choice changes. When it cannot be written, the game goes on.
+    a broken or missing one counts as empty, and so does a race under 20 s or a lap under 5 s (m6). Written after a race and when a choice changes. When it cannot be written, the game goes on,
+    and the old file stays whole: the runtime saves at `fclose`, a new file beside the old one (041).
 
 11. **The same race everywhere.** The step is fixed, 60 a second. Random numbers are upstream's own generator. Upstream sets it when a track is loaded, so a track's first race always had
     the same luck; the port mixes the clock in at each start (the lanes' clock is virtual). Floats are single, with `-ffp-contract=off` and without upstream's `-ffast-math`.
+    The host's test and `make-files.c` get `sinf`, `cosf`, `atan2f`, `hypotf`, `powf` and `expf` from one small header, worked out in double and rounded once (M3), so neither depends on the
+    machine's C library. The translated program keeps the functions of 040 and 051. The rules are compared on a big-endian CPU before the expected file is fixed.
     A picture that comes between 0.75 and 1.25 refreshes after the last one is one step, so 59.94 Hz does not stutter; at most 4 steps a picture.
 
 ## Acceptance criteria (testable)
@@ -137,10 +148,13 @@ drifting, turbo, cup, single race and time trial, in English. This ticket gives 
 - [ ] The short script gives the same picture and sound hashes on x86-64 and in RPCS3, and every picture comes through the picture hook.
 - [ ] Whole races without pictures give the same places, times and state on x86-64 and on a big-endian CPU: the translated rules, all four tracks.
 - [ ] A cup goes from the title through four races to its end and back to the title. A time trial saves a record that the next start shows.
-- [ ] Speed, on all four tracks, a whole race each: slowest picture 15.5 ms with 1, 2 and 3 views; with 4 views 17.5 ms, and 99 % of the pictures under 16.2 ms. Menus 12 ms, but for the
-      picture that changes the track.
+- [ ] Speed, on all four tracks, a whole race each with two line-ups: slowest picture 13.0, 14.0 and 15.0 ms with 1, 2 and 3 views (m9); with 4 views 16.5 ms, and 99 % of the pictures under
+      15.7 ms (M4). Menus 12 ms, but for the picture that changes the track.
+- [ ] A result stays while somebody taps Cross: 60 pictures, the cup's end 180, and the cup's end does not take Cross (M1).
+- [ ] A kart whose pad is out does not win more than a rival does, and its race stores no record (M2).
 - [ ] The time from the first picture to the title is at most 0.3 s of counted work.
-- [ ] Decision 9's levels: slow is first or second in at least 75 % of all races on EASY and 95 % on the first track; average wins 40 to 70 % on NORMAL; good wins under 50 % on HARD.
+- [ ] Decision 9's levels: slow is first or second in at least 75 % of all races on EASY and 95 % on the first track; slow 0 to 15 % and average 40 to 70 %
+      win on NORMAL; good wins 10 to 50 % on HARD (m5).
 - [ ] A pad pulled out pauses and is named; the computer drives; the pad comes back. A race of two in which one stands still ends.
 - [ ] MUSIC OFF and the level are kept after a new start. A cut or senseless `fjordrally.txt` gives an empty record and no crash.
 - [ ] A missing or cut file ends the game with `fjordrally: ...` on the TTY.
@@ -148,8 +162,8 @@ drifting, turbo, cup, single race and time trial, in English. This ticket gives 
 
 ## Files in scope
 - `third_party/fjordrally/` - the six files, `UPSTREAM.md`
-- `ports/fjordrally/` - `fjordrally.patch`, `input.h`, `draw.h`, `mixer.h`, `files.h`, `tune.h`, `make-files.c` and `make-files.sh` (upstream's ray tracer, tracks and tunes, written out), a small
-  `SDL.h` for the host, `Makefile`, `README.md`, `CREDITS.txt`, `romfs.sha256`
+- `ports/fjordrally/` - `fjordrally.patch`, `input.h`, `draw.h`, `mixer.h`, `files.h`, `tune.h`, `screens.h`, `source.sh` (puts the patched source together), `make-files.c` and `make-files.sh`
+  (upstream's ray tracer, tracks and tunes, written out), `host/` (a small `SDL.h` and `maths.h`), `Makefile`, `README.md`, `CREDITS.txt`, `romfs.sha256`
 - `apps/fjordrally/Makefile`; `apps/sdlrender/Makefile`, `apps/sdlrender/source/main.c` - the new program; `.gitignore`
 - `tests/host/fjordrally_rules/` and its expected file - the rules natively: the levels, records, pads, the end of a race
 - `tests/switch-host/xlat_fjordrally/` (`generate.sh`, `main.c`, `script.h`) and its expected file
@@ -171,7 +185,7 @@ drifting, turbo, cup, single race and time trial, in English. This ticket gives 
 The script, 620 pictures: title, both players choose, the second track, countdown, a race of two with steering, drift, turbo and items, a pad out, the pause, MUSIC, main menu.
 
 Faults to plant: red and blue swapped; a mirrored sprite one pixel off; the floor's row ends one pixel off at the map's edge; the last lap's tune at the wrong place; a motor that goes on in
-the pause; two levels swapped; a lap counted when driving back over the line; a record saved in a race of the computer's; the pad's place not freed; a map's number read in the wrong byte order.
+the pause; two levels swapped; a result that takes Cross at once; a kart without its pad at full speed; its record stored; a lap counted when driving back over the line; a record saved in a race of the computer's; the pad's place not freed; a map's number read in the wrong byte order.
 
 ## Edge cases
 - Byte order: the game's files are little-endian, as the translated program is. The rules test reads the numbers through a function, because it also runs on a big-endian CPU.
@@ -239,5 +253,9 @@ In RPCS3 with the keyboard, then on the PS3.
 | | VAFFEL FYLLER TURBOEN - SKI TÅLER GRESS OG IS | A WAFFLE FILLS THE TURBO. SKIS LIKE GRASS AND ICE. |
 
 ## Next ticket: Fjordrally, after the owner's play
+**First, if the owner finds EASY too hard (m1): steering help.** On EASY only, a part of the direction to the road's middle is added to a person's steering, about three lines. The review measured
+it on the first track: with 0.35 of it a modelled child (reacts after 0.30 s, swings from side to side) is first or second in 57 % of the races instead of 2 %, and last in 2 % instead of 60 %;
+the plan's fourth model is first or second in 95 % instead of 27 %. With 0.15 it does little.
+
 What the play asks for first: another table of rivals, volumes, more speed with four views. Then an icon, the items' effect in a few words when one is picked up first, a choice of three or five
 laps, and records with the driver who drove them.
