@@ -181,17 +181,45 @@ CHECKS FAILED (logs in /logs/checks)
 | `tests-tools/package_test.sh` | 990 |
 | `capture_replays` | 775 |
 
+### The third complete run: green
+2027-01-01, 15:23 to 16:33, on `6760187` with main (064) merged in: **all 116 jobs passed on their first try.** 69 min 20 s.
+
+```
+tools tests: 4 passed (4 on the disk)
+host: 73 passed (72 + 1), 18 by exit code only
+switch-host: 20 passed (19 + 1)
+switch-ps3-emulator: 17 passed (16 + 1)
+ps3-emulator: NOT RUN, the plan's lanes: line does not name it (15 tests)
+big-endian: NOT RUN, the plan's lanes: line does not name it (46 tests)
+ALL CHECKS PASSED
+```
+
+- **No second try was needed:** the run has no such line and no `checks/first/`. The five tests that ran out of time in the earlier runs (`xlat_capture`,
+  `xlat_capture_match`, `xlat_fjordrally`, `xlat_hydra` and `fjordrally_frames`) kept their limits.
+- **The Mac was not quiet:** the minute log has three or four `flutter_tester` processes in 54 of 67 minutes, and the load reached 146 at 15:30.
+- The counted races: 34 of 34 passed, slowest picture 16.1 ms. The private word list was used: no hit.
+
+| Job | Seconds, with the build |
+|---|---|
+| `fjordrally_frames` (the slowest) | 1,874 |
+| `capture_frames` | 1,598 |
+| `tests-tools/package_test.sh` | 1,279 |
+| `hydra_frames` | 1,168 |
+| `capture_replays` | 992 |
+| `starfall_frames` | 990 |
+| `package/fjordrally` | 628 |
+| `xlat_fjordrally` | 307 |
+
 ## Known gaps / doubts
-- **No complete run is green.** The first had one failure, the second six. Each failed job passed alone. In the second run `xlat_fjordrally` and
-  `fjordrally_frames` went over their limits (120 s and 300 s) beside five other jobs, while another project kept the Mac busy. The first run had them
-  inside the limits.
-- `small_tools_test.sh` failed once with an extra line from bash, not with a time limit. The cause is not proven.
+- The third complete run is green. In the first two, tests ran out of time while another project kept the Mac busy, two of this ticket's tests among them.
+  On a busy Mac that can happen again.
+- `small_tools_test.sh` failed once, in the second run, with an extra line from bash. Ticket 064 took that up; it passed in the third run.
 - Nothing ran on a PS3, and nobody heard the sound. Speed is an estimate; four views are the closest to the limit.
 - NORMAL's average player wins 69 %, and the target ends at 70 %. The number does not change by itself (the seeds are fixed), but a small change of
   the rules can move it over.
 - The players in that table are models.
 - With four views, two players' names can lie over each other when their karts are far away and in line.
-- The private word list was used in both complete runs: no hit. Neither run is green for the reasons above.
+- The private word list was used in all three complete runs: no hit.
 - For the owner to look at and hear: `/private/tmp/claude-501/ps3-062/deliver/` (whole races with 1 to 4 views, menus and boards, 9 tunes).
 
 ## Owner's checklist and results
