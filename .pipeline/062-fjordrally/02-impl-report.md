@@ -100,11 +100,41 @@ In the lanes container with 3 processors, with the final code.
 - A package build of mine was stopped after 30 minutes by my tool's time limit, while 061's complete run and another project's build had the Mac at
   a load of 179. It was made again afterwards, with the result above.
 
-No complete run was made, as the task says.
+### The complete run
+2027-01-01, 07:08 to 08:10, on `9fce95c` with main (061) merged in: **one failure, a time limit, in a test of Capture the Flag.** 62 min 10 s.
+
+```
+tools tests: 4 passed (4 on the disk)
+host: 73 passed (72 + 1), 18 by exit code only
+switch-host: 19 passed (19 + 1)
+switch-ps3-emulator: 17 passed (16 + 1)
+ps3-emulator: NOT RUN, the plan's lanes: line does not name it (15 tests)
+big-endian: NOT RUN, the plan's lanes: line does not name it (46 tests)
+failures:
+  switch-host/xlat_capture_match: exit 1
+CHECKS FAILED (logs in /logs/checks)
+```
+
+- **The failure:** "generate.sh timed out after 120 seconds", from 07:38:48 to 07:40:52. No result was wrong. The run started at a load of 2 and had at most one
+  `flutter_tester` for 25 minutes, with a load of 8 to 16. From 07:33 another project had three or four of them. The load was 127 at 07:36 and 40 to 62 during
+  this test. The ticket changes no file that this test uses.
+- **Alone afterwards:** passed, 2 min 17 s in all, with the load at 43 to 22 and four testers still there.
+- All of this ticket passed: its three tests, `sdlcolours_frames`, the package, `ticket_before` and `ticket_after` with 34 of 34 races, slowest picture 16.1 ms.
+
+| Job | Seconds, with the build |
+|---|---|
+| `fjordrally_frames` (the slowest) | 1,146 |
+| `starfall_frames` | 1,120 |
+| `capture_frames` | 1,041 |
+| `package/fjordrally` | 888 |
+| `tests-tools/package_test.sh` | 852 |
+| `hydra_frames` | 781 |
+| `capture_replays` | 624 |
+| `xlat_fjordrally` | 321 |
 
 ## Known gaps / doubts
-- The complete run has not shown yet that `generate.sh` (120 s) and `fjordrally_frames` (300 s) keep their limits beside five other jobs. A Mac with
-  other heavy work at the same time is the risk.
+- In the complete run `generate.sh` (120 s) and `fjordrally_frames` (300 s) kept their limits beside five other jobs, but no run is green yet. A Mac with
+  other heavy work at the same time is the risk, for this ticket's tests and the others'.
 - Nothing ran on a PS3, and nobody heard the sound. Speed is an estimate; four views are the closest to the limit.
 - NORMAL's average player wins 69 %, and the target ends at 70 %. The number does not change by itself (the seeds are fixed), but a small change of
   the rules can move it over.
@@ -115,14 +145,15 @@ No complete run was made, as the task says.
 
 ## Owner's checklist and results
 In RPCS3 with the keyboard, then on the PS3.
+Played by the owner on 2027-01-01, version 01.01. In the same answer, Hydra Harmonics 01.02: it is clear who leads and who won, and 3 rounds are the right preset.
 1. Start it, choose a driver, race on the first track on EASY. Did you come first or second? Is NORMAL worth a try, or are both too hard or too easy?
-   Result:
+   Result: the rivals on EASY are right. NORMAL was not mentioned.
    Log or screenshot:
 2. The five tunes: title, and one for each track. Are they pleasant? Does one remind you of a tune you know? Are the motors and effects clear over them, and not too loud?
-   Result:
+   Result: nothing is wrong with the sound or the picture. The tunes were not named one by one.
    Log or screenshot:
 3. Does the kart feel right: steering, hop and drift with R1, turbo with L1?
-   Result:
+   Result: the kart feels good.
    Log or screenshot:
 4. How long is it from the start to the title, on the PS3?
    Result:
