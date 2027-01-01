@@ -1,0 +1,60 @@
+menus
+  who 1ac2affe812c5f37
+  five a0e7990ef40e478b
+  one b4b05a9b66550822
+  rules-easy af5f92ccfa1cf9de
+  rules-hard 99a17261be551208
+one-round
+  curtain 9a225b50afaaf6c1
+  board 73088436cec12d56
+  pause e2de6d137226ee98
+three-rounds
+  round 1: 5 6 8 7, the match: 5 6 8 7
+  round 2: 3 11 2 7, the match: 8 17 10 14
+  round 3: 6 6 9 4, the match: 20 29 28 22
+boards
+  curtain-1 5f6d44aae92e61f1
+  roll 09c637befbae1c3f
+  round-1 d61a982974227035
+  curtain-2 10b6f259983713fe
+  round-2 57893845b6c10bfc
+  after-2 d80a5652682e8f78
+  curtain-3 94a70e0e1bb30416
+  round-3 d4bf0ac5a9851a32
+  match 87addeb2a6762b2f
+  match-buttons 9f9f02b4c602e35c
+five-rounds
+  after-4 1781859e02515755
+  two-winners 5409250f55b9fe32
+winners
+  three 5737c6e570945f98
+  all b770f33b813a395f
+  computers b4cc133eed325ec0
+  a-computer 423aa354c53bd161
+end-match
+  pause 4c3700e61b2e1543
+  pause-again 43d0c59db3e2c461
+  pause-taken-back c5fada2e77285747
+  board-again b6e06bc86da1e096
+pulled-out
+  one-out d7b5731f3c301369
+  two-out 8e0ff0ffab24db17
+  all-out 4390268695fcabbc
+pulled-at-a-board
+  before 90121480ae4468a2
+  next-round 232eb066d010bb56
+  nobody d55cb1f01691b393
+  two-joined f2462c373961c530
+more-controllers
+  named 096ccdda2d532f3f
+  four 17d6966125f71b4b
+rows
+sign
+  before 9f1b05e4c5743acb
+  joined 4c6d315d96377df4
+marks
+  84 notes with their head's mark
+cuts
+  the longest step that was smoothed: 8726
+no-sound
+all right

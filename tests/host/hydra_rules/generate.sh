@@ -19,4 +19,4 @@ if cmp -s "$out/src/code/hydraharmonics/logic.c" "$repo/third_party/hydra/code/h
   exit 1
 fi
 cp "$out/src/code/hydraharmonics/"*.[ch] "$out/"
-cp "$repo/ports/hydra/"{port.h,audio.h,score.h,round.h,round.c,bot.c} "$repo/ports/libdragon/libdragon.h" "$here/SDL.h" "$out/"
+cp "$repo/ports/hydra/"{port.h,audio.h,score.h,round.h,round.c,bot.c,match.h,match.c} "$repo/ports/libdragon/libdragon.h" "$here/SDL.h" "$out/"

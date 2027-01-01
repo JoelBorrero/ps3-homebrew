@@ -92,6 +92,7 @@ else ifeq ($(strip $(SDLRENDER_PROGRAM)),hydra)
 TITLE		:=	Hydra Harmonics
 APPID		:=	HHYD00060
 SCRIPTFLAGS	:=	-DSDLRENDER_HYDRA
+ICON0		:=	$(SDLRENDER_REPO)/ports/hydra/ICON0.PNG
 else ifeq ($(strip $(SDLRENDER_PROGRAM)),fjordrally)
 TITLE		:=	Fjordrally
 APPID		:=	HFJR00062

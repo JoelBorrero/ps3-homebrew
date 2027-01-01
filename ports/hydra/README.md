@@ -1,4 +1,4 @@
-# Hydra Harmonics port (ticket 060)
+# Hydra Harmonics port (tickets 060 and 061)
 
 Brings Hydra Harmonics (`third_party/hydra/`, C, for the Nintendo 64) to the PS3 through the translator.
 [docs/hydra.md](../../docs/hydra.md) explains the game and the port.
@@ -7,13 +7,15 @@ Brings Hydra Harmonics (`third_party/hydra/`, C, for the Nintendo 64) to the PS3
 |---|---|
 | `main.c` | the SDL2 part: files, controllers, sound, text and screens around upstream's rules and pictures |
 | `round.c`, `round.h` | a round: its clock, its notes, its steps and its end. No SDL, so `tests/host/hydra_rules` uses them too |
+| `match.c`, `match.h` | a match: the points of its rounds, and who wins. No SDL either |
 | `bot.c` | the computer players and their three levels |
 | `floor.c` | the floor's boards, the one thing that upstream draws with triangles |
 | `port.h`, `audio.h` | what upstream's files get in place of the game jam's core and sound |
 | `score.h` | the tune: melody, chords, speed. The sound and the notes both come from it |
 | `synth.c` | makes the two tunes and nine sounds, on the machine that builds, with whole numbers only |
-| `sheets.py` | makes the sprites from upstream's pictures |
+| `sheets.py` | makes the sprites from upstream's pictures, and draws the heads' marks on their notes |
 | `make-files.sh`, `romfs.sha256` | make all these files, and the list of their hashes |
+| `ICON0.PNG` | the icon in the PS3's menu; `apps/sdlrender/Makefile` names it |
 | `hydra.patch` | the changes to upstream's files; its header says what each does and why |
 | `CREDITS.txt` | the credits and the licence that go into the package |
 | `Makefile` | builds the game with devkitA64 and devkitPro's SDL2 portlib |
@@ -36,14 +38,21 @@ the sprites, tunes and sounds, builds and translates.
    `mkdir /tmp/tune && bash ports/hydra/make-files.sh /tmp/tune`, then `/tmp/tune/audio/round.wav`.
 3. Renew the expected lines that depend on it:
    - `tests/host/hydra_rules.expected`: all but the lines on the clock and on a device without sound;
+   - `tests/host/hydra_match.expected`: the points of `three-rounds`, the longest step of `cuts`, and pictures that change;
    - `tests/switch-host/xlat_hydra.expected` and `tests/switch-ps3-emulator/hydra_frames.expected`, which are equal: the `audio` line and
      the pictures of play. With other notes the script (`xlat_hydra/script.h`) may miss them: look at the pictures.
-4. `RESULT_PICTURE` in 060's `count/count.c`: the picture of one round's result. Its comment says how to look at it.
-5. `ticket_after` in 060's `checks.sh` tells whether the computer players still have the right strength.
+4. `EASY_PICTURE` and `MATCH_PICTURE` in 061's `count/count.c`: the last board of a single round and of a match. Its comment says how to look at
+   them.
+5. `ticket_after` in 061's `checks.sh` tells whether the computer players still have the right strength.
 
 The game stops with "not the tune of the notes" when the length of `round.wav` is not that of `score.h`.
 
 A change of `synth.c` or of a picture needs step 2 and the lines of step 3 that change.
+
+## The icon
+
+`ICON0.PNG` is 320x176, 8-bit RGB: the upper part of the title screen, drawn by this game's own code from upstream's pictures and our letters, with
+the game's name and "EAT YOUR NOTES IN TIME!" moved to fit. No other picture is in it. It was made once, and is not made again by the build.
 
 ## The hashes
 
