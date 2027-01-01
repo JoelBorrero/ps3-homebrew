@@ -1,11 +1,11 @@
 ---
-status: ready-for-review
+status: awaiting-owner
 round: 1
 ---
 # Implementation report
 
 A job of Switch code that failed only on the time limit of `generate.sh` or of RPCS3 is run once more, alone, at the end of the run. The flaky case has a proven cause and a repair.
-No complete run was made, as asked: it comes after the review. No limit changed.
+The complete run came after the review, see "Complete run". No limit changed.
 
 ## Done (map to acceptance criteria)
 - [x] 1. **A limit is known.** `timeout -vk` writes to a file where neither `generate.sh` nor RPCS3 can write. Without its message, exit 124 or 137 is no limit.
@@ -74,7 +74,7 @@ In the lanes container with 3 processors, on the final code.
 - host: all 72 tests with `HOST_TIMEOUT=60 bash tools/host-lane.sh <tests>`, in three parts side by side - 24, 24 and 24 passed, 0 failed.
 
 ## Known gaps / doubts
-- **No complete run,** and no real job has had a second try yet. The fake lanes of `checks_test.sh` show the whole way; the real lanes show the lines they read.
+- **No real job has had a second try yet,** also not in the complete run. The fake lanes of `checks_test.sh` show the whole way; the real lanes show the lines they read.
 - A game or a `generate.sh` that hangs now and then can still pass, with a line. `AGENTS.md` asks the report to explain it.
 - A crash of a guest that writes no `·F` line would look like a slow run. Only a write to address 0 was tried.
 - `tools/lanes-container.sh` also starts a program in the background and cleans in a trap. A signal right after the start could find its copy in the same way. Not tried, not in this ticket.
@@ -119,6 +119,25 @@ Run side by side in one container with 3 processors. On the final code:
 - ps3-emulator `lane_selftest` 1 passed, 0 failed, `time: 92 s of 300 s`; switch-ps3-emulator `breakout_frames` 1 passed, 0 failed, `time: 64 s of 300 s`.
 
 Just before the loop before `wait` was dropped, which touches neither: `checks_test.sh` 37 passed, 0 failed, 642 s; switch-host `xlat_hydra` 1 passed, 0 failed, 275 s. No complete run.
+
+## Complete run
+On `a19e693`, 2027-01-01, 15:04:56 to 15:20:12: **916 s, exit 0**, 6 jobs at once. The last lines:
+
+```
+slowest: tests-tools/package_test.sh 894 s, tests-tools/checks_test.sh 694 s, tests-tools/lanes_test.sh 681 s
+tools tests: 4 passed (4 on the disk)
+host: 72 passed (72 + 0), 18 by exit code only
+ps3-emulator: 1 passed (15 + 0); left out by PS3_TESTS: basics3d_frames heap_budget hello_frames input_frames kart_frames kart_packs_frames kart_rivals_frames saves_disk split_frames sprites_frames ticker_thread triangle_frames xlat_cthreads xlat_cthreads_lse
+switch-ps3-emulator: NOT RUN, the plan's lanes: line does not name it (16 tests)
+switch-host: NOT RUN, the plan's lanes: line does not name it (19 tests)
+big-endian: NOT RUN, the plan's lanes: line does not name it (46 tests)
+ALL CHECKS PASSED
+```
+
+- **Second tries: none,** so there is no line to explain.
+- **The Mac was busy.** The run started at a load of 14.9, beside four `flutter_tester` processes of another project. The load was 20 to 36 from 15:06 to 15:17, then fell to 12. Three or four of those processes ran until
+  15:15, and on and off after that. Swap went from 2.5 to 2.9 GB, then down to 1.7 GB. Another lanes container ran in the last minute.
+- **What it does not show:** a real second try, and the run of a ticket with `switch-ps3-emulator`, whose tests have the limit most often. This ticket's plan does not name that lane.
 
 ## Owner's checklist and results
 none
