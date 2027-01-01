@@ -74,10 +74,11 @@ exit 0; booting an `.elf` instead of a `.self` crashes (`Access violation execut
 - `tools/rpcs3-run.sh <program.self> [seconds]` makes a fresh `mktemp -d` folder under `/var/tmp`, writes the config
   above to `config/rpcs3/config.yml` there, and runs RPCS3 with `XDG_CONFIG_HOME` and `XDG_CACHE_HOME` pointing into
   that folder (so no state carries over and your own RPCS3 config is untouched), `QT_QPA_PLATFORM=offscreen`,
-  `timeout -k 5 <seconds>` (default 60) and `--headless <absolute path>`. RPCS3 writes the guest's `printf` output
+  `timeout -vk 5 <seconds>` (default 60) and `--headless <absolute path>`. RPCS3 writes the guest's `printf` output
   to `cache/rpcs3/TTY.log`; the script prints it between `--- TTY ---` and `--- end TTY ---`. The folder is removed
   at the end (`RPCS3_KEEP=1` keeps it and prints its path). `RPCS3` replaces the RPCS3 program to run.
-- Its last line and exit code: `rpcs3: ok` (0), `rpcs3: timeout` (124; `timeout` exit 124 or 137),
+- Its last line and exit code: `rpcs3: ok` (0), `rpcs3: timeout` (124; `timeout -v` says that it
+  stopped RPCS3), `rpcs3: crashed` (4; the same, but `RPCS3.log` has a fatal line, which starts with `·F`),
   `rpcs3: firmware missing` (3; non-zero exit and RPCS3's own output, not the TTY, says `Firmware is missing`),
   `rpcs3: failed (exit <n>)` (`<n>`). A missing RPCS3 or program, a failed `mktemp` or `seconds` below 1 exits 2. The lane reads the result from this last line, not from the exit code. On anything but ok it first prints the last
   20 lines of RPCS3's output.
@@ -89,10 +90,13 @@ exit 0; booting an `.elf` instead of a `.self` crashes (`Access violation execut
   folder to a temporary folder of the same name (PSL1GHT's Makefiles name the target after the folder), runs `make`,
   runs `<folder>.self` with `PS3_TIMEOUT` seconds (default 60) and compares the whole TTY output with the `.expected`
   file. It prints `PASS <test>` or `FAIL <test> (<reason>)` (`missing`, `build`, `timeout`, `firmware`, `exit <n>`,
-  `no expected file`, `output` with a `diff -u`), then `ps3-emulator lane: N passed, M failed`, and exits 0 only when
+  `no expected file`, `output` with a `diff -u`; before `PASS` the seconds of the run), then `ps3-emulator lane: N passed, M failed`, and exits 0 only when
   all pass and there is at least one test.
+- When the time ran out, the output so far decides. If it is not the start of the expected file, the reason is `output`; a newline that the run script added does not count. Otherwise it is `timeout`, and the next line says
+  `time limit: RPCS3 <seconds> s, <n> of <m> lines`, or that the whole output was there and the program did not end. `tools/checks.sh` reads the `time limit:` line (see
+  `AGENTS.md`, Lanes).
 - The TTY is compared exactly as the guest wrote it, with one rule: when the guest's last line has no final newline,
-  the run script adds one, so an `.expected` file always ends with a newline. The lane takes the lines between the
+  the run script adds one and says `--- the last newline was added ---` after the end marker, so an `.expected` file always ends with a newline. The lane takes the lines between the
   first `--- TTY ---` and the last `--- end TTY ---`; a guest line equal to one of the markers is not supported.
   Test folder names must not contain spaces (PSL1GHT's `make` rules fail on them).
 - A test program prints what it checks, then calls `fflush(stdout)` and `sysProcessExit(0)`. (The translated threaded
@@ -110,6 +114,9 @@ exit 0; booting an `.elf` instead of a `.self` crashes (`Access violation execut
 - No audio port without the firmware: the guest's `audioInit` fails with `80010002` (`CELL_EINVAL`), so
   `audioPortOpen` fails too. Tests simulate the port's read index instead (013, `docs/input.md`); the real port is
   checked by the owner in RPCS3 with the firmware.
+- A guest that crashes does not end RPCS3: it stands still until the time runs out. A write to address 0 left the line
+  `·F ... VM: Access violation writing location 0x0 (unmapped memory)` in `RPCS3.log` (064). A wrong line of a guest that then never ends does
+  reach `TTY.log`, also without `fflush`, when the line is complete.
 - The guest's exit status is lost: RPCS3 exits 0 whatever `sysProcessExit` is given.
 - Programs must not run threads whose output order is not fixed: the expected file is compared whole.
 - Booting an `.elf` crashes; always boot the `.self`. (The `.fake.self` also boots and gives the same TTY, but the lane uses `.self`.)
