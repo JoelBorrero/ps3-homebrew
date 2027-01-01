@@ -332,8 +332,11 @@ Findings deferred at ticket close, and questions for later tickets. Add the tick
 - The owner's checks are open (061's summary): the match, the marks, the wait between rounds, and the fade by ear.
 - `hydra_frames` takes 186 to 272 s of its 300. Its script should not grow; a new case goes into `hydra_match`.
 - Two controllers that come back in the other order may get each other's number on the PS3, and then each other's head. Check 4 looks at it.
-- Three complete runs failed on time limits while other work loaded the Mac. Before a run: load below 6 for 10 minutes, and no iOS simulator or large test run of another project.
-- `small_tools_test.sh`: its test of `rpcs3_run` can look for a process that is already gone (once, under heavy load).
+
+## From 064
+- `tools/rpcs3-run.sh`: one of 423 runs in a loop ended only at its limit of 2000 s after a TERM right after the start. The cause is unknown, and about 2,600 more runs did not show it.
+- `tools/lanes-container.sh`: a signal right after the start can find the copy of bash that starts the container, which then runs `clean` and can remove the run's folder. Seen by reading only. The Mac's bash 3.2 has no `$BASHPID`.
+- The first real second try: check its line and the folder `checks/first/`.
 
 ## Decided
 - 001 (decided at 003's close): the owner gives check results in the chat; the main session writes them into the

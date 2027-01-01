@@ -43,7 +43,7 @@ W=$(mktemp -d)
 trap 'rm -rf "$W"' EXIT
 
 run_test() { # <test> -> prints PASS or FAIL; returns 1 on FAIL
-  local t=${1%/} name exp work rc
+  local t=${1%/} name exp work rc began limit=
   name=$(basename "$t")
   exp=$t.expected
   if [ ! -f "$t/Makefile" ]; then echo "FAIL $1 (missing)"; return 1; fi
@@ -58,22 +58,42 @@ run_test() { # <test> -> prints PASS or FAIL; returns 1 on FAIL
     return 1
   fi
   rc=0
+  began=$SECONDS
   bash "$here/rpcs3-run.sh" "$work/$name.self" "$TIMEOUT" > "$W/run.log" 2>&1 || rc=$?
   # The result is the run script's last line, not its exit code (RPCS3's own exit codes can collide with ours).
   case "$(tail -n 1 "$W/run.log")" in
     'rpcs3: ok') ;;
-    'rpcs3: timeout') echo "FAIL $1 (timeout)"; return 1 ;;
+    'rpcs3: timeout') limit=1 ;;
     'rpcs3: firmware missing') echo "FAIL $1 (firmware)"; return 1 ;;
     *) echo "FAIL $1 (exit $rc)"; sed 's/^/    /' "$W/run.log"; return 1 ;;
   esac
   # The TTY is the lines between the first "--- TTY ---" and the last "--- end TTY ---".
   awk '/^--- TTY ---$/ && !s {s=1; next} s {l[++n]=$0} /^--- end TTY ---$/ && s {e=n} END {for (i=1; i<e; i++) print l[i]}' \
     "$W/run.log" > "$W/actual"
+  if [ -n "$limit" ] && cmp -s "$exp" "$W/actual"; then
+    echo "FAIL $1 (timeout)"
+    echo "    the whole expected output is there, and the program did not end"
+    return 1
+  fi
+  # The output so far, without the newline that the run script added, if it says so right after the end marker.
+  # tools/checks.sh looks for the time limit's line here, right after FAIL.
+  if awk '{after = last; last = ($0 == "--- end TTY ---")} after {added = ($0 == "--- the last newline was added ---")} END {exit !added}' "$W/run.log"; then
+    head -c -1 "$W/actual" > "$W/begin"
+  else
+    cp "$W/actual" "$W/begin"
+  fi
+  if [ -n "$limit" ] && head -c "$(wc -c < "$W/begin")" "$exp" | cmp -s - "$W/begin"; then
+    echo "FAIL $1 (timeout)"
+    echo "time limit: RPCS3 $TIMEOUT s, $(wc -l < "$W/begin") of $(wc -l < "$exp") lines"
+    return 1
+  fi
   if ! cmp -s "$exp" "$W/actual"; then
     echo "FAIL $1 (output)"
+    [ -z "$limit" ] || echo "    RPCS3 was stopped after $TIMEOUT s; the output so far is wrong:"
     diff -u "$exp" "$W/actual"
     return 1
   fi
+  echo "time: $((SECONDS - began)) s of $TIMEOUT s"
   echo "PASS $1"
 }
 
@@ -81,7 +101,7 @@ passed=0
 failed=0
 for t in "${tests[@]}"; do
   if run_test "$t"; then passed=$((passed + 1)); else failed=$((failed + 1)); fi
-  rm -f "$W/build.log" "$W/run.log" "$W/actual"
+  rm -f "$W/build.log" "$W/run.log" "$W/actual" "$W/begin"
 done
 echo "ps3-emulator lane: $passed passed, $failed failed"
 [ "$failed" = 0 ] && [ "$passed" -gt 0 ]
