@@ -36,8 +36,9 @@ rounds: 1 of 3
 - Not tested: a real PS3, and people playing a match.
 
 ## Owner's checks and results
-Open at the close. Handed over 2027-01-01: Hydra Harmonics 01.02. On 01.01 the owner kept the tune, found the bites on the beat and EASY right.
+Check 1 was answered after the close; the others are open. Handed over 2027-01-01: Hydra Harmonics 01.02. On 01.01 the owner kept the tune, found the bites on the beat and EASY right.
 1. A match of 3 rounds with friends: is it clear who leads, that the last round counts double, and who won? Is 3 the right preset?
+   Result (2027-01-01, 01.02): it is clear who leads and who won, and 3 rounds are the right preset.
 2. Is the wait between two rounds too long or too short?
 3. Do you see the marks from the sofa? Do they disturb somebody who does not need them?
 4. Pull two controllers out at once and put them back in the other order: whose head and points does each one get?

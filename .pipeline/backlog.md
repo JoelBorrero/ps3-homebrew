@@ -329,9 +329,16 @@ Findings deferred at ticket close, and questions for later tickets. Add the tick
 - `ports/libdragon/`: controllers, sound and files move there when a second game of the collection needs them (Mallard, Land Grab, DamN64).
 
 ## From 061
-- The owner's checks are open (061's summary): the match, the marks, the wait between rounds, and the fade by ear.
+- The owner played 01.02: it is clear who leads and who won, and 3 rounds are right. Open (061's summary): the marks from the sofa, the wait between rounds, the fade by ear, two controllers in the other order.
 - `hydra_frames` takes 186 to 272 s of its 300. Its script should not grow; a new case goes into `hydra_match`.
 - Two controllers that come back in the other order may get each other's number on the PS3, and then each other's head. Check 4 looks at it.
+
+## From 062
+- The owner's checks 4 to 9 are open (062's summary), nearly all on a real PS3.
+- Four views are close to the limit: 16.1 ms for the slowest picture, by estimate. Measure on a PS3 before anything is added to a race.
+- The records' file is written when a player finishes, while others still drive. If check 5 shows a jerk, write it at the result.
+- NORMAL's average player wins 69 %, and the test's target ends at 70 %: a small change of the rules can move it over.
+- With four views two names can lie over each other. Check 6 looks at it.
 
 ## From 064
 - `tools/rpcs3-run.sh`: one of 423 runs in a loop ended only at its limit of 2000 s after a TERM right after the start. The cause is unknown, and about 2,600 more runs did not show it.

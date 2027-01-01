@@ -313,6 +313,7 @@ test program, `=sdlinput` the input test program, `=sdlaudio` the audio test pro
 program, `=sdlsave` the save test program, `=sdlcolours` the colour test program and `=sdlwindow` the window test program. `=starfall` builds a game, Starfall (040): use `apps/starfall/Makefile`, which includes this one, and see
 [starfall.md](starfall.md). `=capture` builds Capture the Flag (053) in the same way, with `apps/capture/Makefile`: see [capture.md](capture.md).
 `=hydra` builds Hydra Harmonics (060) in the same way, with `apps/hydra/Makefile`: see [hydra.md](hydra.md).
+`=fjordrally` builds Fjordrally (062) in the same way, with `apps/fjordrally/Makefile`: see [fjordrally.md](fjordrally.md).
 `=mallard` builds Mallard (063) in the same way, with `apps/mallard/Makefile`: see [mallard.md](mallard.md).
 The default is `sdlrender`, and any other name stops the build. The
 objects are not rebuilt when it changes: use another folder, or run `make clean` first. Each program has its own title,
@@ -327,8 +328,8 @@ every output, but not `save/`. Without devkitA64 at `DEVKITPRO` the build stops 
 
 What the build does (`apps/sdlrender/Makefile`), with `sdlrender` as the program (the others have the same steps
 under their own names, `sdlfiles` also those of "Files"; Starfall is made from `third_party/starfall`, its patch and its
-port's Makefile instead of a folder of `tests/switch`, Capture the Flag from `third_party/capture` and `ports/capture`, and Hydra Harmonics from
-`third_party/hydra`, `ports/hydra` and `ports/libdragon`. Mallard is made as Hydra Harmonics):
+port's Makefile instead of a folder of `tests/switch`, Capture the Flag from `third_party/capture` and `ports/capture`, Hydra Harmonics from
+`third_party/hydra`, `ports/hydra` and `ports/libdragon`, and Fjordrally from `third_party/fjordrally` and `ports/fjordrally`. Mallard is made as Hydra Harmonics):
 1. Runs `tests/switch-host/xlat_sdlrender/generate.sh` into `$(CURDIR)/build/gen`: it copies `tests/switch/sdlrender`
    to `build/gen/src`, builds it with devkitA64, copies the ELF and map to `build/gen/sdlrender.elf` and
    `build/gen/sdlrender.map`, checks that `recomp.py --stats` reports `unsupported: 0` and translates it with
@@ -359,9 +360,10 @@ against the same file as `tests/switch-host/xlat_sdlview.expected`, `sdlsurface_
 1280x720 picture from it in plain C (`picture_compose`), at the checkpoints only, and hashes that. `sdlwindow_frames` (90 frames) does it for `sdlwindow`, with
 `tests/switch-host/xlat_sdlwindow/script.h`; a window's hash line also names its size, unless that is 1280x720. `capture_frames` (889 frames) does it for
 Capture the Flag, with `tests/switch-host/xlat_capture/script.h`, and `hydra_frames` (900 frames) for Hydra Harmonics, with
-`tests/switch-host/xlat_hydra/script.h`. `mallard_frames` (420 frames) does it for Mallard, with `tests/switch-host/xlat_mallard/script.h`.
-For Starfall, `sdlcolours`, `sdlwindow`, Capture the Flag, Hydra Harmonics and Mallard
-it also counts the picture hook's frames: with fewer than 780, 220, 15, 889, 900 and 420 it prints an error line at exit, and the test fails.
+`tests/switch-host/xlat_hydra/script.h`, and `fjordrally_frames` (785 frames) for Fjordrally, with
+`tests/switch-host/xlat_fjordrally/script.h`. `mallard_frames` (420 frames) does it for Mallard, with `tests/switch-host/xlat_mallard/script.h`.
+For Starfall, `sdlcolours`, `sdlwindow`, Capture the Flag, Hydra Harmonics, Fjordrally and Mallard
+it also counts the picture hook's frames: with fewer than 780, 220, 15, 889, 900, 785 and 420 it prints an error line at exit, and the test fails.
 
 ## Looking at it
 
