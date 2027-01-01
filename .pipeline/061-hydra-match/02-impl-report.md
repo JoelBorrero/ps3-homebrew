@@ -96,6 +96,31 @@ In the lanes container with 3 processors, only the tests of changed files.
 - The first host run of the finished `hydra_match` failed on six pictures. I had taken the hashes from a build on the Mac, where clang puts a*b+c into one step, which moves some pixels. With
   `-ffp-contract=off`, as the game itself is built, the Mac gives the lane's values. I looked at the six pictures and took those values. The faults were planted again after that.
 
+### The complete run
+`PRIVATE_WORDS=<word list> caffeinate -is bash tools/lanes-container.sh --whole 'bash tools/checks.sh 061-hydra-match'`, on `b36586b`. No limit was changed. The seconds are those of the whole job with its
+build; the lane does not print the program's own time.
+
+| | Run 1, 30 December | Run 2, 31 December | Run 3, 31 December, 23:52 |
+|---|---|---|---|
+| Result | `CHECKS FAILED`, 8 jobs | `CHECKS FAILED`, 11 jobs | `CHECKS FAILED`, 6 jobs |
+| Whole time | 1 h 28 min 42 s | 1 h 45 min 17 s | 1 h 19 min 55 s |
+| Slowest jobs | `capture_frames` 2487 s, `hydra_frames` 2308 s, `package_test.sh` 1972 s | `capture_frames` 3508 s, `package_test.sh` 2679 s, `hydra_frames` 2329 s | `capture_frames` 1997 s, `starfall_frames` 1897 s, `package_test.sh` 1509 s |
+| `hydra_frames` | 2308 s, time limit | 2329 s, time limit | 1460 s, passed |
+| `capture_frames` | 2487 s, time limit | 3508 s, time limit | 1997 s, time limit |
+| `starfall_frames` | 1401 s, passed | 1664 s, passed | 1897 s, passed |
+| `capture_replays` | 1418 s, time limit | 2254 s, passed | 1048 s, passed |
+
+- **Run 1 failed in** `capture_frames`, `capture_replays`, `hydra_frames`, `maths_frames`, `sdlcolours_frames` (limit of 300 s), `xlat_capture`, `xlat_capture_match` (`generate.sh`, limit of 120 s), and `small_tools_test.sh`
+  (`rpcs3_run`: "No record of process", a process that was gone before the test looked). All eight passed alone afterwards, one after the other.
+- **Run 2 failed in** `breakout_frames`, `capture_frames`, `hydra_frames`, `maths_frames` (300 s), `xlat_capture`, `xlat_capture_match`, `xlat_capture_replays`, `xlat_hydra`, `xlat_starfall`, `xlat_starfall_boss` (`generate.sh`, 120 s), and
+  `lanes_test.sh` (its `nxhello_frames`, a time limit too).
+- **Run 3 failed in** `capture_frames` (300 s), `xlat_capture`, `xlat_capture_match`, `xlat_hydra`, `xlat_starfall`, `xlat_starfall_boss` (`generate.sh`, 120 s).
+- **Why:** no job printed a wrong result. Flutter tests of another project ran on the same Mac. In run 1 the load was about 100 on 8 cores at the end. Run 2 began at a load of 8; the tests came back in its first minute
+  and were among the two busiest programs in 77 of 103 samples, one a minute; the mean load was 37. A program of ours then got 40 to 48 % of a core, with the same CPU time as before. The Mac did not sleep in either run.
+- **Why, run 3:** it began after 10 minutes without a Flutter test, but the load was already 245 and rose to 689 at 00:06; it stayed above 200 until about 00:22. The first Flutter test came at 00:39. What made the load before that is not
+  known: nothing recorded the processes until 00:48. Then 4.7 of 5.1 GB of swap were in use, so a lack of memory is possible, not proven. "No Flutter test" alone does not mean that the Mac is free.
+- Each job passed at least once on this commit, in one of the three runs or alone. `ticket_before`, `ticket_after` and the package failed in none of them. **But no complete run has passed yet.**
+
 ## Known gaps / doubts
 - The other tests of the lanes were not run. No file they compile changed, but `apps/sdlrender/Makefile` has one more line, for `hydra` only.
 - The emulator test takes 219 s of its 300 (measured by the reviewer; 186 to 272 s before). Its script should not grow.
