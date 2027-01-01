@@ -12,7 +12,7 @@ The review requests changes: 0 blockers, 1 major, 2 minors, 5 nits. The reviewer
 | A TERM waits for the second try | No change. The queue does the same |
 | No test fails for certain without the repair | The summary says it |
 | `docs/rpcs3.md` after the major | Accepted |
-| `tools/lanes-container.sh` has both faults | Backlog |
+| `tools/lanes-container.sh`: the copy of bash can run `clean` | Backlog |
 
 ## Fix plan
 1. `tools/rpcs3-run.sh` says after `--- end TTY ---` whether it added the newline; the lane drops the last byte only then. Criterion 3 and the edge case of the plan say so too.
