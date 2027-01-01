@@ -46,6 +46,27 @@ case $how in
   no-pass) end 1 0 ;;
   no-count) echo "PASS $1" ;;
   empty-code) ln -s /dev/null ../logs/checks/big-endian.a.c.rc; echo "PASS $1"; end 1 0 ;;
+  limit | limit-once | limit-wrong) # the time runs out; in the second try it does so again, or the test passes, or its output is wrong
+    f=../tries.${1//\//.}
+    echo "$name ${HOST_TIMEOUT:-} ${PS3_TIMEOUT:-}" >> "$f"
+    if test "$(wc -l < "$f")" -gt 1; then
+      # Alone: all other jobs have ended.
+      ended=(../logs/checks/*.rc) jobs=("$TMPDIR"/../../commands/*)
+      test "$((${#ended[@]} + 1))" = "${#jobs[@]}" || { echo "not alone: ${#ended[@]} of ${#jobs[@]} jobs have ended"; exit 9; }
+      case $how in
+        limit-once) echo 'time: 7 s of 300 s'; echo "PASS $1"; end 1 0; exit ;;
+        limit-wrong) echo "FAIL $1 (output)"; end 0 1; exit 1 ;;
+      esac
+    fi
+    if test "$name" = ps3-emulator; then echo "FAIL $1 (timeout)"; echo 'time limit: RPCS3 300 s, 1 of 2 lines'
+    else echo "FAIL $1 (generate)"; echo 'time limit: generate.sh 120 s'; fi
+    end 0 1; exit 1 ;;
+  # Logs that look nearly like it
+  limit-below) echo "FAIL $1 (generate)"; echo '    the program says:'; echo 'time limit: generate.sh 120 s'; end 0 1; exit 1 ;;
+  limit-program) echo "FAIL $1 (timeout)"; echo 'time limit: generate.sh 120 s'; end 0 1; exit 1 ;;
+  limit-exit-0) echo "FAIL $1 (generate)"; echo 'time limit: generate.sh 120 s'; end 0 1 ;;
+  limit-exit-2) echo "FAIL $1 (generate)"; echo 'time limit: generate.sh 120 s'; end 0 1; exit 2 ;;
+  limit-no-end) echo "FAIL $1 (generate)"; echo 'time limit: generate.sh 120 s'; exit 1 ;;
   write) echo x > engine/written; echo "PASS $1"; end 1 0 ;;
   change) echo x >> engine/video.c; echo "PASS $1"; end 1 0 ;;
 esac
@@ -150,6 +171,60 @@ case_jobs() {
   fails tests-tools/{one,two}_test.sh': exit 1' 'regenerate: exit 1' 'ps3-emulator/p: exit 255' 'ps3-emulator/q: no exit code: it was killed or never ran' \
     'switch-ps3-emulator/x_frames: exit 0, but no PASS line' "switch-ps3-emulator/nxhello_frames: the lane does not end '1 passed, 0 failed'" \
     'switch-host/xlat_x: exit 1' 'big-endian/a.c: no exit code: it was killed or never ran' 'host/a.c: exit 1'
+}
+# --- The second tries
+line() { grep -qxE -- "$1" ../out || { echo "no line: $1"; return 1; }; } # <pattern of a whole line of the output>
+tried() { # <test> <times>: it ran so often, each time with the same limit
+  local f=../tries.tests.${1//\//.}
+  test "$(wc -l < "$f")" = "$2" && test "$(sort -u "$f" | wc -l)" = 1 || { echo "$1 did not run $2 times with one limit"; return 1; }
+}
+case_second_try_passes() {
+  echo limit-once | tee tests/switch-host/xlat_x/how tests/switch-ps3-emulator/x_frames/how > tests/host/bare.c
+  check 0 'switch-host: 2 passed (2 + 0)' 'switch-ps3-emulator: 2 passed (2 + 0)' || return 1
+  line 'passed on the second try, alone: switch-ps3-emulator/x_frames \(ran out: RPCS3 300 s, 1 of 2 lines; alone: [0-9]+ s in all, 7 s of 300 s\)' \
+    && line 'passed on the second try, alone: switch-host/xlat_x \(ran out: generate.sh 120 s; alone: .*\)' && line 'passed on the second try, alone: host/bare.c .*' || return 1
+  tried switch-host/xlat_x 2 && tried switch-ps3-emulator/x_frames 2 && tried host/bare.c 2 || return 1
+  grep -qx 'time limit: generate.sh 120 s' ../logs/checks/first/switch-host.xlat_x.log && grep -qx 1 ../logs/checks/first/switch-host.xlat_x.rc \
+    && grep -qx 0 ../logs/checks/switch-host.xlat_x.rc || { echo "the first try was not kept"; return 1; }
+}
+second_try_fails() { # <how>: then the next one is not tried
+  lanes 'switch-host, switch-ps3-emulator'
+  echo "$1" > tests/switch-ps3-emulator/x_frames/how; echo limit-once > tests/switch-host/xlat_x/how
+  check 1 && fails 'switch-ps3-emulator/x_frames: exit 1' 'switch-host/xlat_x: exit 1' || return 1
+  line 'failed on the second try, alone: switch-ps3-emulator/x_frames \(ran out: RPCS3 300 s, 1 of 2 lines; alone: exit 1\)' \
+    && line 'not tried again: switch-host/xlat_x \(ran out: generate.sh 120 s\): a second try has failed' && tried switch-ps3-emulator/x_frames 2 && tried switch-host/xlat_x 1
+}
+case_second_try_runs_out() { second_try_fails limit; }
+case_second_try_wrong() { second_try_fails limit-wrong; }
+case_second_try_after_failure() {
+  lanes 'host, switch-host'
+  echo fail > tests/host/a.c; echo limit-once > tests/switch-host/xlat_x/how
+  check 1 && fails 'host/a.c: exit 1' 'switch-host/xlat_x: exit 1' && tried switch-host/xlat_x 1 && line 'not tried again: switch-host/xlat_x .*: something else has failed'
+}
+many_limits() { # <how many> <exit>
+  lanes host
+  local i
+  for i in $(seq "$1"); do echo limit-once > "tests/host/z$i.c"; done
+  echo 'NO_EXPECTED=(tests/host/z*.c)' >> "$C"
+  check "$2"
+}
+case_eight_limits() { many_limits 8 0 && test "$(grep -c '^passed on the second try, alone: ' ../out)" = 8; }
+case_nine_limits() { many_limits 9 1 && test "$(grep -c '^not tried again: .*: more than 8 jobs ran out of time$' ../out)" = 9 && test ! -e ../logs/checks/first; }
+# No second try: each alone in its run, since nothing is tried again beside another failure.
+red() { # <lane> <file that says how> <how> <failure>
+  git checkout -q . && rm -rf ../logs ../tries.* && lanes "$1" && echo "$3" > "$2" || return 1
+  check 1 && fails "$4" && ! grep -q 'second try\|tried again' ../out || { echo "in the fault: $1, $3"; return 1; }
+}
+case_no_second_try_lanes() {
+  red ps3-emulator tests/ps3-emulator/p/how limit-once 'ps3-emulator/p: exit 1' && red big-endian tests/big-endian/a.c limit-once 'big-endian/a.c: exit 1' \
+    && red host tests/host/bare.c limit-program 'host/bare.c: exit 1'
+}
+case_no_second_try_logs() {
+  red switch-host tests/switch-host/xlat_x/how limit-below 'switch-host/xlat_x: exit 1' && red switch-host tests/switch-host/xlat_x/how limit-exit-2 'switch-host/xlat_x: exit 2' \
+    && red switch-host tests/switch-host/xlat_x/how limit-exit-0 'switch-host/xlat_x: exit 0, but no PASS line' && red switch-host tests/switch-host/xlat_x/how limit-no-end 'switch-host/xlat_x: exit 1'
+}
+case_no_second_try_tools() {
+  red none tests/tools/two_test.sh 'echo "FAIL tests/tests-tools/two_test.sh (generate)"; echo "time limit: generate.sh 120 s"; echo "host lane: 0 passed, 1 failed"; exit 1' 'tests-tools/two_test.sh: exit 1'
 }
 # Tests that are gone, new, not compared or not run
 case_tests() {

@@ -3,10 +3,10 @@
 #   bash tools/rpcs3-run.sh <program.self> [seconds]      seconds defaults to 60
 # RPCS3 is $RPCS3 when set, else ${RPCS3_PREFIX:-/opt}/rpcs3/AppRun (see tools/rpcs3-setup.sh). RPCS3_KEEP=1 keeps
 # the run's folder and prints its path. Each run gets a fresh config and cache folder, so nothing carries over.
-# Ends with one line: rpcs3: ok | rpcs3: timeout (exit 124) | rpcs3: firmware missing (exit 3) |
-# rpcs3: failed (exit <n>) (exit <n>). Missing RPCS3 or program: exit 2. The guest's own exit status is not passed
-# on by RPCS3, so a test must show its result in its TTY output. HUP, INT and TERM end RPCS3 too, with exit 129, 130
-# and 143. See docs/rpcs3.md.
+# Ends with one line: rpcs3: ok | rpcs3: timeout (exit 124) | rpcs3: crashed (exit 4: the time ran out, and RPCS3's log
+# has a fatal line) | rpcs3: firmware missing (exit 3) | rpcs3: failed (exit <n>) (exit <n>). Missing RPCS3 or program:
+# exit 2. The guest's own exit status is not passed on by RPCS3, so a test must show its result in its TTY output. HUP,
+# INT and TERM end RPCS3 too, with exit 129, 130 and 143. See docs/rpcs3.md.
 set -u
 
 die() { echo "rpcs3-run: $*" >&2; exit 2; }
@@ -23,7 +23,9 @@ prog=$(cd "$(dirname "$prog")" && pwd -P)/$(basename "$prog")
 
 dir=$(mktemp -d /var/tmp/rpcs3-run.XXXXXX) && [ -n "$dir" ] && [ -d "$dir" ] || die "cannot make a run folder under /var/tmp"
 keep() { [ "${RPCS3_KEEP:-}" = 1 ]; }
-trap 'keep || rm -rf "$dir"' EXIT
+# Only in this process: bash starts a program in a copy of itself, and a TERM that finds the copy before it has become the
+# program makes it run this trap too. [[ ]] and not [ ]: in the copy the first plain command would end with a message and 127.
+trap '[[ $BASHPID != $$ ]] || keep || rm -rf "$dir"' EXIT
 mkdir -p "$dir/config/rpcs3" "$dir/cache"
 
 # The config: every firmware library RPCS3 can replace with its own version (HLE) is forced to HLE, so the
@@ -134,28 +136,39 @@ stop() { # <exit code>
 trap 'stop 129' HUP
 trap 'stop 130' INT
 trap 'stop 143' TERM
+# timeout -v says in rpcs3.out that it sent the signal. What RPCS3 prints goes to emulator.out.
 env XDG_CONFIG_HOME="$dir/config" XDG_CACHE_HOME="$dir/cache" QT_QPA_PLATFORM=offscreen LC_ALL=C.UTF-8 \
-  timeout -k 5 "$secs" "$rpcs3" --headless "$prog" < /dev/null > "$dir/rpcs3.out" 2>&1 &
+  timeout -vk 5 "$secs" bash -c 'exec "$@" > "$0" 2>&1' "$dir/emulator.out" "$rpcs3" --headless "$prog" < /dev/null > "$dir/rpcs3.out" 2>&1 &
 wait "$!" || rc=$?
 ended=1
 
 echo "--- TTY ---"
-# The end marker must be on its own line: add a newline when the guest's last line has none. A guest line equal to
-# a marker is not supported.
+# The end marker must be on its own line: add a newline when the guest's last line has none, and say so after the marker.
+# A guest line equal to a marker is not supported.
+added=
 tty=$dir/cache/rpcs3/TTY.log
 if [ -f "$tty" ]; then
   cat "$tty"
-  if [ -s "$tty" ] && [ -n "$(tail -c 1 "$tty")" ]; then echo; fi
+  if [ -s "$tty" ] && [ -n "$(tail -c 1 "$tty")" ]; then echo; added=1; fi
 fi
 echo "--- end TTY ---"
+[ -z "$added" ] || echo "--- the last newline was added ---"
 
+# The fatal lines of RPCS3's log. A guest that crashes stands still and does not end RPCS3, see docs/rpcs3.md.
+fatal() { grep -a '^·F ' "$dir/cache/rpcs3/RPCS3.log" 2> /dev/null; }
 if [ "$rc" = 0 ]; then
   result="rpcs3: ok"
   code=0
-elif [ "$rc" = 124 ] || [ "$rc" = 137 ]; then
+elif { [ "$rc" = 124 ] || [ "$rc" = 137 ]; } && grep -q 'sending signal' "$dir/rpcs3.out"; then
   result="rpcs3: timeout"
   code=124
-elif grep -q 'Firmware is missing' "$dir/rpcs3.out"; then
+  if fatal > "$dir/fatal"; then
+    result="rpcs3: crashed"
+    code=4
+    echo "--- RPCS3's log ---"
+    head -n 5 "$dir/fatal"
+  fi
+elif grep -q 'Firmware is missing' "$dir/emulator.out"; then
   result="rpcs3: firmware missing"
   code=3
 else
@@ -164,7 +177,7 @@ else
 fi
 if [ "$code" != 0 ]; then
   echo "--- last 20 lines of RPCS3's output ---"
-  tail -n 20 "$dir/rpcs3.out"
+  tail -n 20 "$dir/emulator.out"
 fi
 if keep; then echo "rpcs3: run folder kept: $dir"; fi
 echo "$result"

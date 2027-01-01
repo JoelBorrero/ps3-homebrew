@@ -355,30 +355,70 @@ for q in "${queue[@]}"; do command_of "$q" > "$WORK/commands/${q//\//.}" || die 
 # The inner parentheses: a job whose shell is killed must not stop xargs, and neither must an exit code of 255.
 printf '%s\0' "${queue[@]}" | xargs -0 -I{} -P "$JOBS" bash -c '( job "$@" ); exit 0' _ {} "$L" "$WORK" "$repo" "$made_memory" || bad "the queue stopped before its end"
 
+# --- What a job's files say
+judge() { # <job>: sets "why", empty when the job passed, and "rc", "log", "last", "lane" and "label"
+  local n=${1//\//.} t=${1#*/}
+  lane=${1%%/*} why= rc= log=() last=
+  case $lane in switch-host) label=host ;; switch-ps3-emulator) label=ps3-emulator ;; *) label=$lane ;; esac
+  if test -s "$L/$n.rc"; then rc=$(< "$L/$n.rc"); fi
+  if test -z "$rc"; then why="no exit code: it was killed or never ran"; return; fi
+  mapfile -t log < "$L/$n.log"
+  if test "${#log[@]}" -gt 0; then last=${log[-1]}; fi
+  if test "$rc" != 0; then why="exit $rc"
+  elif test "$lane" = tests-tools; then
+    if ! has "=== $t" ${log[@]+"${log[@]}"}; then why="run.sh did not run it"
+    elif test "$last" != 'tools tests: 1 passed, 0 failed'; then why="run.sh does not end 'tools tests: 1 passed, 0 failed'"
+    elif ! [[ ${log[-2]} =~ ^.+\ test:\ [1-9][0-9]*\ passed,\ 0\ failed$ ]]; then why="it does not end '<name> test: <n> passed, 0 failed'"; fi
+  elif has "$lane" "${ALL_LANES[@]}"; then
+    if ! has "PASS tests/$1" ${log[@]+"${log[@]}"}; then why="exit 0, but no PASS line"
+    elif test "$last" != "$label lane: 1 passed, 0 failed"; then why="the lane does not end '1 passed, 0 failed'"; fi
+  fi
+}
+# Did the job that "judge" has just looked at fail only because a limit ran out that a busy machine can use up? The lane says so
+# in its first two lines, where no program writes. Not for the programs of the host and big-endian lanes, nor for ps3-emulator,
+# where the tests with threads are: a program there that does not end may have lost a race.
+ran_out() { # <job>: sets "limit" to what the lane says
+  local how
+  case $lane in
+    host | switch-host) how='(generate)' limit='^time limit: (generate\.sh [0-9]+ s)$' ;;
+    switch-ps3-emulator) how='(timeout)' limit='^time limit: (RPCS3 [0-9]+ s, [0-9]+ of [0-9]+ lines)$' ;;
+    *) return 1 ;;
+  esac
+  test "$rc" = 1 && test "${log[0]:-}" = "FAIL tests/$1 $how" && test "$last" = "$label lane: 0 passed, 1 failed" && [[ ${log[1]} =~ $limit ]] || return 1
+  limit=${BASH_REMATCH[1]}
+}
+
+# --- The second tries: alone, one after the other, with the same command and the same limit. Only for jobs whose limit ran out, and
+# only while nothing else has failed. At most 8: so many limits at once say more about the ticket or the machine than about one job.
+slow_jobs=() limits=() tries=() lost=
+test "$failures" = 0 || lost="something else has failed"
+for q in "${queue[@]}"; do
+  judge "$q"
+  if test -z "$why"; then continue; fi
+  if ran_out "$q"; then slow_jobs+=("$q"); limits+=("$limit"); else lost="something else has failed"; fi
+done
+if test "${#slow_jobs[@]}" -gt 8; then lost="more than 8 jobs ran out of time"; fi
+for i in ${slow_jobs[@]+"${!slow_jobs[@]}"}; do
+  q=${slow_jobs[i]} n=${slow_jobs[i]//\//.}
+  if test -n "$lost"; then tries+=("not tried again: $q (ran out: ${limits[i]}): $lost"); continue; fi
+  echo "second try, alone: $q (ran out: ${limits[i]})"
+  mkdir -p "$L/first" && mv "$L/$n.log" "$L/$n.rc" "$L/$n.seconds" "$L/first/" && rm -rf "$WORK/jobs/$n" && mkdir "$WORK/jobs/$n" || die "cannot keep the first try of $q"
+  bash -c '( job "$@" ); exit 0' _ "$q" "$L" "$WORK" "$repo" "$made_memory" < /dev/null
+  judge "$q"
+  took="$(cut -d ' ' -f 1 "$L/$n.seconds" 2> /dev/null) s in all"
+  for line in ${log[@]+"${log[@]}"}; do if [[ $line =~ ^time:\ [0-9]+\ s\ of\ [0-9]+\ s$ ]]; then took+=", ${line#time: }"; fi; done
+  if test -z "$why"; then tries+=("passed on the second try, alone: $q (ran out: ${limits[i]}; alone: $took)")
+  else tries+=("failed on the second try, alone: $q (ran out: ${limits[i]}; alone: $why)"); lost="a second try has failed"; fi
+done
+
 # --- The jobs' results
 failed_jobs=() passed_jobs=()
 declare -A passed
-job_failed() { failed_jobs+=("$1"); bad "$1: $2"; } # <job> <reason>
 for q in "${queue[@]}"; do
-  n=${q//\//.} lane=${q%%/*}
-  rc= log=() last=
-  if test -s "$L/$n.rc"; then rc=$(< "$L/$n.rc"); fi
-  if test -z "$rc"; then job_failed "$q" "no exit code: it was killed or never ran"; continue; fi
-  if test "$rc" != 0; then job_failed "$q" "exit $rc"; continue; fi
-  mapfile -t log < "$L/$n.log"
-  if test "${#log[@]}" -gt 0; then last=${log[-1]}; fi
-  if test "$lane" = tests-tools; then
-    t=${q#*/}
-    if ! has "=== $t" ${log[@]+"${log[@]}"}; then job_failed "$q" "run.sh did not run it"; continue; fi
-    if test "$last" != 'tools tests: 1 passed, 0 failed'; then job_failed "$q" "run.sh does not end 'tools tests: 1 passed, 0 failed'"; continue; fi
-    if ! [[ ${log[-2]} =~ ^.+\ test:\ [1-9][0-9]*\ passed,\ 0\ failed$ ]]; then job_failed "$q" "it does not end '<name> test: <n> passed, 0 failed'"; continue; fi
-  fi
-  if ! has "$lane" "${ALL_LANES[@]}"; then passed_jobs+=("$q"); continue; fi
-  case $lane in switch-host) label=host ;; switch-ps3-emulator) label=ps3-emulator ;; *) label=$lane ;; esac
-  if ! has "PASS tests/$q" ${log[@]+"${log[@]}"}; then job_failed "$q" "exit 0, but no PASS line"; continue; fi
-  if test "$last" != "$label lane: 1 passed, 0 failed"; then job_failed "$q" "the lane does not end '1 passed, 0 failed'"; continue; fi
+  judge "$q"
+  if test -n "$why"; then failed_jobs+=("$q"); bad "$q: $why"; continue; fi
   passed_jobs+=("$q")
-  passed[$lane]=$((${passed[$lane]:-0} + 1))
+  if has "$lane" "${ALL_LANES[@]}"; then passed[$lane]=$((${passed[$lane]:-0} + 1)); fi
 done
 # What had to run is asked of the disk and of the ticket, not of the queue: a job that never got into it has no result above.
 tools_tests
@@ -501,6 +541,7 @@ done
 for lane in "${ALL_LANES[@]}"; do
   has "$lane" ${LANES[@]+"${LANES[@]}"} || test "${lane_tests[$lane]}" = 0 || echo "$lane: NOT RUN, the plan's lanes: line does not name it (${lane_tests[$lane]} tests)"
 done
+if test "${#tries[@]}" -gt 0; then printf '%s\n' "${tries[@]}"; fi
 if test "$failures" != 0 || test -s "$L/failures"; then
   echo "failures:"
   sed 's/^/  /' "$L/failures"

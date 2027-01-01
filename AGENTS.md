@@ -41,6 +41,10 @@ The checks are the test lanes. A plan names the lanes its ticket must pass, in i
   `.pipeline/<NNN-slug>/checks.sh`, copied from [the template](.pipeline/templates/checks.sh). From any worktree:
   `PRIVATE_WORDS=<word list> bash tools/lanes-container.sh --whole 'bash tools/checks.sh <NNN-slug>'`. Only a whole
   run that ends `ALL CHECKS PASSED` counts.
+- A test whose `generate.sh` ran out of time, or a `switch-ps3-emulator` test whose RPCS3 did, gets one second try, alone, at the end of the run. A line near the end names it.
+  The implementation report explains each such line before the ticket closes: the load of those minutes, and how far the first try came (its log is in `checks/first/`).
+  Without an explanation, or when the same job is named in two runs of a ticket, it counts as a hang and is looked into.
+  With second tries a run can take over 90 minutes, so a container that old may still work.
 - The script needs `origin/main` in git, and a `base_sha` that is a commit of it. Every new or changed test must run,
   so the plan's `lanes:` line names its lane.
 - Logs are in `/tmp/ps3-homebrew-logs-<user id>/<worktree>-<number>/`, a folder for each run; `last` is the newest.
