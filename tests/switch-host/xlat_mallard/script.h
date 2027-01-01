@@ -4,7 +4,7 @@
  * and the PS3 play the same game. Included after guest.h (rt_sdl_pad). Buttons are the Switch's, by position
  * (apps/sdlrender/source/padmap.h).
  *
- * - 10: pad 0 joins with Cross on the title; 16: pad 1. 26: START, and HOW TO PLAY comes; 38: Cross starts the round.
+ * - 10: pad 0 joins with Cross on the title; 16: pad 1. 26: Triangle, HOW TO PLAY; 33: Cross, back; 38: START, and a round at once.
  * - 60 to 92: pad 0 walks beside a snowman, with the stick and the D-pad; 100 to 170: pad 1 runs there from the other side. About 218: GO.
  * - 224 and 256: pad 0 slaps the snowman twice, 2 points; 272: pad 1 slaps the other duck and takes one of them.
  * - 290: pad 1 is pulled out: the game pauses. 304: it is in again; 308: MUSIC OFF; 312: Cross takes the duck back; 324: START.
@@ -32,7 +32,8 @@ typedef struct {
 /* *pad is all 0 before. */
 static inline int mallard_script_pad(uint32_t frames, int index, rt_sdl_pad *pad) {
   static const mallard_input script[] = {
-      {10, 13, 0, MALLARD_CROSS},    {16, 19, 1, MALLARD_CROSS},    {26, 29, 0, MALLARD_START},    {38, 41, 0, MALLARD_CROSS},
+      {10, 13, 0, MALLARD_CROSS},    {16, 19, 1, MALLARD_CROSS},    {26, 29, 0, MALLARD_TRIANGLE}, {33, 36, 0, MALLARD_CROSS},
+      {38, 41, 0, MALLARD_START},
       {60, 80, 0, -1},               {90, 92, 0, MALLARD_UP},       {100, 170, 1, MALLARD_LEFT},   {100, 170, 1, MALLARD_SQUARE},
       {100, 105, 1, MALLARD_DOWN},   {224, 227, 0, MALLARD_CROSS},  {256, 259, 0, MALLARD_CROSS},  {272, 275, 1, MALLARD_CROSS},
       {308, 311, 0, MALLARD_SQUARE}, {312, 315, 1, MALLARD_CROSS},  {324, 327, 0, MALLARD_START},  {328, 336, 1, MALLARD_RIGHT},
@@ -68,16 +69,16 @@ static inline int mallard_checkpoint(uint32_t frame) {
 
 /* The second run of main.c, which starts with what the first one saved: MUSIC OFF. Until the first press nothing may sound, after MUSIC
  * ON the menus' tune must.
- * - 10: START; 18: MUSIC ON; 26: NORMAL; 34: START, HOW TO PLAY; 42: Cross starts a round; 70: pause; 78 and 82: SELECT; 86: START, and a
- *   round at once: HOW TO PLAY was shown. */
-#define MALLARD_KEPT_FRAMES 120u
+ * - 10: START; 18: MUSIC ON; 26: NORMAL; 34: START, HOW TO PLAY; 68: Cross starts a round, now that its buttons are there; 102: pause; 110
+ *   and 114: SELECT; 118: START, and a round at once: HOW TO PLAY was shown. */
+#define MALLARD_KEPT_FRAMES 150u
 #define MALLARD_KEPT_PRESS 10u
 #define MALLARD_KEPT_ON 24u
 
 static inline int mallard_kept_pad(uint32_t frames, int index, rt_sdl_pad *pad) {
   static const struct { uint16_t from, button; } script[] = {
-      {MALLARD_KEPT_PRESS, MALLARD_START}, {18, MALLARD_SQUARE}, {26, MALLARD_RIGHT}, {34, MALLARD_START}, {42, MALLARD_CROSS},
-      {70, MALLARD_START}, {78, MALLARD_SELECT}, {82, MALLARD_SELECT}, {86, MALLARD_START}};
+      {MALLARD_KEPT_PRESS, MALLARD_START}, {18, MALLARD_SQUARE}, {26, MALLARD_RIGHT}, {34, MALLARD_START}, {68, MALLARD_CROSS},
+      {102, MALLARD_START}, {110, MALLARD_SELECT}, {114, MALLARD_SELECT}, {118, MALLARD_START}};
   for (unsigned i = 0; i < sizeof script / sizeof script[0]; i++)
     if (index == 0 && frames >= script[i].from && frames < script[i].from + 3u) pad->buttons |= 1u << script[i].button;
   return index == 0;

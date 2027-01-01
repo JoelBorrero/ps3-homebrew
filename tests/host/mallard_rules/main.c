@@ -198,7 +198,30 @@ static void check_miss(void)
     port_input[0].slap = true;
     steps(360);
     CHECK(events[PORT_SWING][0] == 10, "%d slaps in 360 steps", events[PORT_SWING][0]);
-    /* The computer's ducks never shake their heads, and one that takes over does not go on with it. */
+    /* The computer takes over in a miss, and walks on. */
+    empty_park(4);
+    steps(ROUND_COUNT + 60);
+    slap(0);
+    steps(20);
+    const Duck *d = get_duck_by_id(0);
+    CHECK(d->action == DUCK_MISS, "a slap at nothing is a miss");
+    port_level = DIFF_HARD;
+    add_snowman();
+    port_human[0] = false;
+    const float from_x = d->x, from_y = d->y;
+    steps(120);
+    CHECK(d->x != from_x || d->y != from_y, "the computer stands still after a person's miss");
+    /* Who takes a duck in the computer's slap does not pay for it. */
+    empty_park(4);
+    port_human[0] = false;
+    steps(ROUND_COUNT + 60);
+    duck_slap(get_duck_by_id(0));
+    port_human[0] = true;
+    for (int i = 0; i < 40; i++) {
+        steps(1);
+        CHECK(get_duck_by_id(0)->action != DUCK_MISS, "a person pays for the computer's miss");
+    }
+    /* The computer's ducks never shake their heads. */
     people(0);
     port_level = DIFF_HARD;
     round_start(6);

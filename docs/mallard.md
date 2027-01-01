@@ -26,13 +26,15 @@ changes. The pictures, the tunes, the sounds and the screens are ours (`ports/ma
 | SELECT | in a pause, twice: ends the match (a single round: once) | on the title: leaves the game |
 
 - Everybody may walk while 3, 2, 1 is counted, to find the own duck. Slaps count from GO on.
-- A slap holds the feet for 0.2 s, and the next one cannot start before. A snowman takes the next slap after half a second.
+- A slap holds a player's feet for 0.2 s, and the next one cannot start before. The computer's ducks may walk on in it. A snowman takes the next slap after half a second.
 - **Who plays.** A controller joins with Cross or START, also in a round, and takes the duck with its light's number, with its points.
 - **A controller that is pulled out** pauses the round, and the pause names the player. Matches, boards and controllers work as in Hydra
   Harmonics: [hydra.md](hydra.md), "A match". The points of the last round count double.
 - **Marks.** Heart, clover, diamond and star for players 1 to 4, over the duck, on its sign and on the boards, for players who cannot tell
   the colours apart. The ducks also differ in brightness. "P1" stands beside the mark until 2 seconds after GO, and in a pause.
-- HOW TO PLAY comes by itself before the first round. MUSIC OFF is kept, also when the game is left.
+- When two ducks slap each other in the same step, the one that is higher on the screen wins.
+- HOW TO PLAY comes by itself before the first round, and its buttons wait for half a second. START does not pause in a round's first
+  half second. So two players may both press START. MUSIC OFF is kept, also when the game is left.
 
 ## What differs from upstream
 

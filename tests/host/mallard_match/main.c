@@ -133,9 +133,9 @@ static void begin(int people, int rounds)
     if (rounds != 3)
         hit(0, rounds == 1 ? DOWN : UP);
     CHECK(match_length == rounds);
+    rule_shown = true;          /* HOW TO PLAY has a case of its own */
+    run(2);
     hit(0, START);
-    CHECK(screen == RULES);
-    hit(0, CROSS);
     CHECK(screen == PLAY && match_round == 1);
 }
 
@@ -280,6 +280,49 @@ static void leaves_at_the_title(void)
     sound_close();
 }
 
+/* Two people press START for the same thing, one after the other: nobody skips HOW TO PLAY, and the round does not begin in a pause. */
+static void two_starts(void)
+{
+    open_with(2);
+    hit(0, START);
+    CHECK(screen == RULES);
+    run(4);
+    hit(1, START);
+    hit(1, CROSS);
+    hit(0, CIRCLE);
+    CHECK(screen == RULES);
+    look("rules-wait");
+    run(16);
+    test_pads[1].buttons = 1u << START;         /* the last picture in which it waits */
+    run(1);
+    test_pads[1].buttons = 0;
+    CHECK(screen == RULES && pictures - rules_since == RULES_AFTER);
+    look("rules-buttons");
+    hit(0, START);
+    CHECK(screen == PLAY && round_ticks() == 2);
+    run(4);
+    hit(1, START);
+    CHECK(!paused);
+    run_to(NO_PAUSE - 1);
+    hit(1, START);
+    CHECK(!paused);
+    hit(1, START);
+    CHECK(paused);
+    hit(0, START);
+    CHECK(!paused);
+    pull(1);                    /* the pause of a pad that is pulled out does not wait */
+    CHECK(paused && pads_out == 2);
+    hit(0, START);
+    end_round(1, 2, 3, 4);
+    wait_for(70);
+    hit(0, START);
+    run(4);
+    hit(0, START);
+    CHECK(match_round == 2 && !paused);
+    pull(0);
+    CHECK(paused && round_ticks() < NO_PAUSE);
+}
+
 static void one_round(void)
 {
     begin(1, 1);
@@ -299,6 +342,7 @@ static void one_round(void)
     CHECK(screen == RESULT);
     hit(0, START);
     CHECK(screen == PLAY && match_round == 1 && points_are(0, 0, 0, 0));
+    run_to(NO_PAUSE);
     hit(0, START);
     look("pause");
     hit(0, SELECT);             /* one press is enough here */
@@ -809,6 +853,25 @@ static void sign_of_a_new_player(void)
     look("joined");
 }
 
+/* "P1" stands after the mark, and before it where the picture ends. */
+static void names_at_the_edge(void)
+{
+    begin(4, 1);
+    run_to(40);
+    free_snowmen();
+    for (int i = 0; i < DUCKS; i++)
+        put_duck(i, i % 2 ? DUCK_MAX_X : 180, 60 + 40 * i, LEFT);
+    look("names");
+    for (int i = 0; i < DUCKS; i++) {
+        const uint8_t *p = test_pixels(frame), *ink = inks[i];
+        const uint32_t rgb = (uint32_t)(ink[0] << 16 | ink[1] << 8 | ink[2]);
+        const int x = (int)get_duck_by_id(i)->x + 16, y = (int)get_duck_by_id(i)->y - 6;
+        const int before = count_in(p, rgb, x - 34, y, x - 15, y + 12), behind = count_in(p, rgb, x - 2, y, x + 18 < W ? x + 18 : W, y + 12);
+        CHECK(mark_in(p, i, x - 14, y, x - 3, y + MARK));
+        CHECK(i % 2 ? before > 20 && !behind : behind > 20 && !before);
+    }
+}
+
 /* ---- the tunes */
 
 /* A whole round with a pause in its last ten seconds: what plays when. The round's tune plays once, also with a slow screen. */
@@ -843,9 +906,19 @@ static void tunes_of_a_round(bool slow)
     CHECK(screen == RESULT);
 }
 
+/* The loudest sample, as it is played. */
+static int loudest(int sound)
+{
+    int most = 0;
+    for (uint32_t at = 0; at < sounds[sound].count; at++)
+        most = abs(sample(sound, at)) > most ? abs(sample(sound, at)) : most;
+    return most;
+}
+
 static void tunes(void)
 {
     tunes_of_a_round(false);
+    printf("  the loudest samples: %d in the round's tune, %d in the fast one\n", loudest(T_ROUND), loudest(T_LAST));
 }
 
 static void tunes_on_a_slow_screen(void)
@@ -924,11 +997,11 @@ static void no_sound(void)
 /* ---- */
 
 static const struct { const char *name; void (*play)(void); } cases[] = {
-    {"menus", menus}, {"leave", leaves_at_the_title}, {"one-round", one_round}, {"three-rounds", three_rounds}, {"boards", boards_of_a_match},
-    {"five-rounds", five_rounds}, {"winners", who_wins}, {"end-match", end_match}, {"pulled-out", pulled_out},
+    {"menus", menus}, {"leave", leaves_at_the_title}, {"two-starts", two_starts}, {"one-round", one_round}, {"three-rounds", three_rounds},
+    {"boards", boards_of_a_match}, {"five-rounds", five_rounds}, {"winners", who_wins}, {"end-match", end_match}, {"pulled-out", pulled_out},
     {"pulled-at-a-board", pulled_at_a_board}, {"more-controllers", more_controllers}, {"ways", ways}, {"park", in_the_park},
-    {"slaps", slaps_seen}, {"sign", sign_of_a_new_player}, {"tunes", tunes}, {"tunes-slow", tunes_on_a_slow_screen}, {"music-off", music_off},
-    {"no-sound", no_sound}};
+    {"slaps", slaps_seen}, {"sign", sign_of_a_new_player}, {"names", names_at_the_edge}, {"tunes", tunes},
+    {"tunes-slow", tunes_on_a_slow_screen}, {"music-off", music_off}, {"no-sound", no_sound}};
 
 int main(int argc, char **argv)
 {

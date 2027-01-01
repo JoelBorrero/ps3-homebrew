@@ -8,12 +8,15 @@ menus
   rules-of-the-second 8996a9c8e7e461b5
   title 8f369d7ada4e3968
 leave
+two-starts
+  rules-wait 21dc813a815352ff
+  rules-buttons 8511b83c8d8cdd8c
 one-round
   count 792f2bab554d6b14
   go 8c724a4a932546e9
   board 5b90d0c9f69a676f
   points: 63 21 20 8
-  pause 1f8242fdfe7080e4
+  pause 1cfaa616f327973f
 three-rounds
   round 1: 45 42 20 9, the match: 45 42 20 9
   round 2: 43 23 17 13, the match: 88 65 37 22
@@ -67,7 +70,10 @@ slaps
 sign
   before 700ab308d1df891f
   joined 5dd2dcd04e8e474f
+names
+  names 862a5a66eefa0d79
 tunes
+  the loudest samples: 11328 in the round's tune, 12460 in the fast one
 tunes-slow
 music-off
   off 07c0ed01e8ed2324

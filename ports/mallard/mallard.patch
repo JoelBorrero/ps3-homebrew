@@ -208,7 +208,7 @@ diff --git a/code/mallard/game/sequence_game_input.c b/code/mallard/game/sequenc
  #include "sequence_game.h"
  #include "sequence_game_input.h"
  #include "sequence_game_initialize.h"
-@@ -12,20 +11,24 @@
+@@ -12,20 +11,25 @@
  
  float time_elapsed_since_last_snowman_spawn = 0.0f;
  float time_elapsed = 0.0f;
@@ -226,7 +226,8 @@ diff --git a/code/mallard/game/sequence_game_input.c b/code/mallard/game/sequenc
      duck->frames_locked_for_slap = 4 * SEQUENCE_GAME_MALLARD_SLAP_FRAMES; // Lock for 12 frames.
      duck->action = DUCK_SLAP;
      duck->frames = 0;
-+    duck->slap_touched = time_elapsed < GAME_FADE_IN_DURATION + 3; // Nothing can be hit before GO, so that is no miss.
++    // Nothing can be hit before GO, so that is no miss. The computer's never is one, also when a person takes the duck meanwhile.
++    duck->slap_touched = !port_human[duck->id] || time_elapsed < GAME_FADE_IN_DURATION + 3;
 +    port_event(PORT_SWING, duck->id);
 +}
 +
@@ -241,7 +242,7 @@ diff --git a/code/mallard/game/sequence_game_input.c b/code/mallard/game/sequenc
  }
  
  void snowmen_bubble_sort()
-@@ -166,6 +169,30 @@ bool detect_collision(Rect a, Rect b)
+@@ -166,6 +170,30 @@ bool detect_collision(Rect a, Rect b)
      return a.x1 < b.x2 && a.x2 > b.x1 && a.y1 < b.y2 && a.y2 > b.y1;
  }
  
@@ -272,7 +273,7 @@ diff --git a/code/mallard/game/sequence_game_input.c b/code/mallard/game/sequenc
  ValidMovement validate_movement(Duck *duck, Vector2 movement)
  {
      ValidMovement validMovement = (ValidMovement){.x = false, .y = false};
-@@ -195,7 +222,7 @@ ValidMovement validate_movement(Duck *duck, Vector2 movement)
+@@ -195,7 +223,7 @@ ValidMovement validate_movement(Duck *duck, Vector2 movement)
      {
          Rect currentSnowmanCollisionBox = (Rect){.x1 = currentSnowman->collision_box_x1, .y1 = currentSnowman->collision_box_y1, .x2 = currentSnowman->collision_box_x2, .y2 = currentSnowman->collision_box_y2};
  
@@ -281,7 +282,7 @@ diff --git a/code/mallard/game/sequence_game_input.c b/code/mallard/game/sequenc
          {
              if (detect_collision(duckPotentialCollisionBoxX, currentSnowmanCollisionBox))
              {
-@@ -206,6 +233,12 @@ ValidMovement validate_movement(Duck *duck, Vector2 movement)
+@@ -206,6 +234,12 @@ ValidMovement validate_movement(Duck *duck, Vector2 movement)
              {
                  validMovement.y = true;
              }
@@ -294,7 +295,7 @@ diff --git a/code/mallard/game/sequence_game_input.c b/code/mallard/game/sequenc
          }
  
          // Stop checking if we've already collided in both directions.
-@@ -232,7 +265,7 @@ ValidMovement validate_movement(Duck *duck, Vector2 movement)
+@@ -232,7 +266,7 @@ ValidMovement validate_movement(Duck *duck, Vector2 movement)
  
          Rect currentDuckCollisionBox = (Rect){.x1 = currentDuck->collision_box_x1, .y1 = currentDuck->collision_box_y1, .x2 = currentDuck->collision_box_x2, .y2 = currentDuck->collision_box_y2};
  
@@ -303,7 +304,7 @@ diff --git a/code/mallard/game/sequence_game_input.c b/code/mallard/game/sequenc
          {
              if (detect_collision(duckPotentialCollisionBoxX, currentDuckCollisionBox))
              {
-@@ -243,6 +276,12 @@ ValidMovement validate_movement(Duck *duck, Vector2 movement)
+@@ -243,6 +277,12 @@ ValidMovement validate_movement(Duck *duck, Vector2 movement)
              {
                  validMovement.y = true;
              }
@@ -316,7 +317,7 @@ diff --git a/code/mallard/game/sequence_game_input.c b/code/mallard/game/sequenc
          }
  
          // Stop checking if we've already collided in both directions.
-@@ -258,421 +297,96 @@ ValidMovement validate_movement(Duck *duck, Vector2 movement)
+@@ -258,421 +298,96 @@ ValidMovement validate_movement(Duck *duck, Vector2 movement)
      return validMovement;
  }
  
@@ -803,7 +804,7 @@ diff --git a/code/mallard/game/sequence_game_input.c b/code/mallard/game/sequenc
      }
  }
  
-@@ -721,6 +435,74 @@ void set_duck_direction(Duck *duck, Snowman *snowman)
+@@ -721,6 +436,74 @@ void set_duck_direction(Duck *duck, Snowman *snowman)
          duck->direction = LEFT;
      }
  }
@@ -878,7 +879,7 @@ diff --git a/code/mallard/game/sequence_game_input.c b/code/mallard/game/sequenc
  void set_duck_movement(Duck *duck, Snowman *snowman)
  {
      if (snowman == NULL)
-@@ -728,8 +510,7 @@ void set_duck_movement(Duck *duck, Snowman *snowman)
+@@ -728,8 +511,7 @@ void set_duck_movement(Duck *duck, Snowman *snowman)
          return;
      }
  
@@ -888,7 +889,7 @@ diff --git a/code/mallard/game/sequence_game_input.c b/code/mallard/game/sequenc
      float snowman_x = (snowman->hit_box_x1 + snowman->hit_box_x2) / 2;
      float snowman_y = (snowman->hit_box_y1 + snowman->hit_box_y2) / 2;
      float duck_x = (duck->slap_box_x1 + duck->slap_box_x2) / 2;
-@@ -737,22 +518,7 @@ void set_duck_movement(Duck *duck, Snowman *snowman)
+@@ -737,22 +519,7 @@ void set_duck_movement(Duck *duck, Snowman *snowman)
      float dx = snowman_x - duck_x;
      float dy = snowman_y - duck_y;
  
@@ -912,7 +913,7 @@ diff --git a/code/mallard/game/sequence_game_input.c b/code/mallard/game/sequenc
  
      if (dx > 1 && dy > 1)
      {
-@@ -787,17 +553,7 @@ void set_duck_movement(Duck *duck, Snowman *snowman)
+@@ -787,17 +554,7 @@ void set_duck_movement(Duck *duck, Snowman *snowman)
          movement = (Vector2){.x = 0, .y = -1 * speed};
      }
  
@@ -931,7 +932,7 @@ diff --git a/code/mallard/game/sequence_game_input.c b/code/mallard/game/sequenc
  }
  
  void set_duck_action(Duck *duck, Snowman *snowman)
-@@ -819,7 +575,11 @@ void set_duck_action(Duck *duck, Snowman *snowman)
+@@ -819,7 +576,11 @@ void set_duck_action(Duck *duck, Snowman *snowman)
  
      if (detect_collision(duckSlapBox, snowmanHitBox))
      {
@@ -944,7 +945,7 @@ diff --git a/code/mallard/game/sequence_game_input.c b/code/mallard/game/sequenc
      }
      else
      {
-@@ -837,25 +597,23 @@ void simulate_input(Duck *duck, float deltatime)
+@@ -837,25 +598,23 @@ void simulate_input(Duck *duck, float deltatime)
              return;
          }
  
@@ -983,7 +984,7 @@ diff --git a/code/mallard/game/sequence_game_input.c b/code/mallard/game/sequenc
              return;
          }
  
-@@ -867,26 +625,6 @@ void simulate_input(Duck *duck, float deltatime)
+@@ -867,26 +626,6 @@ void simulate_input(Duck *duck, float deltatime)
  
          set_duck_action(duck, nearestSnowman);
  
@@ -1010,7 +1011,7 @@ diff --git a/code/mallard/game/sequence_game_input.c b/code/mallard/game/sequenc
          if (duck->frames_locked_for_slap > 0)
          {
              duck->frames_locked_for_slap--;
-@@ -918,6 +656,8 @@ void evaluate_attack()
+@@ -918,6 +657,8 @@ void evaluate_attack()
  
                      if (detect_collision(currentDuckSlapBox, currentSnowmanHitBox))
                      {
@@ -1019,7 +1020,7 @@ diff --git a/code/mallard/game/sequence_game_input.c b/code/mallard/game/sequenc
                          if (currentSnowman->time_since_last_hit > SNOWMAN_TIME_BETWEEN_DAMAGE)
                          {
                              // Set action to damage.
-@@ -928,7 +668,7 @@ void evaluate_attack()
+@@ -928,7 +669,7 @@ void evaluate_attack()
                              // Reset time since last hit.
                              currentSnowman->time_since_last_hit = 0.0f;
  
@@ -1028,7 +1029,7 @@ diff --git a/code/mallard/game/sequence_game_input.c b/code/mallard/game/sequenc
  
                              // Damage Snowman. If health is 0, remove snowman and reward duck.
                              currentSnowman->health -= 1;
-@@ -937,7 +677,7 @@ void evaluate_attack()
+@@ -937,7 +678,7 @@ void evaluate_attack()
                              if (currentSnowman->health <= 0)
                              {
                                  // Reward Duck
@@ -1037,7 +1038,7 @@ diff --git a/code/mallard/game/sequence_game_input.c b/code/mallard/game/sequenc
                                  currentDuck->time_seeking_target = 0.0f;
                              }
  
-@@ -970,7 +710,7 @@ void evaluate_attack()
+@@ -970,7 +711,7 @@ void evaluate_attack()
  
                      if (detect_collision(currentDuckSlapBox, temporaryDuckHitBox))
                      {
@@ -1046,7 +1047,7 @@ diff --git a/code/mallard/game/sequence_game_input.c b/code/mallard/game/sequenc
  
                          if (temporaryDuck->time_since_last_hit > DUCK_TIME_BETWEEN_DAMAGE)
                          {
-@@ -982,14 +722,17 @@ void evaluate_attack()
+@@ -982,14 +723,17 @@ void evaluate_attack()
                              // Reset time since last hit.
                              temporaryDuck->time_since_last_hit = 0.0f;
  
@@ -1070,7 +1071,7 @@ diff --git a/code/mallard/game/sequence_game_input.c b/code/mallard/game/sequenc
                              }
                          }
                      }
-@@ -1001,52 +744,6 @@ void evaluate_attack()
+@@ -1001,52 +745,6 @@ void evaluate_attack()
      }
  }
  
@@ -1123,7 +1124,7 @@ diff --git a/code/mallard/game/sequence_game_input.c b/code/mallard/game/sequenc
  void update_time(float deltatime)
  {
      if (!sequence_game_paused)
-@@ -1062,92 +759,28 @@ void process_human_players(float deltatime)
+@@ -1062,92 +760,28 @@ void process_human_players(float deltatime)
          return;
      }
  
@@ -1225,7 +1226,7 @@ diff --git a/code/mallard/game/sequence_game_input.c b/code/mallard/game/sequenc
      }
  }
  
-@@ -1156,9 +789,11 @@ void sequence_game_update(float deltatime)
+@@ -1156,9 +790,11 @@ void sequence_game_update(float deltatime)
      process_human_players(deltatime);
      process_computer_players(deltatime);
      update_time(deltatime);

@@ -88,7 +88,8 @@ static bool ending;                     /* END MATCH was pressed once; the secon
 
 static bool rule_shown;                 /* HOW TO PLAY */
 static int rules_for;                   /* the duck whose player opened it */
-static bool rules_then_play;
+static bool rules_then_play;            /* it came by itself, before the first round */
+static uint32_t rules_since;            /* the picture */
 
 /* ---- what the rules tell --------------------------------------------------------- */
 
@@ -202,8 +203,9 @@ static void draw_over_ducks(void)
         if (person(i) && (round_ticks() < ROUND_COUNT + 120 || paused)) {
             char s[8];
             name_of(s, sizeof s, i, true);
+            const int wide = text_width(0, s);
             draw_mark(i, x - 14, y, true);
-            text(x - 1, y + 2, 0, i, s);
+            text(x - 1 + wide <= W ? x - 1 : x - 16 - wide, y + 2, 0, i, s);    /* at the right edge before the mark */
         } else {
             draw_mark(i, x - 5, y, true);
         }
@@ -311,6 +313,14 @@ static void draw_who(void)
     centred(W / 2, 196, 0, GOLD, "START: PLAY   CIRCLE: BACK");
 }
 
+/* The buttons of HOW TO PLAY. When it comes by itself they wait: two people who press START one after the other still see it. */
+#define RULES_AFTER 30
+
+static bool rules_buttons(void)
+{
+    return !rules_then_play || pictures - rules_since >= RULES_AFTER;
+}
+
 static void draw_rules(void)
 {
     const int c = rules_for, other = (c + 1) % DUCKS, step = (int)(pictures / 8);
@@ -331,7 +341,8 @@ static void draw_rules(void)
     text(92, 150, 0, WHITE, "A MISS COSTS TIME");
     draw_mark(c, 41, 173, true);
     text(92, 175, 0, WHITE, "YOUR MARK. 60 SECONDS!");
-    centred(W / 2, 200, 0, GOLD, rules_then_play ? "CROSS: PLAY   CIRCLE: BACK" : "CROSS: BACK");
+    if (rules_buttons())
+        centred(W / 2, 200, 0, GOLD, rules_then_play ? "CROSS: PLAY   CIRCLE: BACK" : "CROSS: BACK");
 }
 
 /* The line for the button that ends the match: it has to be pressed twice. */
@@ -519,6 +530,7 @@ static void to_rules(int duck, bool then_play)
     screen = RULES;
     rules_for = duck;
     rules_then_play = then_play;
+    rules_since = pictures;
     rule_shown = true;
 }
 
@@ -561,6 +573,9 @@ static void to_result(void)
 }
 
 /* ---- buttons ------------------------------------------------------------------------ */
+
+/* Steps of a round before START pauses it: until then it is the second person's who wanted to begin. */
+#define NO_PAUSE 30
 
 static void press_who(int duck, int button)
 {
@@ -633,13 +648,15 @@ static void press(int pad, int button)
         press_who(duck, button);
         break;
     case RULES:
+        if (!rules_buttons())
+            break;
         if (rules_then_play && (cross || start))
             to_match();
         else if (cross || start || circle)
             to_who();
         break;
     case PLAY:
-        if (start)
+        if (start && (paused || round_ticks() >= NO_PAUSE))
             set_pause(!paused);
         else if (!paused && cross)
             slaps[duck] = true;

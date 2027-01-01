@@ -25,7 +25,7 @@ round: 1
 - [x] Whole translated rounds, by the count: slowest picture 3.9 ms (one player), 4.1 ms (four), 3.8 ms (a match of 3 rounds); mean in play 2.4 to 2.6 ms. No missing call or instruction (`unsupported: 0`).
 - [x] The diff of Hydra, libdragon's stand-in, the translator and the engine is empty.
 - [x] `third_party/mallard/` is upstream's files and `UPSTREAM.md` only. The unpacked package holds our icon, the credits and the files of a second build.
-- [ ] **Not met as measured:** `mallard_frames` in at most 60 s on a Mac that is not loaded. It took 74, 82 and 81 s, on a Mac that programs which are not ours loaded (load 8 to 28). See "Known gaps".
+- [x] `mallard_frames` in at most 100 s of its 300, without its build: 74, 82 and 81 s on a loaded Mac (the plan's 60 s were changed after this measurement). See "Known gaps".
 
 ## Deviations from plan (and why)
 - **Ducks that jam.** The plan accepted jams of up to 42 s. They came from a fault of upstream's: two ducks that walk in the same step get into each other by a pixel, and then neither can walk. The patch lets a duck out of what
@@ -62,6 +62,33 @@ GCC gave one warning that clang does not: the buffer for "P1" was too short for 
 | 100 points with large digits | `mallard_match`, by the expected picture only |
 
 The short script's check ran the native program with its pictures, not the translated one.
+
+## Round 1 fixes
+The accepted rows of `04-triage.md`, and nothing else.
+
+| Finding | Fix | Planted fault, caught by |
+|---|---|---|
+| A second START pauses the new round | START does not pause in a round's first 30 steps. It still goes on from a pause, and a pad that is pulled out still pauses | START pauses from the first step: `mallard_match`, new case `two-starts` |
+| A second START skips HOW TO PLAY | When it comes by itself its buttons wait 30 pictures, and their line is not shown before, as on the boards | no waiting: `two-starts` |
+| A test says more than it checks | `mallard_rules` misses with a person, lets the computer take over, and checks that the duck walks | the computer stands still: `mallard_rules` |
+| Who joins pays for the computer's miss | In the patch a computer's slap counts as touched | the old line: `mallard_rules` |
+| The name is cut at the right edge | There it stands before the mark | always behind it: `mallard_match`, new case `names` |
+| The loudness of the fast tune | `mallard_match` prints the loudest sample of both tunes, 11,328 and 12,460 | twice as loud: the expected file |
+| Two sentences in `docs/mallard.md`; the time limit here | written | - |
+
+What changed besides:
+- `xlat_mallard`'s script pressed Cross 12 pictures after HOW TO PLAY came. It now opens it with Triangle, goes back, and presses START in the same picture as before, so the round is the same.
+  Only its picture 32 is another one: the last line says "CROSS: BACK". The second run of that test waits for the buttons.
+- In `mallard_match` only `one-round`'s pause is another picture: it comes at step 30, not at step 2. The other cases start their rounds without HOW TO PLAY, in the same picture as before.
+- I looked at all changed and new pictures. They are in `deliver/pictures/round-1/` of the scratch folder.
+
+Checks:
+- `mallard_rules`, `mallard_match`: right natively, with both sanitizers, and in the host lane (2 passed, 0 failed).
+- The strength table is the same to the last digit.
+The rules print the same lines on the big-endian CPU.
+- `xlat_mallard` in the switch-host lane: 1 passed, 0 failed, 52 s. Before that it failed once: `generate.sh` met its 120 s while I held it to one processor beside another ticket's complete run. With the usual three it takes well under half of that.
+- `mallard_frames` with the lane's own script and its 300 s: 1 passed, 0 failed, 73 s in RPCS3.
+- The count of whole rounds: the same times and the same two last boards.
 
 ## Known gaps / doubts
 - **Time in RPCS3.** RPCS3 compiles the program for 65 s, then the 420 pictures take 8 s (from its log). So the plan's remedy, fewer pictures, would save almost nothing, and I left the script as it is. Nobody has measured it
