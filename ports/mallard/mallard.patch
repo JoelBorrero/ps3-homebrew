@@ -1,0 +1,1276 @@
+Changes to upstream Mallard (third_party/mallard) for the PS3 port (ticket 063). The tests' generate.sh applies it to a copy with
+git apply -p1; the repo's copy of upstream stays as it is. ports/mallard/README.md has the overview.
+
+- sequence_game_input.c: what a duck's player wants comes from the port (port_input), so that one piece of code is left of eight equal
+  ones, one for each direction. A slap holds the feet and cannot be started again meanwhile; one that touched nothing costs a person 24
+  steps (frames_locked_for_miss). GO ends the slaps from before it. Points are whole: 2 for a snowman, and a slapped duck loses 1 to the
+  slapper when it has one. The computer's ducks take their strength from the port (bot_levels), stroll while they rest, no longer go on
+  slapping then, and go round what they stand at for half a second; a variable that was read before it was set gets a value. Ducks that
+  walked into each other in the same step come apart again (is_inside); upstream's stay stuck for as long as both want to go on. The pause,
+  the sounds and the winner are the port's.
+- sequence_game.h, sequence_game_duck.c, sequence_game_graphics.h: what that needs in each duck, set when the duck is made, so that the
+  same seed gives the same round. The pictures are the port's.
+- sequence_game_initialize.c, sequence_game_initialize.h: the game jam's core is ours (port.h), and with it rand(); the places where the
+  ducks start are further apart.
+- sequence_game_input.h: the game jam's core and sounds are not here.
+
+diff --git a/code/mallard/game/sequence_game.h b/code/mallard/game/sequence_game.h
+--- a/code/mallard/game/sequence_game.h
++++ b/code/mallard/game/sequence_game.h
+@@ -23,6 +23,7 @@ typedef enum DuckActions
+     DUCK_SLAP = 3,
+     DUCK_RUN = 4,
+     DUCK_DAMAGE = 5,
++    DUCK_MISS = 6,
+ } DuckActions;
+ 
+ typedef struct Duck
+@@ -43,6 +44,15 @@ typedef struct Duck
+     int frames;
+     int frames_locked_for_slap;
+     int frames_locked_for_damage;
++    int frames_locked_for_miss;
++    bool slap_touched;
++    int frames_standing;
++    int frames_going_round;
++    int frames_strolling;
++    float way_x;
++    float way_y;
++    float place_x;
++    float place_y;
+     float collision_box_x1;
+     float collision_box_y1;
+     float collision_box_x2;
+diff --git a/code/mallard/game/sequence_game_duck.c b/code/mallard/game/sequence_game_duck.c
+--- a/code/mallard/game/sequence_game_duck.c
++++ b/code/mallard/game/sequence_game_duck.c
+@@ -102,40 +102,15 @@ Duck *create_duck(int i)
+     duck->frames = 0;
+     duck->frames_locked_for_slap = 0;
+     duck->frames_locked_for_damage = 0;
+-
+-    switch (i)
+-    {
+-    case 0:
+-        duck->walk_sprite = sequence_game_mallard_one_walk_sprite;
+-        duck->slap_sprite = sequence_game_mallard_one_slap_sprite;
+-        duck->run_sprite = sequence_game_mallard_one_run_sprite;
+-        duck->idle_sprite = sequence_game_mallard_one_idle_sprite;
+-        duck->damage_sprite = sequence_game_mallard_one_damage_sprite;
+-        break;
+-    case 1:
+-        duck->walk_sprite = sequence_game_mallard_two_walk_sprite;
+-        duck->slap_sprite = sequence_game_mallard_two_slap_sprite;
+-        duck->run_sprite = sequence_game_mallard_two_run_sprite;
+-        duck->idle_sprite = sequence_game_mallard_two_idle_sprite;
+-        duck->damage_sprite = sequence_game_mallard_two_damage_sprite;
+-        break;
+-    case 2:
+-        duck->walk_sprite = sequence_game_mallard_three_walk_sprite;
+-        duck->slap_sprite = sequence_game_mallard_three_slap_sprite;
+-        duck->run_sprite = sequence_game_mallard_three_run_sprite;
+-        duck->idle_sprite = sequence_game_mallard_three_idle_sprite;
+-        duck->damage_sprite = sequence_game_mallard_three_damage_sprite;
+-        break;
+-    case 3:
+-        duck->walk_sprite = sequence_game_mallard_four_walk_sprite;
+-        duck->slap_sprite = sequence_game_mallard_four_slap_sprite;
+-        duck->run_sprite = sequence_game_mallard_four_run_sprite;
+-        duck->idle_sprite = sequence_game_mallard_four_idle_sprite;
+-        duck->damage_sprite = sequence_game_mallard_four_damage_sprite;
+-        break;
+-    default:
+-        break;
+-    }
++    duck->frames_locked_for_miss = 0;
++    duck->slap_touched = false;
++    duck->frames_standing = 0;
++    duck->frames_going_round = 0;
++    duck->frames_strolling = 0;
++    duck->way_x = 0.0f;
++    duck->way_y = 0.0f;
++    duck->place_x = spawn.x;
++    duck->place_y = spawn.y;
+ 
+     return duck;
+ }
+diff --git a/code/mallard/game/sequence_game_graphics.h b/code/mallard/game/sequence_game_graphics.h
+--- a/code/mallard/game/sequence_game_graphics.h
++++ b/code/mallard/game/sequence_game_graphics.h
+@@ -8,6 +8,7 @@
+ #define SEQUENCE_GAME_MALLARD_SLAP_FRAMES 3
+ #define SEQUENCE_GAME_MALLARD_RUN_FRAMES 8
+ #define SEQUENCE_GAME_MALLARD_DAMAGE_FRAMES 3
++#define SEQUENCE_GAME_MALLARD_MISS_FRAMES 4
+ 
+ #define SEQUENCE_GAME_SNOWMAN_IDLE_FRAMES 4
+ #define SEQUENCE_GAME_SNOWMAN_DAMAGE_FRAMES 3
+diff --git a/code/mallard/game/sequence_game_initialize.c b/code/mallard/game/sequence_game_initialize.c
+--- a/code/mallard/game/sequence_game_initialize.c
++++ b/code/mallard/game/sequence_game_initialize.c
+@@ -1,5 +1,5 @@
+ #include <libdragon.h>
+-#include "../../../core.h"
++#include "port.h"
+ #include "sequence_game_initialize.h"
+ #include "sequence_game.h"
+ #include "sequence_game_input.h"
+@@ -8,27 +8,3 @@ int random_between(int min, int max)
+ {
+     return rand() % (max - min + 1) + min;
+ }
+-
+-void initialize_controllers()
+-{
+-    if (controllers == NULL)
+-    {
+-        int playercount = core_get_playercount();
+-        controllers = malloc(playercount * sizeof(struct Controller));
+-        for (size_t i = 0; i < playercount; i++)
+-        {
+-            controllers[i].start_down = 0;
+-            controllers[i].start_up = 0;
+-            controllers[i].start_held_elapsed = 0.0f;
+-        }
+-    }
+-}
+-
+-void free_controllers()
+-{
+-    if (controllers != NULL)
+-    {
+-        free(controllers);
+-        controllers = NULL;
+-    }
+-}
+\ No newline at end of file
+diff --git a/code/mallard/game/sequence_game_initialize.h b/code/mallard/game/sequence_game_initialize.h
+--- a/code/mallard/game/sequence_game_initialize.h
++++ b/code/mallard/game/sequence_game_initialize.h
+@@ -17,22 +17,23 @@
+ #define SNOWMAN_MIN_Y 32
+ #define SNOWMAN_MAX_Y 205
+ 
+-#define PLAYER_1_SPAWN_X1 5
+-#define PLAYER_1_SPAWN_Y1 111
+-#define PLAYER_1_SPAWN_X2 152
+-#define PLAYER_1_SPAWN_Y2 194
+-#define PLAYER_2_SPAWN_X1 5 + 152
+-#define PLAYER_2_SPAWN_Y1 111
+-#define PLAYER_2_SPAWN_X2 152 + 152 - 15
+-#define PLAYER_2_SPAWN_Y2 194
+-#define PLAYER_3_SPAWN_X1 5
+-#define PLAYER_3_SPAWN_Y1 111 - 85
+-#define PLAYER_3_SPAWN_X2 152
+-#define PLAYER_3_SPAWN_Y2 194 - 85 - 1
+-#define PLAYER_4_SPAWN_X1 5 + 152
+-#define PLAYER_4_SPAWN_Y1 111 - 85
+-#define PLAYER_4_SPAWN_X2 152 + 152 - 15
+-#define PLAYER_4_SPAWN_Y2 194 - 85 - 1
++// At least 40 pixels apart, and below the signs.
++#define PLAYER_1_SPAWN_X1 25
++#define PLAYER_1_SPAWN_Y1 150
++#define PLAYER_1_SPAWN_X2 110
++#define PLAYER_1_SPAWN_Y2 185
++#define PLAYER_2_SPAWN_X1 180
++#define PLAYER_2_SPAWN_Y1 150
++#define PLAYER_2_SPAWN_X2 265
++#define PLAYER_2_SPAWN_Y2 185
++#define PLAYER_3_SPAWN_X1 25
++#define PLAYER_3_SPAWN_Y1 71
++#define PLAYER_3_SPAWN_X2 110
++#define PLAYER_3_SPAWN_Y2 106
++#define PLAYER_4_SPAWN_X1 180
++#define PLAYER_4_SPAWN_Y1 71
++#define PLAYER_4_SPAWN_X2 265
++#define PLAYER_4_SPAWN_Y2 106
+ 
+ extern Duck *ducks;
+ extern struct Snowman *snowmen;
+@@ -63,8 +64,6 @@ extern sprite_t *sequence_game_mallard_two_damage_sprite;
+ extern sprite_t *sequence_game_mallard_three_damage_sprite;
+ extern sprite_t *sequence_game_mallard_four_damage_sprite;
+ 
+-void initialize_controllers();
+-void free_controllers();
+ int random_between(int min, int max);
+ 
+ #endif // SEQUENCE_GAME_INITIALIZE_H
+\ No newline at end of file
+diff --git a/code/mallard/game/sequence_game_input.c b/code/mallard/game/sequence_game_input.c
+--- a/code/mallard/game/sequence_game_input.c
++++ b/code/mallard/game/sequence_game_input.c
+@@ -1,6 +1,5 @@
+ #include <libdragon.h>
+-#include "../../../core.h"
+-#include "../../../minigame.h"
++#include "port.h"
+ #include "sequence_game.h"
+ #include "sequence_game_input.h"
+ #include "sequence_game_initialize.h"
+@@ -12,20 +11,25 @@
+ 
+ float time_elapsed_since_last_snowman_spawn = 0.0f;
+ float time_elapsed = 0.0f;
+-int winner = -1;
+-
+-bool countdown_one_played = false;
+-bool countdown_two_played = false;
+-bool countdown_three_played = false;
+-bool start_played = false;
+-bool stop_played = false;
+-bool winner_played = false;
+ 
+ void duck_slap(Duck *duck)
+ {
+     duck->frames_locked_for_slap = 4 * SEQUENCE_GAME_MALLARD_SLAP_FRAMES; // Lock for 12 frames.
+     duck->action = DUCK_SLAP;
+     duck->frames = 0;
++    // Nothing can be hit before GO, so that is no miss. The computer's never is one, also when a person takes the duck meanwhile.
++    duck->slap_touched = !port_human[duck->id] || time_elapsed < GAME_FADE_IN_DURATION + 3;
++    port_event(PORT_SWING, duck->id);
++}
++
++// A slap from before GO does not count after it.
++void end_slaps()
++{
++    for (Duck *duck = ducks; duck != NULL; duck = duck->next)
++    {
++        duck->frames_locked_for_slap = 0;
++        duck->action = DUCK_IDLE;
++    }
+ }
+ 
+ void snowmen_bubble_sort()
+@@ -166,6 +170,30 @@ bool detect_collision(Rect a, Rect b)
+     return a.x1 < b.x2 && a.x2 > b.x1 && a.y1 < b.y2 && a.y2 > b.y1;
+ }
+ 
++// Two ducks that walk in the same frame can end inside each other, where every further step collides. What a duck is already in
++// only keeps it from going further in, so that they come apart again.
++bool is_inside(Duck *duck, Vector2 movement, Rect other, ValidMovement *validMovement)
++{
++    Rect duckCollisionBox = (Rect){.x1 = duck->collision_box_x1, .y1 = duck->collision_box_y1, .x2 = duck->collision_box_x2, .y2 = duck->collision_box_y2};
++
++    if (!detect_collision(duckCollisionBox, other))
++    {
++        return false;
++    }
++
++    if (movement.x * (other.x1 + other.x2 - duckCollisionBox.x1 - duckCollisionBox.x2) > 0)
++    {
++        validMovement->x = true;
++    }
++
++    if (movement.y * (other.y1 + other.y2 - duckCollisionBox.y1 - duckCollisionBox.y2) > 0)
++    {
++        validMovement->y = true;
++    }
++
++    return true;
++}
++
+ ValidMovement validate_movement(Duck *duck, Vector2 movement)
+ {
+     ValidMovement validMovement = (ValidMovement){.x = false, .y = false};
+@@ -195,7 +223,7 @@ ValidMovement validate_movement(Duck *duck, Vector2 movement)
+     {
+         Rect currentSnowmanCollisionBox = (Rect){.x1 = currentSnowman->collision_box_x1, .y1 = currentSnowman->collision_box_y1, .x2 = currentSnowman->collision_box_x2, .y2 = currentSnowman->collision_box_y2};
+ 
+-        if (detect_collision(duckPotentialCollisionBox, currentSnowmanCollisionBox))
++        if (!is_inside(duck, movement, currentSnowmanCollisionBox, &validMovement) && detect_collision(duckPotentialCollisionBox, currentSnowmanCollisionBox))
+         {
+             if (detect_collision(duckPotentialCollisionBoxX, currentSnowmanCollisionBox))
+             {
+@@ -206,6 +234,12 @@ ValidMovement validate_movement(Duck *duck, Vector2 movement)
+             {
+                 validMovement.y = true;
+             }
++
++            // Only the two together: it slides along the corner.
++            if (!validMovement.x && !validMovement.y)
++            {
++                validMovement.y = true;
++            }
+         }
+ 
+         // Stop checking if we've already collided in both directions.
+@@ -232,7 +266,7 @@ ValidMovement validate_movement(Duck *duck, Vector2 movement)
+ 
+         Rect currentDuckCollisionBox = (Rect){.x1 = currentDuck->collision_box_x1, .y1 = currentDuck->collision_box_y1, .x2 = currentDuck->collision_box_x2, .y2 = currentDuck->collision_box_y2};
+ 
+-        if (detect_collision(duckPotentialCollisionBox, currentDuckCollisionBox))
++        if (!is_inside(duck, movement, currentDuckCollisionBox, &validMovement) && detect_collision(duckPotentialCollisionBox, currentDuckCollisionBox))
+         {
+             if (detect_collision(duckPotentialCollisionBoxX, currentDuckCollisionBox))
+             {
+@@ -243,6 +277,12 @@ ValidMovement validate_movement(Duck *duck, Vector2 movement)
+             {
+                 validMovement.y = true;
+             }
++
++            // Only the two together: it slides along the corner.
++            if (!validMovement.x && !validMovement.y)
++            {
++                validMovement.y = true;
++            }
+         }
+ 
+         // Stop checking if we've already collided in both directions.
+@@ -258,421 +298,96 @@ ValidMovement validate_movement(Duck *duck, Vector2 movement)
+     return validMovement;
+ }
+ 
+-void process_input(Duck *duck, Controller *controller, joypad_buttons_t pressed, joypad_buttons_t held, joypad_buttons_t released, joypad_8way_t direction, size_t i, float deltatime)
++void move_duck(Duck *duck, Vector2 movement)
+ {
+-    if (!sequence_game_paused && pressed.start)
++    ValidMovement validMovement = validate_movement(duck, movement);
++
++    if (!validMovement.x)
+     {
+-        controller->start_down = 1;
++        duck->x += movement.x;
+     }
+-    if (!sequence_game_paused && controller->start_down && released.start)
++
++    if (!validMovement.y)
+     {
+-        controller->start_up = 1;
++        duck->y += movement.y;
+     }
+-    if (!sequence_game_paused && controller->start_down && controller->start_up)
+-    {
+-        sequence_game_paused = true;
+ 
+-        for (size_t j = 0; j < core_get_playercount(); j++)
+-        {
+-            Controller *curr = &controllers[j];
+-            curr->start_down = 0;
+-            curr->start_up = 0;
+-            curr->start_held_elapsed = 0.0f;
+-        }
++    if (duck->x > DUCK_MAX_X)
++    {
++        duck->x = DUCK_MAX_X;
+     }
+ 
+-    if (sequence_game_paused == true && pressed.start)
++    if (duck->x < DUCK_MIN_X)
+     {
+-        controller->start_down = 1;
++        duck->x = DUCK_MIN_X;
+     }
+-    if (sequence_game_paused && controller->start_down && released.start)
++
++    if (duck->y > DUCK_MAX_Y)
+     {
+-        controller->start_up = 1;
++        duck->y = DUCK_MAX_Y;
+     }
+-    if (sequence_game_paused && controller->start_down && controller->start_up)
+-    {
+-        // Unpauses the game because it wasn't held long enough.
+-        if (sequence_game_start_held_elapsed == 0.0f)
+-        {
+-            sequence_game_paused = false;
+-        }
+ 
+-        // Reset the controller state for all controllers.
+-        for (size_t j = 0; j < core_get_playercount(); j++)
+-        {
+-            Controller *curr = &controllers[j];
+-            curr->start_down = 0;
+-            curr->start_up = 0;
+-            curr->start_held_elapsed = 0.0f;
+-        }
++    if (duck->y < DUCK_MIN_Y)
++    {
++        duck->y = DUCK_MIN_Y;
+     }
++}
+ 
+-    if (sequence_game_paused)
++void process_input(Duck *duck, const port_input_t *input)
++{
++    // Stun Lock.
++    if (duck->frames_locked_for_damage > 0)
+     {
+-        if (held.start)
+-        {
+-            if (sequence_game_player_holding_start == -1)
+-            {
+-                sequence_game_player_holding_start = i;
+-            }
+-
+-            if (sequence_game_player_holding_start == i)
+-            {
+-                if (sequence_game_start_held_elapsed >= GAME_EXIT_DURATION)
+-                {
+-                    sequence_game_should_cleanup = true;
+-                }
+-                if (controller->start_held_elapsed >= GAME_EXIT_THRESHOLD_DURATION)
+-                {
+-                    sequence_game_start_held_elapsed += deltatime;
+-                }
+-                controller->start_held_elapsed += deltatime;
+-            }
+-        }
+-        else
+-        {
+-            if (sequence_game_player_holding_start == i)
+-            {
+-                sequence_game_player_holding_start = -1;
+-                sequence_game_start_held_elapsed = 0.0f;
+-            }
+-        }
++        duck->frames_locked_for_damage--;
++        return;
+     }
+ 
+-    // If the game is paused, don't process input.
+-    if (!sequence_game_paused)
++    // The feet stand in a slap, and it cannot be started again.
++    if (duck->frames_locked_for_slap > 0)
+     {
+-        Vector2 movement;
+-        ValidMovement validMovement;
+-
+-        // Stun Lock.
+-        if (duck->frames_locked_for_damage > 0)
+-        {
+-            duck->frames_locked_for_damage--;
+-            return;
+-        }
+-
+-        // Movement
+-        switch (direction)
+-        {
+-        case JOYPAD_8WAY_UP:
+-
+-            // Position
+-            movement = (Vector2){.x = 0, .y = -1};
+-            if (held.b)
+-                movement = (Vector2){.x = 0, .y = -1 * BOOST};
+-
+-            validMovement = validate_movement(duck, movement);
+-
+-            if (!validMovement.x)
+-            {
+-                duck->x += movement.x;
+-            }
+-
+-            if (!validMovement.y)
+-            {
+-                duck->y += movement.y;
+-            }
+-
+-            // Action
+-            if (duck->frames_locked_for_slap == 0)
+-            {
+-                if (held.b)
+-                {
+-                    duck->action = DUCK_RUN;
+-                }
+-                else
+-                {
+-                    duck->action = DUCK_WALK;
+-                }
+-            }
+-            break;
+-
+-        case JOYPAD_8WAY_UP_RIGHT:
+-
+-            // Direction
+-            duck->direction = RIGHT;
+-
+-            // Position
+-            movement = (Vector2){.x = 1, .y = -1};
+-            if (held.b)
+-                movement = (Vector2){.x = 1 * BOOST, .y = -1 * BOOST};
+-
+-            validMovement = validate_movement(duck, movement);
+-
+-            if (!validMovement.x)
+-            {
+-                duck->x += movement.x;
+-            }
+-
+-            if (!validMovement.y)
+-            {
+-                duck->y += movement.y;
+-            }
+-
+-            // Action
+-            if (duck->frames_locked_for_slap == 0)
+-            {
+-                if (held.b)
+-                {
+-                    duck->action = DUCK_RUN;
+-                }
+-                else
+-                {
+-                    duck->action = DUCK_WALK;
+-                }
+-            }
+-            break;
+-
+-        case JOYPAD_8WAY_RIGHT:
+-
+-            // Direction
+-            duck->direction = RIGHT;
+-
+-            // Position
+-            movement = (Vector2){.x = 1, .y = 0};
+-            if (held.b)
+-                movement = (Vector2){.x = 1 * BOOST, .y = 0};
+-
+-            validMovement = validate_movement(duck, movement);
+-
+-            if (!validMovement.x)
+-            {
+-                duck->x += movement.x;
+-            }
+-
+-            if (!validMovement.y)
+-            {
+-                duck->y += movement.y;
+-            }
+-
+-            // Action
+-            if (duck->frames_locked_for_slap == 0)
+-            {
+-                if (held.b)
+-                {
+-                    duck->action = DUCK_RUN;
+-                }
+-                else
+-                {
+-                    duck->action = DUCK_WALK;
+-                }
+-            }
+-            break;
+-
+-        case JOYPAD_8WAY_DOWN_RIGHT:
+-
+-            // Direction
+-            duck->direction = RIGHT;
+-
+-            // Position
+-            movement = (Vector2){.x = 1, .y = 1};
+-            if (held.b)
+-                movement = (Vector2){.x = 1 * BOOST, .y = 1 * BOOST};
+-
+-            validMovement = validate_movement(duck, movement);
+-
+-            if (!validMovement.x)
+-            {
+-                duck->x += movement.x;
+-            }
+-
+-            if (!validMovement.y)
+-            {
+-                duck->y += movement.y;
+-            }
+-
+-            // Action
+-            if (duck->frames_locked_for_slap == 0)
+-            {
+-                if (held.b)
+-                {
+-                    duck->action = DUCK_RUN;
+-                }
+-                else
+-                {
+-                    duck->action = DUCK_WALK;
+-                }
+-            }
+-            break;
+-
+-        case JOYPAD_8WAY_DOWN:
+-
+-            // Position
+-            movement = (Vector2){.x = 0, .y = 1};
+-            if (held.b)
+-                movement = (Vector2){.x = 0, .y = 1 * BOOST};
+-
+-            validMovement = validate_movement(duck, movement);
+-
+-            if (!validMovement.x)
+-            {
+-                duck->x += movement.x;
+-            }
+-
+-            if (!validMovement.y)
+-            {
+-                duck->y += movement.y;
+-            }
+-
+-            // Action
+-            if (duck->frames_locked_for_slap == 0)
+-            {
+-                if (held.b)
+-                {
+-                    duck->action = DUCK_RUN;
+-                }
+-                else
+-                {
+-                    duck->action = DUCK_WALK;
+-                }
+-            }
+-            break;
+-
+-        case JOYPAD_8WAY_DOWN_LEFT:
+-
+-            // Direction
+-            duck->direction = LEFT;
+-
+-            // Position
+-            movement = (Vector2){.x = -1, .y = 1};
+-            if (held.b)
+-                movement = (Vector2){.x = -1 * BOOST, .y = 1 * BOOST};
+-
+-            validMovement = validate_movement(duck, movement);
+-
+-            if (!validMovement.x)
+-            {
+-                duck->x += movement.x;
+-            }
+-
+-            if (!validMovement.y)
+-            {
+-                duck->y += movement.y;
+-            }
+-
+-            // Action
+-            if (duck->frames_locked_for_slap == 0)
+-            {
+-                if (held.b)
+-                {
+-                    duck->action = DUCK_RUN;
+-                }
+-                else
+-                {
+-                    duck->action = DUCK_WALK;
+-                }
+-            }
+-            break;
+-
+-        case JOYPAD_8WAY_LEFT:
+-
+-            // Direction
+-            duck->direction = LEFT;
+-
+-            // Position
+-            movement = (Vector2){.x = -1, .y = 0};
+-            if (held.b)
+-                movement = (Vector2){.x = -1 * BOOST, .y = 0};
+-
+-            validMovement = validate_movement(duck, movement);
+-
+-            if (!validMovement.x)
+-            {
+-                duck->x += movement.x;
+-            }
+-
+-            if (!validMovement.y)
+-            {
+-                duck->y += movement.y;
+-            }
+-
+-            // Action
+-            if (duck->frames_locked_for_slap == 0)
+-            {
+-                if (held.b)
+-                {
+-                    duck->action = DUCK_RUN;
+-                }
+-                else
+-                {
+-                    duck->action = DUCK_WALK;
+-                }
+-            }
+-            break;
+-
+-        case JOYPAD_8WAY_UP_LEFT:
+-
+-            // Direction
+-            duck->direction = LEFT;
+-
+-            // Position
+-            movement = (Vector2){.x = -1, .y = -1};
+-            if (held.b)
+-                movement = (Vector2){.x = -1 * BOOST, .y = -1 * BOOST};
+-
+-            validMovement = validate_movement(duck, movement);
+-
+-            if (!validMovement.x)
+-            {
+-                duck->x += movement.x;
+-            }
+-
+-            if (!validMovement.y)
+-            {
+-                duck->y += movement.y;
+-            }
+-
+-            // Action
+-            if (duck->frames_locked_for_slap == 0)
+-            {
+-                if (held.b)
+-                {
+-                    duck->action = DUCK_RUN;
+-                }
+-                else
+-                {
+-                    duck->action = DUCK_WALK;
+-                }
+-            }
+-
+-            break;
+-
+-        default:
+-            if (duck->frames_locked_for_slap == 0)
+-                duck->action = DUCK_IDLE;
+-            break;
+-        }
++        duck->frames_locked_for_slap--;
++        return;
++    }
+ 
+-        if (duck->x > DUCK_MAX_X)
+-        {
+-            duck->x = DUCK_MAX_X;
+-        }
++    // A slap that touched nothing costs time.
++    if (duck->action == DUCK_SLAP && !duck->slap_touched)
++    {
++        duck->action = DUCK_MISS;
++        duck->frames = 0;
++        duck->frames_locked_for_miss = 6 * SEQUENCE_GAME_MALLARD_MISS_FRAMES; // Lock for 24 frames.
++    }
+ 
+-        if (duck->x < DUCK_MIN_X)
+-        {
+-            duck->x = DUCK_MIN_X;
+-        }
++    if (duck->frames_locked_for_miss > 0)
++    {
++        duck->frames_locked_for_miss--;
++        return;
++    }
+ 
+-        if (duck->y > DUCK_MAX_Y)
+-        {
+-            duck->y = DUCK_MAX_Y;
+-        }
++    // Direction
++    if (input->x != 0)
++    {
++        duck->direction = input->x > 0 ? RIGHT : LEFT;
++    }
+ 
+-        if (duck->y < DUCK_MIN_Y)
+-        {
+-            duck->y = DUCK_MIN_Y;
+-        }
++    if (input->slap)
++    {
++        duck_slap(duck);
++        duck->frames_locked_for_slap--;
++        return;
++    }
+ 
+-        if (pressed.a)
+-        {
+-            duck_slap(duck);
+-        }
++    // Position
++    float speed = input->run ? BOOST : 1;
++    move_duck(duck, (Vector2){.x = input->x * speed, .y = input->y * speed});
+ 
+-        if (duck->frames_locked_for_slap > 0)
+-        {
+-            duck->frames_locked_for_slap--;
+-        }
++    // Action
++    if (input->x == 0 && input->y == 0)
++    {
++        duck->action = DUCK_IDLE;
++    }
++    else
++    {
++        duck->action = input->run ? DUCK_RUN : DUCK_WALK;
+     }
+ }
+ 
+@@ -721,6 +436,74 @@ void set_duck_direction(Duck *duck, Snowman *snowman)
+         duck->direction = LEFT;
+     }
+ }
++// Any of the eight directions.
++void set_way(Duck *duck)
++{
++    int way = rand() % 8;
++    way += way > 3;
++    duck->way_x = way % 3 - 1;
++    duck->way_y = way / 3 - 1;
++}
++
++// A duck that rests walks slowly, in a new direction about each second.
++void stroll(Duck *duck)
++{
++    if (duck->frames_strolling <= 0)
++    {
++        duck->frames_strolling = random_between(40, 80);
++        set_way(duck);
++    }
++
++    if (duck->way_x != 0)
++    {
++        duck->direction = duck->way_x > 0 ? RIGHT : LEFT;
++    }
++
++    duck->frames_strolling--;
++    duck->frames_going_round = 0;
++    duck->action = DUCK_WALK;
++
++    float x = duck->x;
++    float y = duck->y;
++    move_duck(duck, (Vector2){.x = duck->way_x / 2, .y = duck->way_y / 2});
++
++    // At a wall it takes another way at once.
++    if (duck->x == x && duck->y == y)
++    {
++        duck->frames_strolling = 0;
++    }
++}
++
++// Half a second in one place: it goes round what is there, for a third of a second in any direction.
++Vector2 go_round(Duck *duck, Vector2 movement, float speed)
++{
++    if (duck->action != DUCK_WALK || fabsf(duck->x - duck->place_x) > 3 || fabsf(duck->y - duck->place_y) > 3)
++    {
++        duck->frames_standing = 0;
++        duck->place_x = duck->x;
++        duck->place_y = duck->y;
++    }
++    else
++    {
++        duck->frames_standing++;
++    }
++
++    if (duck->frames_standing >= 30)
++    {
++        duck->frames_standing = 0;
++        duck->frames_going_round = 20;
++        set_way(duck);
++    }
++
++    if (duck->frames_going_round > 0)
++    {
++        duck->frames_going_round--;
++        return (Vector2){.x = duck->way_x * speed, .y = duck->way_y * speed};
++    }
++
++    return movement;
++}
++
+ void set_duck_movement(Duck *duck, Snowman *snowman)
+ {
+     if (snowman == NULL)
+@@ -728,8 +511,7 @@ void set_duck_movement(Duck *duck, Snowman *snowman)
+         return;
+     }
+ 
+-    Vector2 movement;
+-    ValidMovement validMovement;
++    Vector2 movement = {0, 0};
+     float snowman_x = (snowman->hit_box_x1 + snowman->hit_box_x2) / 2;
+     float snowman_y = (snowman->hit_box_y1 + snowman->hit_box_y2) / 2;
+     float duck_x = (duck->slap_box_x1 + duck->slap_box_x2) / 2;
+@@ -737,22 +519,7 @@ void set_duck_movement(Duck *duck, Snowman *snowman)
+     float dx = snowman_x - duck_x;
+     float dy = snowman_y - duck_y;
+ 
+-    float speed;
+-    switch (difficulty)
+-    {
+-    case DIFF_EASY:
+-        speed = 0.75;
+-        break;
+-    case DIFF_MEDIUM:
+-        speed = 1.25;
+-        break;
+-    case DIFF_HARD:
+-        speed = 1.5;
+-        break;
+-    default:
+-        speed = 1.0;
+-        break;
+-    }
++    float speed = bot_levels[port_level].speed;
+ 
+     if (dx > 1 && dy > 1)
+     {
+@@ -787,17 +554,7 @@ void set_duck_movement(Duck *duck, Snowman *snowman)
+         movement = (Vector2){.x = 0, .y = -1 * speed};
+     }
+ 
+-    validMovement = validate_movement(duck, movement);
+-
+-    if (!validMovement.x)
+-    {
+-        duck->x += movement.x;
+-    }
+-
+-    if (!validMovement.y)
+-    {
+-        duck->y += movement.y;
+-    }
++    move_duck(duck, go_round(duck, movement, speed));
+ }
+ 
+ void set_duck_action(Duck *duck, Snowman *snowman)
+@@ -819,7 +576,11 @@ void set_duck_action(Duck *duck, Snowman *snowman)
+ 
+     if (detect_collision(duckSlapBox, snowmanHitBox))
+     {
+-        duck_slap(duck);
++        // It is not always quick.
++        if (rand() % 100 < bot_levels[port_level].ready)
++        {
++            duck_slap(duck);
++        }
+     }
+     else
+     {
+@@ -837,25 +598,23 @@ void simulate_input(Duck *duck, float deltatime)
+             return;
+         }
+ 
+-        float seeking_delay;
+-        switch (difficulty)
++        // It plays on for a person who missed.
++        if (duck->frames_locked_for_miss > 0)
+         {
+-        case DIFF_EASY:
+-            seeking_delay = DUCK_TIME_SEEKING_TARGET_EASY;
+-            break;
+-        case DIFF_MEDIUM:
+-            seeking_delay = DUCK_TIME_SEEKING_TARGET_MEDIUM;
+-            break;
+-        case DIFF_HARD:
+-            seeking_delay = DUCK_TIME_SEEKING_TARGET_HARD;
+-            break;
+-        default:
+-            seeking_delay = DUCK_TIME_SEEKING_TARGET_MEDIUM;
+-            break;
++            duck->frames_locked_for_miss = 0;
++            duck->action = DUCK_IDLE;
+         }
+ 
+-        if (duck->time_seeking_target < seeking_delay)
++        if (duck->time_seeking_target < bot_levels[port_level].rest)
+         {
++            if (duck->frames_locked_for_slap > 0)
++            {
++                duck->frames_locked_for_slap--;
++            }
++            else
++            {
++                stroll(duck);
++            }
+             return;
+         }
+ 
+@@ -867,26 +626,6 @@ void simulate_input(Duck *duck, float deltatime)
+ 
+         set_duck_action(duck, nearestSnowman);
+ 
+-        if (duck->x > DUCK_MAX_X)
+-        {
+-            duck->x = DUCK_MAX_X;
+-        }
+-
+-        if (duck->x < DUCK_MIN_X)
+-        {
+-            duck->x = DUCK_MIN_X;
+-        }
+-
+-        if (duck->y > DUCK_MAX_Y)
+-        {
+-            duck->y = DUCK_MAX_Y;
+-        }
+-
+-        if (duck->y < DUCK_MIN_Y)
+-        {
+-            duck->y = DUCK_MIN_Y;
+-        }
+-
+         if (duck->frames_locked_for_slap > 0)
+         {
+             duck->frames_locked_for_slap--;
+@@ -918,6 +657,8 @@ void evaluate_attack()
+ 
+                     if (detect_collision(currentDuckSlapBox, currentSnowmanHitBox))
+                     {
++                        currentDuck->slap_touched = true;
++
+                         if (currentSnowman->time_since_last_hit > SNOWMAN_TIME_BETWEEN_DAMAGE)
+                         {
+                             // Set action to damage.
+@@ -928,7 +669,7 @@ void evaluate_attack()
+                             // Reset time since last hit.
+                             currentSnowman->time_since_last_hit = 0.0f;
+ 
+-                            // TODO: Sound Effect.
++                            port_event(currentSnowman->health > 1 ? PORT_HIT : PORT_DOWN, currentDuck->id);
+ 
+                             // Damage Snowman. If health is 0, remove snowman and reward duck.
+                             currentSnowman->health -= 1;
+@@ -937,7 +678,7 @@ void evaluate_attack()
+                             if (currentSnowman->health <= 0)
+                             {
+                                 // Reward Duck
+-                                currentDuck->score += 1;
++                                currentDuck->score += 2;
+                                 currentDuck->time_seeking_target = 0.0f;
+                             }
+ 
+@@ -970,7 +711,7 @@ void evaluate_attack()
+ 
+                     if (detect_collision(currentDuckSlapBox, temporaryDuckHitBox))
+                     {
+-                        // TODO: Sound Effect.
++                        currentDuck->slap_touched = true;
+ 
+                         if (temporaryDuck->time_since_last_hit > DUCK_TIME_BETWEEN_DAMAGE)
+                         {
+@@ -982,14 +723,17 @@ void evaluate_attack()
+                             // Reset time since last hit.
+                             temporaryDuck->time_since_last_hit = 0.0f;
+ 
+-                            // Reward Duck
+-                            currentDuck->score += 0.1f;
++                            // Its own slap ends.
++                            temporaryDuck->frames_locked_for_slap = 0;
++                            temporaryDuck->frames_locked_for_miss = 0;
++                            port_event(PORT_QUACK, temporaryDuck->id);
+ 
+-                            // Damage Duck
+-                            temporaryDuck->score -= 0.1f;
+-                            if (temporaryDuck->score < 0.0f)
++                            // A point moves from one duck to the other, when there is one.
++                            if (temporaryDuck->score > 0.0f)
+                             {
+-                                temporaryDuck->score = 0.0f;
++                                temporaryDuck->score -= 1;
++                                currentDuck->score += 1;
++                                port_event(PORT_LOST, temporaryDuck->id);
+                             }
+                         }
+                     }
+@@ -1001,52 +745,6 @@ void evaluate_attack()
+     }
+ }
+ 
+-void play_sounds()
+-{
+-    if (!sequence_game_paused)
+-    {
+-        if (GAME_FADE_IN_DURATION < time_elapsed && countdown_one_played == false)
+-        {
+-            if (countdown_one_played == false)
+-            {
+-                wav64_play(&sfx_countdown, 31);
+-                countdown_one_played = true;
+-            }
+-            return;
+-        }
+-
+-        if (GAME_FADE_IN_DURATION + 1 < time_elapsed && countdown_two_played == false)
+-        {
+-            if (countdown_two_played == false)
+-            {
+-                wav64_play(&sfx_countdown, 31);
+-                countdown_two_played = true;
+-            }
+-            return;
+-        }
+-
+-        if (GAME_FADE_IN_DURATION + 2 < time_elapsed && countdown_three_played == false)
+-        {
+-            if (countdown_three_played == false)
+-            {
+-                wav64_play(&sfx_countdown, 31);
+-                countdown_three_played = true;
+-            }
+-            return;
+-        }
+-
+-        if (GAME_FADE_IN_DURATION + 3 < time_elapsed && start_played == false)
+-        {
+-            if (start_played == false)
+-            {
+-                wav64_play(&sfx_start, 31);
+-                start_played = true;
+-            }
+-            return;
+-        }
+-    }
+-}
+-
+ void update_time(float deltatime)
+ {
+     if (!sequence_game_paused)
+@@ -1062,92 +760,28 @@ void process_human_players(float deltatime)
+         return;
+     }
+ 
+-    for (size_t i = 0; i < core_get_playercount(); i++)
++    for (int i = 0; i < DUCKS; i++)
+     {
+-        Duck *duck = get_duck_by_id(i);
+-        Controller *controller = &controllers[i];
+-
+-        joypad_port_t controllerPort = core_get_playercontroller(i);
+-        if (!joypad_is_connected(controllerPort))
+-            continue;
+-
+-        joypad_buttons_t pressed = joypad_get_buttons_pressed(controllerPort);
+-        joypad_buttons_t held = joypad_get_buttons_held(controllerPort);
+-        joypad_buttons_t released = joypad_get_buttons_released(controllerPort);
+-        joypad_8way_t direction = joypad_get_direction(controllerPort, JOYPAD_2D_ANY);
+-
+-        process_input(duck, controller, pressed, held, released, direction, i, deltatime);
++        if (port_human[i])
++        {
++            process_input(get_duck_by_id(i), &port_input[i]);
++        }
+     }
+ }
+ 
+ void process_computer_players(float deltatime)
+ {
+-    if (time_elapsed >= GAME_FADE_IN_DURATION + 3 + GAME_DURATION)
++    if (time_elapsed < GAME_FADE_IN_DURATION + 3 || time_elapsed >= GAME_FADE_IN_DURATION + 3 + GAME_DURATION)
+     {
+         return;
+     }
+ 
+-    for (size_t i = core_get_playercount(); i < 4; i++)
+-    {
+-        Duck *duck = get_duck_by_id(i);
+-        simulate_input(duck, deltatime);
+-    }
+-}
+-
+-void update_winner()
+-{
+-    if (time_elapsed > GAME_FADE_IN_DURATION + 3 + GAME_DURATION && winner == -1 && stop_played == false)
++    for (int i = 0; i < DUCKS; i++)
+     {
+-        Duck *currentDuck = ducks;
+-        Duck *highestDuck = currentDuck;
+-        bool draw = false;
+-        fprintf(stderr, "Evaluating winner\n");
+-        while (currentDuck != NULL)
++        if (!port_human[i])
+         {
+-            if (currentDuck->id == highestDuck->id)
+-            {
+-                currentDuck = currentDuck->next;
+-                continue;
+-            }
+-
+-            if ((int)roundf(currentDuck->score) == (int)roundf(highestDuck->score))
+-            {
+-                draw = true;
+-            }
+-
+-            if ((int)roundf(currentDuck->score) > (int)roundf(highestDuck->score))
+-            {
+-                highestDuck = currentDuck;
+-                draw = false;
+-            }
+-
+-            currentDuck = currentDuck->next;
+-        }
+-
+-        if (!draw)
+-        {
+-            winner = highestDuck->id;
+-            core_set_winner(winner);
++            simulate_input(get_duck_by_id(i), deltatime);
+         }
+-
+-        wav64_play(&sfx_stop, 31);
+-        stop_played = true;
+-    }
+-
+-    if (time_elapsed > GAME_FADE_IN_DURATION + 3 + GAME_DURATION + 1)
+-    {
+-        xm64player_stop(&sequence_game_xm);
+-    }
+-
+-    if (time_elapsed > GAME_FADE_IN_DURATION + 3 + GAME_DURATION + 2 && winner_played == false)
+-    {
+-        wav64_play(&sfx_winner, 31);
+-        winner_played = true;
+-    }
+-
+-    if (time_elapsed > GAME_FADE_IN_DURATION + 3 + GAME_DURATION + 5)
+-    {
+-        sequence_game_should_cleanup = true;
+     }
+ }
+ 
+@@ -1156,9 +790,11 @@ void sequence_game_update(float deltatime)
+     process_human_players(deltatime);
+     process_computer_players(deltatime);
+     update_time(deltatime);
+-    update_winner();
+     update_ducks(deltatime);
+     update_snowmen(deltatime);
+-    play_sounds();
+-    evaluate_attack();
+-}
+\ No newline at end of file
++
++    if (time_elapsed > GAME_FADE_IN_DURATION + 3)
++    {
++        evaluate_attack();
++    }
++}
+diff --git a/code/mallard/game/sequence_game_input.h b/code/mallard/game/sequence_game_input.h
+--- a/code/mallard/game/sequence_game_input.h
++++ b/code/mallard/game/sequence_game_input.h
+@@ -1,6 +1,6 @@
+ #ifndef SEQUENCE_GAME_INPUT_H
+ #define SEQUENCE_GAME_INPUT_H
+-#include "../../../core.h"
++#include "port.h"
+ 
+ extern Snowman *snowmen;
+ extern Duck *ducks;
+@@ -11,11 +11,6 @@ extern int sequence_game_player_holding_start;
+ extern float sequence_game_start_held_elapsed;
+ 
+ extern AiDiff difficulty;
+-extern xm64player_t sequence_game_xm;
+-extern wav64_t sfx_start;
+-extern wav64_t sfx_countdown;
+-extern wav64_t sfx_stop;
+-extern wav64_t sfx_winner;
+ 
+ typedef struct Vector2
+ {
+@@ -33,6 +28,7 @@ typedef struct Rect
+ 
+ bool detect_collision(Rect a, Rect b);
+ 
++void end_slaps();
+ void sequence_game_update(float deltatime);
+ 
+ #endif // SEQUENCE_GAME_INPUT_H
