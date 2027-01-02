@@ -340,6 +340,13 @@ Findings deferred at ticket close, and questions for later tickets. Add the tick
 - NORMAL's average player wins 69 %, and the test's target ends at 70 %: a small change of the rules can move it over.
 - With four views two names can lie over each other. Check 6 looks at it.
 
+## From 063
+- The owner's checks are open (063's summary). Nothing new starts until the owner says so (2027-01-01).
+- `hydra_frames` once had its whole output and had not ended at 300 s (063's first complete run). The cause is unknown: a last line in the final seconds, or a rare hang at the end. It ended in the 11 runs since. If it happens again, the time of its last line decides, so log that time beside the run.
+- Such a job also keeps the script from giving second tries to the others.
+- For the game, after the owner's play: a slapped duck is knocked back, snowmen that hop or throw, a golden one in the last ten seconds, a second park, another tune.
+- Hydra and Mallard could share one copy of `sound.c`, `text.c`, `pads.c` and `match.c`.
+
 ## From 064
 - `tools/rpcs3-run.sh`: one of 423 runs in a loop ended only at its limit of 2000 s after a TERM right after the start. The cause is unknown, and about 2,600 more runs did not show it.
 - `tools/lanes-container.sh`: a signal right after the start can find the copy of bash that starts the container, which then runs `clean` and can remove the run's folder. Seen by reading only. The Mac's bash 3.2 has no `$BASHPID`.
