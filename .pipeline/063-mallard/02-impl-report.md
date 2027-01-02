@@ -108,11 +108,24 @@ There was no second try: the script gives none when something else than a time l
 - **The four translations: the load.** They ran side by side. The Mac's load was 23 at 17:39, 43 at 17:40 and 35 to 38 until 17:44. Programs that are not ours ran all the time (tests of another project). `generate.sh` prints nothing
   on the way, so how far it came is not known.
   When `xlat_capture_match` failed alone, the load was not logged; its 15-minute mean was 127 at 18:40.
-- **`hydra_frames`: not proven.** After its last line the program waits for the last picture and the RSX, and ends. I ran it 10 times alone, 6 of them with 8 busy loops beside it: it ended each time, 1.3 to 4.3 s after the last line under
+- **`hydra_frames`: not explained.** After its last line the program waits for the last picture and the RSX, and ends. I ran it 10 times alone, 6 of them with 8 busy loops beside it: it ended each time, 1.3 to 4.3 s after the last line under
   that load. So either the last line came in the last seconds of the 300, or there is a rare hang at the end. The run keeps no times of the lines, so I cannot tell which. Before it, the load rose to 44 (17:23).
   Hydra's files, `translator/` and `engine/` have no difference from the base. `apps/sdlrender` has only Mallard's branches more.
 
+## Complete run 2: ALL CHECKS PASSED
+The same command and limits on d12d988 (base 939b38f), 2027-01-01 19:04 to 19:49, 6 jobs. No test, limit or tool was changed since the first run. No job needed a second try, so there is none to explain.
+- host 75 passed, switch-host 21, switch-ps3-emulator 18, tools' tests 4 of 4, 0 failed; the package, and the ticket's own checks with the same strength table and the same whole rounds.
+- The Mac's load was 11 at the start, up to 79 until 19:08, about 45 until 19:15, and mostly 8 to 14 from 19:20 on.
+- The four translations that met 120 s in the first run passed between 19:36 and 19:41, at a load of about 10: `xlat_capture` 208 s in all, `xlat_capture_match` 192 s, `xlat_fjordrally` 175 s, `xlat_hydra` 119 s.
+- `mallard_frames` took 86 s of 300, `xlat_mallard` 85 s in all.
+
+**`hydra_frames`** passed, with 96 s of 300. Beside the run a process that only reads looked at each RPCS3 once a second. At 19:30:07 Hydra's output was not yet complete, and at 19:30:08 the program had ended, both 91 s after it was
+seen first. So its last line came less than about a second before its end.
+In the whole run no program stood still after its output. The longest time from a last line to the end was 6.2 s (`nxhello_frames`, at a load of 44).
+
 ## Known gaps / doubts
+- **`hydra_frames` in the first complete run is not explained.** It had its whole output and had not ended at 300 s. It did not happen again: 11 runs since then ended, one of them in the second complete run. The first run kept no times, so a
+  rare hang at the end cannot be excluded. It is not put down to the load. If it happens again, the time of the last line decides.
 - **Time in RPCS3.** RPCS3 compiles the program for 65 s, then the 420 pictures take 8 s (from its log). So the plan's remedy, fewer pictures, would save almost nothing, and I left the script as it is. Nobody has measured it
   on a Mac without load. The lane's limit of 300 s is far away.
 - The end of a round is never drawn in RPCS3 (known in the plan, m10). The owner's check 1 covers it.
